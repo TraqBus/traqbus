@@ -4,9 +4,9 @@
 
 **Team and scale** Founder and one collaborator, supported by Codex and Claude. Forecast 100, 200 and 1,200 cumulative schools at months 3, 6 and 12. See [workload and test model](SCALE.md).
 
-**Last verified** The nested TraqBus/traqbus checkout was found and its origin matches the private repo. The full council voted on the approved stack. Three trip domain tests pass locally. The first trip slice is on local branch feat/trip-domain. GitHub DNS and CLI authentication failed in this session. PostgreSQL, app and release gates remain unverified.
+**Last verified** Main and the last fetched origin/main contain the first domain slice. On feat/postgres-trip-api, TypeScript and three domain tests passed and PostgreSQL 18 accepted the migration in single-user mode. This sandbox blocks listener sockets and GitHub DNS. The HTTP/PostgreSQL integration suite is configured for CI and remains unverified.
 
-**Next action** Open a PR from feat/trip-domain once remote access and a base branch are verified. Then put the trip domain behind a typed API and PostgreSQL adapter, starting with the two-school integration case. Keep synthetic test identity isolated until the production provider is selected. Begin Parent signing and Android Crew device setup in parallel.
+**Next action** Publish the feat/postgres-trip-api PR, run its PostgreSQL integration gate and build the first client views against the accepted request contract. Keep fixture authentication scoped to tests. Begin Parent signing and Android Crew device setup in parallel.
 
 - [Core release scope](releases/sellable-pilot.md) · [Deferred modules](FUTURE_MODULES.md) · [Design workflow](DESIGN.md)
 - [Find feature code](FEATURE_INDEX.md) · [Decision index](decisions/README.md) · [Session startup checklist](RESUME.md)

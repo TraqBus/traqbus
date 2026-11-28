@@ -5,8 +5,8 @@ Use the [coverage CSV](../base_docs/Traqbus_Architecture_Pack/Feature_Coverage.c
 | Search terms | Matrix IDs | Owner / status |
 |---|---|---|
 | Guardian link, child stop assignment | F029, F053 | Identity and planning · proposed |
-| Start trip, end trip, dispatch status | F039, F050, F062 | Trip execution · in-memory domain implemented. [Entry point](../apps/api/src/trips/trip.ts) · [tests](../tests/trip.test.mjs) |
-| GPS sharing, buffer, offline, stale location | F074, F123, F173 | Replay and latest-fix logic covered by the trip tests. Device sync pending. |
+| Start trip, end trip, dispatch status | F039, F050, F062 | Trip execution · [domain](../apps/api/src/trips/trip.ts) · [HTTP handler](../apps/api/src/trips/http.ts) · [PostgreSQL](../apps/api/src/trips/postgres.ts) |
+| GPS sharing, buffer, offline, stale location | F074, F123, F173 | Replay and latest fix implemented in the store. [Integration cases](../tests/integration/trip-http.test.mjs). Device sync pending. |
 | Guardian live bus view | F037 | Guardian experience · proposed |
 | Manual delay, delay reason | F122, F132 | Trip execution · optional in pilot |
 | Pickup/drop attendance | F008, F020 | Attendance · deferred module |

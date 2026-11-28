@@ -1,0 +1,162 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { sameFix, type Fix, type SchoolActor } from './trip.ts';
+
+type Status = 'scheduled' | 'active' | 'completed';
+type TripRow = { status: Status; capture_session: string | null };
+type FixRow = {
+  sequence: string;
+  latitude: number;
+  longitude: number;
+  captured_at: string;
+};
+
+function toFix(row: FixRow): Fix {
+  return {
+    sequence: Number(row.sequence),
+    latitude: row.latitude,
+    longitude: row.longitude,
+    capturedAt: Number(row.captured_at),
+  };
+}
+
+export class TripProblem extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function postgresTrips(pool: Pool) {
+  async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await pool.connect();
+    let rollbackFailure: Error | undefined;
+    try {
+      await client.query('BEGIN');
+      const value = await work(client);
+      await client.query('COMMIT');
+      return value;
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        rollbackFailure = rollbackError as Error;
+      }
+      throw error;
+    } finally {
+      client.release(rollbackFailure);
+    }
+  }
+
+  // Lock only the assigned trip to serialize start, fixes and end.
+  async function assignedTrip(client: PoolClient, actor: SchoolActor, tripId: string) {
+    const { rows } = await client.query<TripRow>(
+      'SELECT status, capture_session FROM trips WHERE school_id = $1 AND id = $2 AND crew_id = $3 FOR UPDATE',
+      [actor.schoolId, tripId, actor.userId],
+    );
+    if (!rows[0]) throw new TripProblem(404, 'Trip not found');
+    return rows[0];
+  }
+
+  return {
+    async publish(actor: SchoolActor, tripId: string, crewId: string, studentIds: string[], serviceDate: string) {
+      return transaction(async client => {
+        const { rowCount } = await client.query(
+          'INSERT INTO trips (school_id, id, crew_id, service_date) SELECT school_id, $2, user_id, $4 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' ON CONFLICT (school_id, id) DO NOTHING',
+          [actor.schoolId, tripId, crewId, serviceDate],
+        );
+        if (rowCount !== 1) {
+          const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[] }>(
+            `SELECT crew_id, to_char(service_date, 'YYYY-MM-DD') AS service_date, status,
+                    ARRAY(SELECT student_id FROM trip_students WHERE school_id = $1 AND trip_id = $2) AS students
+               FROM trips WHERE school_id = $1 AND id = $2`,
+            [actor.schoolId, tripId],
+          );
+          const existing = rows[0];
+          if (!existing) throw new TripProblem(422, 'Crew is unavailable');
+          const matchingRoster = existing.students.length === studentIds.length &&
+            studentIds.every(student => existing.students.includes(student));
+          if (existing.crew_id !== crewId || existing.service_date !== serviceDate || !matchingRoster) {
+            throw new TripProblem(409, 'Conflicting trip publication');
+          }
+          return { tripId, status: existing.status, created: false };
+        }
+        const roster = await client.query(
+          'INSERT INTO trip_students (school_id, trip_id, student_id) SELECT school_id, $2, id FROM students WHERE school_id = $1 AND id = ANY($3::text[])',
+          [actor.schoolId, tripId, studentIds],
+        );
+        if (roster.rowCount !== studentIds.length) throw new TripProblem(422, 'Roster contains unavailable students');
+        return { tripId, status: 'scheduled' as const, created: true };
+      });
+    },
+
+    async transition(actor: SchoolActor, tripId: string, action: 'start' | 'end', session?: string) {
+      return transaction(async client => {
+        const trip = await assignedTrip(client, actor, tripId);
+        if (action === 'start') {
+          if (trip.status === 'completed') throw new TripProblem(409, 'Trip already completed');
+          const captureSession = trip.capture_session ?? randomUUID();
+          if (trip.status === 'scheduled') {
+            await client.query(
+              "UPDATE trips SET status = 'active', capture_session = $3 WHERE school_id = $1 AND id = $2",
+              [actor.schoolId, tripId, captureSession],
+            );
+          }
+          return { status: 'active', captureSession };
+        }
+        if (trip.status === 'scheduled') throw new TripProblem(409, 'Trip has not started');
+        if (trip.capture_session !== session) throw new TripProblem(409, 'Capture session mismatch');
+        if (trip.status === 'active') {
+          await client.query("UPDATE trips SET status = 'completed' WHERE school_id = $1 AND id = $2",
+            [actor.schoolId, tripId]);
+        }
+        return { status: 'completed' };
+      });
+    },
+
+    async recordFix(actor: SchoolActor, tripId: string, session: string, fix: Fix) {
+      return transaction(async client => {
+        const trip = await assignedTrip(client, actor, tripId);
+        if (trip.capture_session !== session) throw new TripProblem(409, 'Capture session mismatch');
+        const params = [actor.schoolId, tripId, fix.sequence];
+        const { rows } = await client.query<FixRow>(
+          'SELECT sequence, latitude, longitude, captured_at FROM location_fixes WHERE school_id = $1 AND trip_id = $2 AND sequence = $3',
+          params,
+        );
+        if (rows[0]) {
+          if (!sameFix(toFix(rows[0]), fix)) throw new TripProblem(409, 'Conflicting location retry');
+          return { outcome: 'duplicate' };
+        }
+        if (trip.status !== 'active') throw new TripProblem(409, 'Trip is not active');
+        await client.query(
+          'INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES ($1, $2, $3, $4, $5, $6)',
+          [...params, fix.latitude, fix.longitude, fix.capturedAt],
+        );
+        return { outcome: 'recorded' };
+      });
+    },
+
+    async guardianSnapshot(actor: SchoolActor, tripId: string, studentId: string) {
+      const { rows } = await pool.query<{ status: Status; sequence: string | null } & Omit<FixRow, 'sequence'>>(
+        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at
+         FROM trips t
+         JOIN trip_students roster ON (roster.school_id, roster.trip_id) = (t.school_id, t.id)
+         JOIN guardian_links link ON (link.school_id, link.student_id) = (roster.school_id, roster.student_id)
+         LEFT JOIN LATERAL (
+           SELECT sequence, latitude, longitude, captured_at FROM location_fixes
+           WHERE school_id = t.school_id AND trip_id = t.id AND t.status = 'active'
+           ORDER BY sequence DESC LIMIT 1
+         ) latest ON true
+         WHERE t.school_id = $1 AND t.id = $2 AND roster.student_id = $3 AND link.guardian_id = $4`,
+        [actor.schoolId, tripId, studentId, actor.userId],
+      );
+      const row = rows[0];
+      if (!row) throw new TripProblem(404, 'Trip not found');
+      return { status: row.status, latest: row.sequence === null ? null : toFix({ ...row, sequence: row.sequence }) };
+    },
+  };
+}
+
+export type TripStore = ReturnType<typeof postgresTrips>;

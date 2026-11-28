@@ -17,7 +17,7 @@ type TripPlan = {
   studentIds: readonly string[];
 };
 
-type Fix = {
+export type Fix = {
   sequence: number;
   latitude: number;
   longitude: number;
@@ -61,17 +61,11 @@ export class Trip {
 
   recordFix(actor: SchoolActor, fix: Fix): 'recorded' | 'duplicate' {
     this.#requireAssignedCrew(actor);
-    if (!Number.isSafeInteger(fix.sequence) || fix.sequence < 0 ||
-      !Number.isFinite(fix.capturedAt) || fix.capturedAt < 0 ||
-      !Number.isFinite(fix.latitude) || Math.abs(fix.latitude) > 90 ||
-      !Number.isFinite(fix.longitude) || Math.abs(fix.longitude) > 180) {
-      throw new Error('Invalid location fix');
-    }
+    if (!isValidFix(fix)) throw new Error('Invalid location fix');
 
     const previous = this.#fixes.get(fix.sequence);
     if (previous) {
-      if (previous.latitude !== fix.latitude || previous.longitude !== fix.longitude ||
-        previous.capturedAt !== fix.capturedAt) {
+      if (!sameFix(previous, fix)) {
         throw new Error('Conflicting location retry');
       }
       return 'duplicate';
@@ -102,4 +96,16 @@ export class Trip {
       throw new Error('Trip access denied');
     }
   }
+}
+
+export function isValidFix(fix: Fix): boolean {
+  return Number.isSafeInteger(fix.sequence) && fix.sequence >= 0 &&
+    Number.isSafeInteger(fix.capturedAt) && fix.capturedAt >= 0 &&
+    Number.isFinite(fix.latitude) && Math.abs(fix.latitude) <= 90 &&
+    Number.isFinite(fix.longitude) && Math.abs(fix.longitude) <= 180;
+}
+
+export function sameFix(a: Fix, b: Fix): boolean {
+  return a.sequence === b.sequence && a.latitude === b.latitude &&
+    a.longitude === b.longitude && a.capturedAt === b.capturedAt;
 }

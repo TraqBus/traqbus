@@ -20,3 +20,19 @@ Use the [synthetic two-school fixture](../tests/fixtures/two-school-onboarding.j
 | School A revokes a guardian link | Subsequent reads and location updates stop for that guardian. The other approved guardian still sees the trip. |
 | Crew loses network and retries after a committed response is lost | The same sample creates one durable effect. Historical replay preserves the newest location. |
 | Crew requests end during an outage | Capture stops locally and completion is visibly pending until accepted by the server. |
+
+## HTTP contract · v1 trip slice
+
+The [request handler](../apps/api/src/trips/http.ts) accepts Fetch API Request/Response objects. The host supplies authenticated actor and current school membership. The test-suite identity header is confined to the integration test. This slice can be wired into a network server once authentication and hosting are chosen.
+
+| Method and path | JSON fields | Success |
+|---|---|---|
+| POST /v1/trips | tripId (stable client UUID), serviceDate (YYYY-MM-DD), crewId, studentIds | 201 for publication or 200 for an identical retry, with tripId and status |
+| POST /v1/trips/{tripId}/start | None | 200 with active status and captureSession |
+| POST /v1/trips/{tripId}/fixes | captureSession, sequence, latitude, longitude, capturedAt (epoch ms) | 200 with outcome recorded or duplicate |
+| GET /v1/trips/{tripId}/students/{studentId} | None | 200 with status and latest fix or null |
+| POST /v1/trips/{tripId}/end | captureSession | 200 with completed status |
+
+A duplicate publication with conflicting content or a reused location sequence with a different payload returns 409. Start retries return the existing capture session while the trip is active. The store locks the trip row for capture mutations and acknowledges only after commit. The latest view uses the indexed maximum sequence within the trip. The guardian query checks the current link on each snapshot. Live subscriptions, phone-side persistence, route stops and production sign-in are separate increments.
+
+Run unit tests with `npm test` and static checks with `npm run typecheck`. Run the [HTTP/database integration suite](../tests/integration/trip-http.test.mjs) with `TRAQBUS_TEST_DATABASE_URL` set to a disposable PostgreSQL database and `npm run test:integration`. The setup account needs to create schemas and temporary roles. Application database queries run under a restricted role in the test.
