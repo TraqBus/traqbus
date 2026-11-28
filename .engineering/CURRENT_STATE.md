@@ -14,3 +14,19 @@
 - [Product direction](PRODUCT_DIRECTION.md) · [Blogs and streams](PUBLISHING.md)
 - [Founder learning guide · diagrams, hand threat models, writing and streams](LEARN_AND_BUILD.md)
 - [Founder and Claude handoff · code tour, ORM rationale and local runs](HANDOFF.md)
+- [C4 architecture model](diagrams/C4_ARCHITECTURE.md)
+
+## Repo status · handoff (for a fresh Claude or Codex session)
+
+Start in the nested `traqbus/traqbus/` checkout (that is the git root; the outer folder is stale staging). Read this file, HANDOFF.md, and the C4 model, then pick an issue.
+
+| Branch | State |
+|---|---|
+| `main` (541a62d) | PR #10 merged: dated-trip HTTP handler + PostgreSQL store + CI gate. |
+| `docs/council-review` | PR #26 open — review artifacts (C4 model, ADR 0004, review-independence). Carries the latest version of this file. |
+| `feat/dev-trip-transport` | Paused. Node HTTP bridge (`apps/api/src/http-server.ts`) + loopback tests, stacked on the old postgres head. Needs rebase onto `main` and retarget before its PR. |
+| `feat/postgres-trip-api` | Merged into main; safe to delete. |
+
+Backlog from the council review: issues #11-#23, tracking #24, open decisions in discussion #25. Ingest probe (local postgres:18): per-fix-per-commit saturates near 500 fixes/s; batching (#11) is the lever, the row lock is not the bottleneck.
+
+Next action, in gate order: pilot blockers #16 (identity + runtime DB role), #17 (hosted process), #18 (migrations + observability), #19 (rate limiting); then scale levers #11 (batch ingest) and #12 (latest-location read model). Settle the #11/#12 contracts before the mobile queue hardens the per-fix shape.
