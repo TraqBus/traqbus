@@ -9,7 +9,14 @@ import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 test('the trip HTTP contract persists and isolates a two-school trip', async t => {
   const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
   assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL in .env.test.local or in the process environment');
-  const database = new URL(connectionString);
+  let database;
+  try {
+    database = new URL(connectionString);
+  } catch {
+    assert.fail('TRAQBUS_TEST_DATABASE_URL must be a valid PostgreSQL URL');
+  }
+  assert(['postgres:', 'postgresql:'].includes(database.protocol),
+    'TRAQBUS_TEST_DATABASE_URL must use the postgres or postgresql protocol');
   assert(!database.hostname.includes('-pooler.'),
     'Use the direct Neon URL for this same database. The integration test requires session-scoped schema and role setup.');
   const admin = new pg.Pool({ connectionString });
@@ -20,9 +27,15 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   let pool;
   t.after(async () => {
     try {
-      await pool?.end();
-      await setup?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-      await setup?.query(`DROP ROLE IF EXISTS ${role}`);
+      try {
+        await pool?.end();
+      } finally {
+        try {
+          await setup?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+        } finally {
+          await setup?.query(`DROP ROLE IF EXISTS ${role}`);
+        }
+      }
     } finally {
       setup?.release();
       await admin.end();
@@ -65,6 +78,10 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
       await client.query(`SET search_path TO ${schema}; SET ROLE ${role}`);
     },
   });
+  const { rows: [databaseContext] } = await pool.query(
+    'SELECT current_user AS role, current_schema() AS schema',
+  );
+  assert.deepEqual(databaseContext, { role, schema });
   const errors = [];
   const handler = tripHttp(postgresTrips(pool), async request =>
     actors.get(request.headers.get('x-test-school') + '/' + request.headers.get('x-test-user')), error => errors.push(error));
