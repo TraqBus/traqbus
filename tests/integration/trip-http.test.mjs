@@ -9,23 +9,28 @@ import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 test('the trip HTTP contract persists and isolates a two-school trip', async t => {
   const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
   assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL in .env.test.local or in the process environment');
+  const database = new URL(connectionString);
+  assert(!database.hostname.includes('-pooler.'),
+    'Use the direct Neon URL for this same database. The integration test requires session-scoped schema and role setup.');
   const admin = new pg.Pool({ connectionString });
   const suffix = randomUUID().replaceAll('-', '');
   const schema = 'trip_test_' + suffix;
   const role = 'trip_role_' + suffix;
-  const setup = await admin.connect();
+  let setup;
   let pool;
   t.after(async () => {
     try {
       await pool?.end();
-      await setup.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-      await setup.query(`DROP ROLE IF EXISTS ${role}`);
+      await setup?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+      await setup?.query(`DROP ROLE IF EXISTS ${role}`);
     } finally {
-      setup.release();
+      setup?.release();
       await admin.end();
     }
   });
-  await setup.query(`CREATE SCHEMA ${schema}; SET search_path TO ${schema}; CREATE ROLE ${role} NOLOGIN`);
+  setup = await admin.connect();
+  await setup.query(`CREATE SCHEMA ${schema}; SET search_path TO ${schema}; CREATE ROLE ${role} NOLOGIN;
+    GRANT ${role} TO CURRENT_USER WITH SET TRUE`);
   await setup.query(await readFile(new URL('../../apps/api/migrations/001_trip_slice.sql', import.meta.url), 'utf8'));
   await setup.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role};
     GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${role};
@@ -54,7 +59,12 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await member('school-a', 'unassigned-crew-a', 'crew');
   await member('school-b', 'crew-b', 'crew');
 
-  pool = new pg.Pool({ connectionString, options: `-csearch_path=${schema} -crole=${role}` });
+  pool = new pg.Pool({
+    connectionString,
+    async onConnect(client) {
+      await client.query(`SET search_path TO ${schema}; SET ROLE ${role}`);
+    },
+  });
   const errors = [];
   const handler = tripHttp(postgresTrips(pool), async request =>
     actors.get(request.headers.get('x-test-school') + '/' + request.headers.get('x-test-user')), error => errors.push(error));
@@ -67,7 +77,11 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
     });
     const response = await handler(request);
     const data = await response.json();
-    assert.equal(response.status, expectedStatus, JSON.stringify(data));
+    const code = errors.at(-1)?.code;
+    const diagnostic = response.status === 500 && typeof code === 'string' && /^[A-Z0-9_]{3,24}$/.test(code)
+      ? ' (database error code: ' + code + ')'
+      : '';
+    assert.equal(response.status, expectedStatus, method + ' ' + path + ': ' + JSON.stringify(data) + diagnostic);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     return data;
   }
