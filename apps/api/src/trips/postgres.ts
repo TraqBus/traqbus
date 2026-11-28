@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { sameFix, type Fix, type SchoolActor } from './trip.ts';
 
 type Status = 'scheduled' | 'active' | 'completed';
-type TripRow = { status: Status; capture_session: string | null };
+type TripRow = { status: Status; capture_session: string | null; final_sequence: string | null };
 type FixRow = {
   sequence: string;
   latitude: number;
@@ -50,10 +50,19 @@ export function postgresTrips(pool: Pool) {
     }
   }
 
+  function requireRole(actor: SchoolActor, role: SchoolActor['role']): void {
+    if (actor.role !== role) throw new TripProblem(403, 'Action not allowed');
+  }
+
   // Lock only the assigned trip to serialize start, fixes and end.
   async function assignedTrip(client: PoolClient, actor: SchoolActor, tripId: string) {
+    requireRole(actor, 'crew');
     const { rows } = await client.query<TripRow>(
-      'SELECT status, capture_session FROM trips WHERE school_id = $1 AND id = $2 AND crew_id = $3 FOR UPDATE',
+      `SELECT t.status, t.capture_session, t.final_sequence
+       FROM trips t JOIN school_members member
+         ON (member.school_id, member.user_id, member.role) = (t.school_id, t.crew_id, t.crew_role)
+       WHERE t.school_id = $1 AND t.id = $2 AND t.crew_id = $3
+         AND member.revoked_at IS NULL FOR UPDATE OF t`,
       [actor.schoolId, tripId, actor.userId],
     );
     if (!rows[0]) throw new TripProblem(404, 'Trip not found');
@@ -62,9 +71,15 @@ export function postgresTrips(pool: Pool) {
 
   return {
     async publish(actor: SchoolActor, tripId: string, crewId: string, studentIds: string[], serviceDate: string) {
+      requireRole(actor, 'dispatcher');
       return transaction(async client => {
+        const dispatcher = await client.query(
+          "SELECT 1 FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = 'dispatcher' AND revoked_at IS NULL",
+          [actor.schoolId, actor.userId],
+        );
+        if (dispatcher.rowCount !== 1) throw new TripProblem(403, 'Action not allowed');
         const { rowCount } = await client.query(
-          'INSERT INTO trips (school_id, id, crew_id, service_date) SELECT school_id, $2, user_id, $4 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' ON CONFLICT (school_id, id) DO NOTHING',
+          'INSERT INTO trips (school_id, id, crew_id, service_date) SELECT school_id, $2, user_id, $4 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
           [actor.schoolId, tripId, crewId, serviceDate],
         );
         if (rowCount !== 1) {
@@ -92,7 +107,9 @@ export function postgresTrips(pool: Pool) {
       });
     },
 
-    async transition(actor: SchoolActor, tripId: string, action: 'start' | 'end', session?: string) {
+    async transition(actor: SchoolActor, tripId: string, command:
+      { action: 'start' } | { action: 'end'; captureSession: string; finalSequence: number }) {
+      const { action } = command;
       return transaction(async client => {
         const trip = await assignedTrip(client, actor, tripId);
         if (action === 'start') {
@@ -107,11 +124,23 @@ export function postgresTrips(pool: Pool) {
           return { status: 'active', captureSession };
         }
         if (trip.status === 'scheduled') throw new TripProblem(409, 'Trip has not started');
-        if (trip.capture_session !== session) throw new TripProblem(409, 'Capture session mismatch');
-        if (trip.status === 'active') {
-          await client.query("UPDATE trips SET status = 'completed' WHERE school_id = $1 AND id = $2",
-            [actor.schoolId, tripId]);
+        if (trip.capture_session !== command.captureSession) throw new TripProblem(409, 'Capture session mismatch');
+        if (trip.status === 'completed') {
+          if (Number(trip.final_sequence) !== command.finalSequence) throw new TripProblem(409, 'Conflicting trip completion');
+          return { status: 'completed' };
         }
+
+        const { rows: [progress] } = await client.query<{ count: string; latest: string }>(
+          'SELECT count(*) AS count, coalesce(max(sequence), 0) AS latest FROM location_fixes WHERE school_id = $1 AND trip_id = $2',
+          [actor.schoolId, tripId],
+        );
+        if (Number(progress.count) !== command.finalSequence || Number(progress.latest) !== command.finalSequence) {
+          throw new TripProblem(409, 'Final location sequence does not match committed fixes');
+        }
+        await client.query(
+          "UPDATE trips SET status = 'completed', final_sequence = $3 WHERE school_id = $1 AND id = $2",
+          [actor.schoolId, tripId, command.finalSequence],
+        );
         return { status: 'completed' };
       });
     },
@@ -139,11 +168,14 @@ export function postgresTrips(pool: Pool) {
     },
 
     async guardianSnapshot(actor: SchoolActor, tripId: string, studentId: string) {
+      requireRole(actor, 'guardian');
       const { rows } = await pool.query<{ status: Status; sequence: string | null } & Omit<FixRow, 'sequence'>>(
         `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at
          FROM trips t
          JOIN trip_students roster ON (roster.school_id, roster.trip_id) = (t.school_id, t.id)
          JOIN guardian_links link ON (link.school_id, link.student_id) = (roster.school_id, roster.student_id)
+         JOIN school_members member ON (member.school_id, member.user_id, member.role) =
+           (link.school_id, link.guardian_id, link.guardian_role) AND member.revoked_at IS NULL
          LEFT JOIN LATERAL (
            SELECT sequence, latitude, longitude, captured_at FROM location_fixes
            WHERE school_id = t.school_id AND trip_id = t.id AND t.status = 'active'

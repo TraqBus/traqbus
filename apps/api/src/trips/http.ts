@@ -91,10 +91,16 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
       }
       if (request.method === 'POST' && (action === 'start' || action === 'end' || action === 'fixes')) {
         needRole(actor, 'crew');
-        if (action === 'start') return respond(200, await store.transition(actor, tripId, action));
+        if (action === 'start') return respond(200, await store.transition(actor, tripId, { action }));
         const body = await readBody(request);
         const session = crewSession(body.captureSession);
-        if (action === 'end') return respond(200, await store.transition(actor, tripId, action, session));
+        if (action === 'end') {
+          const finalSequence = body.finalSequence;
+          if (typeof finalSequence !== 'number' || !Number.isSafeInteger(finalSequence) || finalSequence < 0) {
+            throw new TripProblem(400, 'Invalid final location sequence');
+          }
+          return respond(200, await store.transition(actor, tripId, { action, captureSession: session, finalSequence }));
+        }
         const { sequence, latitude, longitude, capturedAt } = body;
         const fix = { sequence, latitude, longitude, capturedAt } as Fix;
         if (!isValidFix(fix)) throw new TripProblem(400, 'Invalid location fix');

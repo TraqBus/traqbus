@@ -36,7 +36,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const actors = new Map();
   async function member(schoolId, userId, role) {
     await setup.query('INSERT INTO school_members (school_id, user_id, role) VALUES ($1, $2, $3)', [schoolId, userId, role]);
-    actors.set(userId, { userId, schoolId, role });
+    actors.set(schoolId + "/" + userId, { userId, schoolId, role });
   }
   for (const school of fixture.schools) await setup.query('INSERT INTO schools VALUES ($1)', [school.id]);
   for (const student of fixture.students) {
@@ -47,6 +47,8 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
     await setup.query('INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ($1, $2, $3)',
       [link.schoolId, link.studentId, link.guardianId]);
   }
+  await member('school-b', 'guardian-a1', 'guardian');
+  await setup.query("INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('school-b', 'student-b', 'guardian-a1')");
   await member('school-a', 'dispatcher-a', 'dispatcher');
   await member('school-a', 'crew-a', 'crew');
   await member('school-b', 'crew-b', 'crew');
@@ -54,12 +56,12 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   pool = new pg.Pool({ connectionString, options: `-csearch_path=${schema} -crole=${role}` });
   const errors = [];
   const handler = tripHttp(postgresTrips(pool), async request =>
-    actors.get(request.headers.get('x-test-user')), error => errors.push(error));
+    actors.get(request.headers.get('x-test-school') + '/' + request.headers.get('x-test-user')), error => errors.push(error));
 
-  async function call(user, path, expectedStatus, body, method = 'POST') {
+  async function call(user, path, expectedStatus, body, method = 'POST', school = 'school-a') {
     const request = new Request('http://traqbus.test/v1/trips' + path, {
       method,
-      headers: user ? { 'x-test-user': user } : {},
+      headers: user ? { 'x-test-user': user, 'x-test-school': school } : {},
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const response = await handler(request);
@@ -78,7 +80,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   assert.equal((await call('dispatcher-a', '', 200, plan)).tripId, tripId);
   await call('dispatcher-a', '', 409, { ...plan, serviceDate: '2026-11-29' });
   const trip = '/' + tripId;
-  await call('crew-b', trip + '/start', 404);
+  await call('crew-b', trip + '/start', 404, undefined, 'POST', 'school-b');
   const { captureSession } = await call('crew-a', trip + '/start', 200);
   assert.equal((await call('crew-a', trip + '/start', 200)).captureSession, captureSession);
 
@@ -89,21 +91,32 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   assert.equal(writes.filter(row => row.outcome === 'recorded').length, 1);
   assert.equal(writes.filter(row => row.outcome === 'duplicate').length, 3);
   await call('crew-a', trip + '/fixes', 409, { ...fix, latitude: 27 });
+  const end = { captureSession, finalSequence: 2 };
+  await call('crew-a', trip + '/end', 409, end);
   await call('crew-a', trip + '/fixes', 200, { ...fix, sequence: 1, capturedAt: 1000 });
   assert.equal((await setup.query('SELECT count(*) FROM location_fixes')).rows[0].count, '2');
 
   const view = trip + '/students/student-a';
   for (const expected of fixture.tripReadExpectations) {
-    const snapshot = await call(expected.guardianId, view, expected.allowed ? 200 : 404, undefined, 'GET');
+    const snapshot = await call(expected.guardianId, view, expected.allowed ? 200 : 404, undefined, 'GET', expected.allowed ? 'school-a' : 'school-b');
     if (expected.allowed) assert.equal(snapshot.latest.sequence, 2);
   }
+  await call('guardian-a1', view, 404, undefined, 'GET', 'school-b');
   await setup.query("DELETE FROM guardian_links WHERE school_id = 'school-a' AND guardian_id = 'guardian-a1'");
   await call('guardian-a1', view, 404, undefined, 'GET');
   await call('guardian-a2', view, 200, undefined, 'GET');
 
+  await call('crew-a', trip + '/end', 200, end);
   await call('crew-a', trip + '/end', 200, { captureSession });
-  await call('crew-a', trip + '/end', 200, { captureSession });
+  await call('crew-a', trip + '/end', 409, { ...end, finalSequence: 3 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, sequence: 3 });
   assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', latest: null });
+  const next = await call('dispatcher-a', '', 201, { ...plan, tripId: randomUUID() });
+  const active = '/' + next.tripId;
+  const nextSession = (await call('crew-a', active + '/start', 200)).captureSession;
+  await setup.query("UPDATE school_members SET revoked_at = now() WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
+  await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
+  await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });
+  await call('dispatcher-a', '', 422, { ...plan, tripId: randomUUID() });
   assert.deepEqual(errors, []);
 });

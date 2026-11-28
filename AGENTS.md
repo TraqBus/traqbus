@@ -13,3 +13,5 @@ Preserve continuity using [.engineering/RESUME.md](.engineering/RESUME.md). Upda
 At session start, open .engineering/RESUME.md after CURRENT_STATE and execute its startup checklist. If a runtime has failed to load repo instructions on a prior session, confirm active repo scope and identify any missing files before proceeding. For decisions that need council review, use the recorded ballot in .engineering/COUNCIL.md and include the first-principles specialist.
 
 Use a feature branch and a pull request for changes to the shared repository. Push feature branches and open PRs against the default branch. Direct pushes to the default branch require explicit authorization.
+
+When preparing or fixing a PR, run the [independent review loop](.engineering/reviews/REVIEW_LOOP.md) automatically. Use fresh read-only reviewers, collect their votes before providing feedback, fix findings and repeat on the new candidate. First principles participates in every round.

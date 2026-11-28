@@ -99,7 +99,7 @@ export class Trip {
 }
 
 export function isValidFix(fix: Fix): boolean {
-  return Number.isSafeInteger(fix.sequence) && fix.sequence >= 0 &&
+  return Number.isSafeInteger(fix.sequence) && fix.sequence >= 1 &&
     Number.isSafeInteger(fix.capturedAt) && fix.capturedAt >= 0 &&
     Number.isFinite(fix.latitude) && Math.abs(fix.latitude) <= 90 &&
     Number.isFinite(fix.longitude) && Math.abs(fix.longitude) <= 180;

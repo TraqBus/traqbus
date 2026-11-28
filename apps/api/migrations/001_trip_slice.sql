@@ -14,6 +14,7 @@ CREATE TABLE school_members (
   school_id text NOT NULL REFERENCES schools(id),
   user_id text NOT NULL,
   role text NOT NULL CHECK (role IN ('dispatcher', 'crew', 'guardian')),
+  revoked_at timestamptz,
   PRIMARY KEY (school_id, user_id, role)
 );
 
@@ -36,9 +37,11 @@ CREATE TABLE trips (
   crew_role text GENERATED ALWAYS AS ('crew'::text) STORED,
   status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'active', 'completed')),
   capture_session uuid,
+  final_sequence bigint CHECK (final_sequence BETWEEN 0 AND 9007199254740991),
   PRIMARY KEY (school_id, id),
   FOREIGN KEY (school_id, crew_id, crew_role) REFERENCES school_members(school_id, user_id, role),
-  CHECK ((status = 'scheduled') = (capture_session IS NULL))
+  CHECK ((status = 'scheduled') = (capture_session IS NULL)),
+  CHECK ((status = 'completed') = (final_sequence IS NOT NULL))
 );
 
 CREATE TABLE trip_students (
@@ -53,7 +56,7 @@ CREATE TABLE trip_students (
 CREATE TABLE location_fixes (
   school_id text NOT NULL,
   trip_id uuid NOT NULL,
-  sequence bigint NOT NULL CHECK (sequence BETWEEN 0 AND 9007199254740991),
+  sequence bigint NOT NULL CHECK (sequence BETWEEN 1 AND 9007199254740991),
   latitude double precision NOT NULL CHECK (latitude BETWEEN -90 AND 90),
   longitude double precision NOT NULL CHECK (longitude BETWEEN -180 AND 180),
   captured_at bigint NOT NULL CHECK (captured_at BETWEEN 0 AND 9007199254740991),
