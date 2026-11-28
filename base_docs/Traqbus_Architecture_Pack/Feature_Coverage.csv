@@ -1,0 +1,184 @@
+ID,Original group,Original feature,Disposition,Atlas sheets,Acceptance / scope note
+F001,Parent,Parent Login / OTP,Adapted: login without SMS OTP,"02, 16",School-mediated invite + password; optional authenticator TOTP. Recovery must not use phone number as identity proof.
+F002,Crew,Driver Login,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F003,Live operations,Live Fleet Map,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F004,Routes,Create/Edit/Delete Routes,Designed,"03, 09, 12, 13",Versioned plan passes capacity and resource checks; edits preserve history. Referenced records are archived; erasure follows retention/hold policy.
+F005,Students / guardians,Student Profiles,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F006,Staff,Driver Profiles,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F007,Vehicles,Vehicle Profile,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F008,Attendance,Pickup Attendance,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F009,Notifications,Push Notifications,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F010,Complaints,Parent submits complaint,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F011,Reports,Daily Trip Report,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F012,School administration,School Profile,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F013,Parent,Multiple Children under one account,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F014,Crew,Today's Assigned Bus,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F015,Live operations,Fleet Monitoring,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F016,Routes,Create/Edit/Delete Stops,Designed,"03, 09, 12, 13",Versioned plan passes capacity and resource checks; edits preserve history. Referenced records are archived; erasure follows retention/hold policy.
+F017,Students / guardians,Parent Profiles,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F018,Staff,Conductor Profiles,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F019,Vehicles,Registration Number,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F020,Attendance,Drop Attendance,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F021,Notifications,Pickup Notification,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F022,Complaints,Complaint Category,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F023,Reports,Trip Start/End Time,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F024,School administration,Academic Session,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F025,Parent,Child Transport Profile,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F026,Crew,Assigned Route,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F027,Live operations,Individual Bus Live View,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F028,Routes,Stop Ordering,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F029,Students / guardians,Link Parent ↔ Child,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F030,Staff,Contact Details,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F031,Vehicles,Capacity,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F032,Attendance,Present / Absent,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F033,Notifications,Drop Notification,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F034,Complaints,Description,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F035,Reports,Attendance Report,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F036,School administration,Holiday Calendar,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F037,Parent,Live Bus Tracking,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F038,Crew,Student List,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F039,Live operations,Current Trip Status,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F040,Routes,Map-based Stop Placement,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F041,Students / guardians,Assign Student to Bus,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F042,Staff,Driver ↔ Bus Assignment,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F043,Vehicles,Assigned Driver,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F044,Attendance,Driver Checklist,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F045,Notifications,Bus Started Notification,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F046,Complaints,Admin Complaint Inbox,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F047,Reports,Bus Utilization,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F048,School administration,Transport Admin Accounts,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F049,Parent,Bus Route & Stops,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F050,Crew,Start Trip,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F051,Live operations,Active / Not Started / Completed Trips,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F052,Routes,Pickup/Drop Times,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F053,Students / guardians,Assign Pickup/Drop Stop,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F054,Staff,Driver ↔ Route Assignment,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F055,Vehicles,Assigned Route,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F056,Attendance,Admin Attendance View,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F057,Notifications,Delay Notification,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F058,Complaints,Status: Open/In Progress/Resolved,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F059,Reports,Delay Report,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F060,School administration,Multiple Admin Users,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F061,Parent,Estimated Arrival Time,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F062,Crew,End Trip,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F063,Live operations,Current Driver,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F064,Routes,Assign Bus to Route,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F065,Students / guardians,Student Active/Inactive/Delete Status,Designed,"02, 03, 13, 13",Membership changes and imports preserve scope and prevent duplicate links. Referenced records are archived; erasure follows retention/hold policy.
+F066,Staff,Active/Inactive Driver,Designed,"02, 05, 11, 13",Inactive or unqualified staff cannot receive an incompatible new assignment. Referenced records are archived; erasure follows retention/hold policy.
+F067,Vehicles,Active/Inactive Status,Designed,"05, 09, 11, 13",Resource status/document changes preserve history and affect dispatch validation. Referenced records are archived; erasure follows retention/hold policy.
+F068,Attendance,Parent Pickup/Drop Notification,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F069,Notifications,Emergency Notification,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F070,Complaints,Admin Response,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F071,Reports,Missed Pickup/Absence Report,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F072,School administration,Role-Based Access,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F073,Parent,Bus Started Trip Notification,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F074,Crew,GPS Sharing,Designed,"05, 07, 12, 15",Only assigned crew can act; device/network failure is visible.
+F075,Live operations,Current Route,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F076,Routes,Assign Driver to Route,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F077,Students / guardians,Parent Contact Information,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F078,Staff,Emergency Contact Details,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F079,Vehicles,GPS Device/Phone Status,Designed,"05, 07, 12, 15",Resource status/document changes preserve history and affect dispatch validation.
+F080,Attendance,Attendance History,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F081,Notifications,Broadcast Notification,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F082,Complaints,Parent sees status,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F083,Reports,Driver/Vehicle Issue Report,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F084,School administration,School/Branch Management,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F085,Parent,Approaching Pickup Notification,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F086,Crew,Stop Sequence,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F087,Live operations,Current Student Count,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F088,Routes,Assign Students to Route/Stop,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F089,Students / guardians,Multiple Guardians,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F090,Staff,Document Upload,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F091,Vehicles,Vehicle Issue History,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F092,Attendance,Attendance Reports,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F093,Notifications,Student Absent Notification,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F094,Complaints,Photo Attachment,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F095,Reports,Complaint Report,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F096,School administration,Multi-campus Management,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F097,Parent,Child Bus Boarded Notification,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F098,Crew,Student Pickup Checklist,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F099,Live operations,Delayed Bus Identification,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F100,Routes,Temporary Route Change,Designed,"03, 09",Dated request is pending until approved; active-trip changes require acknowledgement and safe handover.
+F101,Students / guardians,Bulk Student Import via CSV,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F102,Staff,Licence Expiry Tracking,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F103,Vehicles,Insurance / Permit Documents,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F104,Attendance,Parent Marks Child Absent,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F105,Notifications,Route Change Alert,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F106,Complaints,Complaint Analytics,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F107,Reports,CSV Export,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F108,School administration,Notification Settings,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F109,Parent,Child Dropped-Off Notification,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F110,Crew,Student Drop Checklist,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F111,Live operations,GPS Offline Warning,Designed,"05, 07, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F112,Routes,Route Suspension,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F113,Students / guardians,Bulk Parent Import,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F114,Staff,Driver Performance Metrics,Designed,"02, 05, 11",Inactive or unqualified staff cannot receive an incompatible new assignment.
+F115,Vehicles,Expiry Reminders,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F116,Attendance,Manual Correction by Admin,Designed,"06, 08",Retry/concurrency changes projected count at most once; corrections are audited.
+F117,Notifications,Holiday Alert,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F118,Complaints,SLA/Response Tracking,Designed,"10, 11","School-scoped issue has owner, response, resolution history and private attachments."
+F119,Reports,Historical Route Performance,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F120,School administration,Emergency Contact Configuration,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F121,Parent,Delay Notification,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F122,Crew,Manual Delay Reporting,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F123,Live operations,Last Location / Last Updated Time,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F124,Routes,Route Duplication,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F125,Students / guardians,Temporary Student Reassignment,Designed,"03, 09",Dated request is pending until approved; active-trip changes require acknowledgement and safe handover.
+F126,Vehicles,Maintenance Schedule,Designed,"05, 09, 11",Resource status/document changes preserve history and affect dispatch validation.
+F127,Attendance,RFID/NFC Attendance,Excluded by later no-hardware scope,08,No reader/biometric integration; manual checklist and optional phone-camera QR remain.
+F128,Notifications,Bus/Driver Change Alert,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F129,Reports,Average Delay by Route,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F130,School administration,Data Export,Designed,"02, 11, 16",Configuration changes require school role and create an audit record.
+F131,Parent,Holiday Alerts,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F132,Crew,Delay Reason,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F133,Live operations,Emergency SOS Alerts,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F134,Routes,Route History,Designed,"03, 09, 12",Versioned plan passes capacity and resource checks; edits preserve history.
+F135,Students / guardians,Transport Opt-in/Opt-out,Designed,"02, 03, 13",Membership changes and imports preserve scope and prevent duplicate links.
+F136,Attendance,QR Attendance,Optional phone-camera module,08,Scan identifies roster child; crew confirms; copied QR does not prove presence.
+F137,Notifications,Target by Route,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F138,Reports,On-Time Performance %,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F139,Parent,Route Change Alerts,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F140,Crew,Emergency SOS,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F141,Live operations,Vehicle Issue Alerts,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F142,Routes,Route Optimization,Designed,"03, 12",Bounded solver returns a proposal; infeasible/timeout does not modify published route.
+F143,Attendance,Biometric Attendance,Excluded by later no-hardware scope,08,No reader/biometric integration; manual checklist and optional phone-camera QR remain.
+F144,Notifications,Target by Bus,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F145,Reports,Vehicle Utilization Analytics,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F146,Parent,Bus Change Notification,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F147,Crew,Emergency Contacts,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F148,Live operations,Route Deviation Alert,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F149,Notifications,Target Individual Parent,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F150,Reports,Driver Performance Analytics,Designed,"11, 13",Scoped metric has a defined denominator/quality flag; exports cannot leak tenants.
+F151,Parent,Driver/Conductor Change Notification,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F152,Crew,Vehicle Issue Reporting,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F153,Live operations,Excessive Stop/Idle Alert,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F154,Notifications,Scheduled Broadcasts,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F155,Reports,Custom Reports,Designed,"11, 13",Bounded field/filter builder over approved metrics; no arbitrary tenant SQL; asynchronous export.
+F156,Parent,Driver & Conductor Profile,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F157,Crew,Incident Reporting,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F158,Live operations,Overspeed Alert,Designed,"01, 06, 12, 15","Live state is scoped, timestamped and never replaced by older replay."
+F159,Notifications,Notification History,Designed,"10, 04",Eligible recipients get one durable inbox item; push delivery is not assumed.
+F160,Parent,Emergency Contact,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F161,Crew,Add Photo to Issue,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F162,Routes,SMS Fallback,Excluded by later push-only scope,10,Durable app inbox plus push; emergency contact/manual call workflow is separate.
+F163,Parent,Today's Trip Status,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F164,Crew,Route Change Notification,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F165,Live operations,WhatsApp Integration,Excluded by later push-only scope,10,Durable app inbox plus push; emergency contact/manual call workflow is separate.
+F166,Parent,Pickup/Drop Stop Details,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F167,Crew,Bus/Route Reassignment,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F168,Parent,Attendance,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F169,Crew,GPS Status Indicator,Designed,"05, 07, 12, 15",Only assigned crew can act; device/network failure is visible.
+F170,Parent,Notification Preferences,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F171,Crew,Internet/GPS Failure Warning,Designed,"05, 07, 12, 15",Only assigned crew can act; device/network failure is visible.
+F172,Parent,Transport Announcements,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F173,Crew,Offline GPS Buffering,Designed,"05, 07, 12, 15",Only assigned crew can act; device/network failure is visible.
+F174,Parent,Feedback / Complaint,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F175,Crew,Trip Summary,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F176,Parent,Complaint Status,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F177,Crew,Navigation Assistance,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F178,Parent,Trip History,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F179,Crew,Pre-trip Vehicle Checklist,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F180,Parent,Attendance History,Designed,"04, 02, 10",Unrelated guardians cannot access this child; current state and history agree.
+F181,Crew,Driver Attendance / Check-in,Designed,"05, 06, 07, 09",Only assigned crew can act; device/network failure is visible.
+F182,Parent,Change Pickup Request,Designed,"03, 09",Dated request is pending until approved; active-trip changes require acknowledgement and safe handover.
+F183,Parent,Temporary Stop Request,Designed,"03, 09",Dated request is pending until approved; active-trip changes require acknowledgement and safe handover.

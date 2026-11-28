@@ -1,0 +1,16 @@
+# Feature-to-code index
+
+Use the [coverage CSV](../base_docs/Traqbus_Architecture_Pack/Feature_Coverage.csv) for matrix terms and feature IDs. This file is the entry point for shipped behavior. There is no product code in this workspace yet.
+
+| Search terms | Matrix IDs | Owner / status |
+|---|---|---|
+| Guardian link, child stop assignment | F029, F053 | Identity and planning · proposed |
+| Start trip, end trip, dispatch status | F039, F050, F062 | Trip execution · in-memory domain implemented. [Entry point](../apps/api/src/trips/trip.ts) · [tests](../tests/trip.test.mjs) |
+| GPS sharing, buffer, offline, stale location | F074, F123, F173 | Replay and latest-fix logic covered by the trip tests. Device sync pending. |
+| Guardian live bus view | F037 | Guardian experience · proposed |
+| Manual delay, delay reason | F122, F132 | Trip execution · optional in pilot |
+| Pickup/drop attendance | F008, F020 | Attendance · deferred module |
+
+When code lands, add links to each feature’s normal UI/route or command entry point, owning module, contract, and behavior test. Link the relevant ADR if the feature relies on a decision that may surprise a maintainer. Use one row per workflow rather than one row per field. Update links in the same change that moves or adds the entry point.
+
+For decision history start at the [decision index](decisions/README.md). For current work start at [current state](CURRENT_STATE.md).

@@ -1,0 +1,22 @@
+{
+  "schools": [
+    {"id": "school-a", "activeBusLimit": 1},
+    {"id": "school-b", "activeBusLimit": 1}
+  ],
+  "students": [
+    {"id": "student-a", "schoolId": "school-a", "schoolStudentNumber": "042"},
+    {"id": "student-b", "schoolId": "school-b", "schoolStudentNumber": "042"}
+  ],
+  "guardians": ["guardian-a1", "guardian-a2", "guardian-b"],
+  "guardianLinks": [
+    {"schoolId": "school-a", "guardianId": "guardian-a1", "studentId": "student-a"},
+    {"schoolId": "school-a", "guardianId": "guardian-a2", "studentId": "student-a"},
+    {"schoolId": "school-b", "guardianId": "guardian-b", "studentId": "student-b"}
+  ],
+  "tripReadExpectations": [
+    {"guardianId": "guardian-a1", "studentId": "student-a", "allowed": true},
+    {"guardianId": "guardian-a2", "studentId": "student-a", "allowed": true},
+    {"guardianId": "guardian-b", "studentId": "student-a", "allowed": false}
+  ],
+  "revocation": {"guardianId": "guardian-a1", "studentId": "student-a", "allowedAfterRevocation": false}
+}

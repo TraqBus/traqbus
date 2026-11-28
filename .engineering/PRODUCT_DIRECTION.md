@@ -1,0 +1,7 @@
+# Product direction
+
+- Build Traqbus as a school transport operations product with dispatcher, crew and guardian experiences. Sell a narrow, reliable school workflow first. The full feature matrix is a discovery backlog.
+- The current core release deadline is two weeks. Parent iOS and Android, Android-first Crew, and Admin web come before the five business modules. Banasthali’s Expo pilot informs requirements. The commercial codebase starts from scratch. Release boundaries are proposed in [the release brief](releases/sellable-pilot.md). The Head of Engineering owns changes to the offer, stack, and deployment risk.
+- Keep the product closed source and project planning private for now. Use the Traqbus GitHub organization when a private repository is connected. Record engineering rationale and the latest handoff in the checkout so a new chat can recover them.
+- Consider novel FOSS/FLOSS, reuse and managed options on merit. Compare total cost including maintenance, licences, hosting, upgrade cadence, performance, privacy, testing and exit paths. Prefer small, reversible adoption and verify the specific claims that affect Traqbus.
+- Long term, look for reusable work worth contributing upstream or releasing as a standalone project, in the spirit of Fourthcross Labs. Plausible areas are a synthetic trip replay/fault harness or a tracker lifecycle test kit. Capture candidates when a real need appears. Separate product data, school workflows and secrets from any eventual release. Publish only after an explicit decision and licence review.
