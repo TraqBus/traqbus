@@ -13,3 +13,4 @@
 - [Council ballots](COUNCIL.md) · [Engineering references](RESOURCES.md) · [Private GitHub workflow](releases/github-workflow.md)
 - [Product direction](PRODUCT_DIRECTION.md) · [Blogs and streams](PUBLISHING.md)
 - [Founder learning guide · diagrams, hand threat models, writing and streams](LEARN_AND_BUILD.md)
+- [Founder and Claude handoff · code tour, ORM rationale and local runs](HANDOFF.md)
