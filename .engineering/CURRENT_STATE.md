@@ -6,7 +6,7 @@
 
 **Last verified** The offline-close and revocation fixes are on feat/postgres-trip-api. Independent reviewers requested a test correction in round one and returned three conditional votes in round two. Local type checking, unit tests and migration smoke passed. See the [review record](reviews/0003-postgres-trip-api.md).
 
-**Next action** Use the existing Neon demo database via its direct endpoint. The local suite reads the ignored .env.test.local file. Both Neon hosts failed DNS resolution here. Push the feature branch and verify its PostgreSQL 18 CI gate before merge. Then build the first client views against the documented request contract. Keep fixture authentication scoped to tests and start Parent signing and Crew device setup.
+**Next action** Use the existing Neon demo database via its direct endpoint. The local suite reads the ignored .env.test.local file. The integration command now loads that file automatically. The configured URL loaded successfully here, then connection failed with EAI_AGAIN (DNS). Push the feature branch and verify its PostgreSQL 18 CI gate before merge. Then build the first client views against the documented request contract. Keep fixture authentication scoped to tests and start Parent signing and Crew device setup.
 
 - [Core release scope](releases/sellable-pilot.md) · [Deferred modules](FUTURE_MODULES.md) · [Design workflow](DESIGN.md)
 - [Find feature code](FEATURE_INDEX.md) · [Decision index](decisions/README.md) · [Session startup checklist](RESUME.md)

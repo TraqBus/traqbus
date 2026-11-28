@@ -8,7 +8,7 @@ import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 
 test('the trip HTTP contract persists and isolates a two-school trip', async t => {
   const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
-  assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL to a disposable PostgreSQL database');
+  assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL in .env.test.local or in the process environment');
   const admin = new pg.Pool({ connectionString });
   const suffix = randomUUID().replaceAll('-', '');
   const schema = 'trip_test_' + suffix;

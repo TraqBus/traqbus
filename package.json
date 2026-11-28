@@ -8,8 +8,8 @@
   "scripts": {
     "test": "node --test --test-isolation=none tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
-    "test:integration": "node --test --test-isolation=none tests/integration/*.test.mjs",
-    "test:integration:local": "node --env-file=.env.test.local --run test:integration"
+    "test:integration": "node --env-file-if-exists=.env.test.local --test --test-isolation=none tests/integration/*.test.mjs",
+    "test:integration:local": "npm run test:integration"
   },
   "dependencies": {
     "pg": "8.23.1"
