@@ -9,3 +9,17 @@ Run automatically when an agent is asked to prepare or fix a PR. Use the agent r
 5. Finish only when all reviewers report no actionable change and the required checks pass. If access, CI or tools block verification, record the branch and outstanding gate. A local result cannot stand in for a remote check. The loop does not merge PRs.
 
 Keep the PR decision or review record concise. Include the candidate commit, roles and votes, findings with their resolution, and remaining external gates.
+
+## Reviewer independence · avoiding agreement bias
+
+A council that agrees on everything has told you nothing. Reviewers converge on approval when they share context, see the proposal framed as finished, or are asked only "is this ok." Counter it deliberately:
+
+- **Isolate every reviewer.** Spawn each in a fresh context. Never show a reviewer the coordinator's view, the author's intent as settled, earlier ballots, or another reviewer's findings. Shared context manufactures false consensus. Collect all votes before any synthesis or feedback.
+- **Scope one boundary each, and make them disjoint.** Give each reviewer a distinct lens (one owns transactions, one owns tenant isolation, one owns freshness, one owns capacity) with the exact files. Overlap breeds the same finding five times; disjoint lenses surface five different ones.
+- **Frame adversarially, not for approval.** Ask "where does this break, and under what load or input," not "does this look good." For a claim that must hold, assign reviewers to *refute* it and default to rejected when unsure. Require a majority to refute before a finding dies.
+- **Demand evidence, forbid vibes.** Every finding needs file:line (or "absent") plus the concrete failure condition. A vote with no evidence is not a vote.
+- **Force a real verdict and separate the axes.** Require Approve / Conditional / Request-changes with reasons, and make reviewers separate correctness bugs from won't-scale concerns from style — collapsing them hides the ones that matter. Also ask explicitly what is genuinely solid, so praise is specific rather than reflexive.
+- **Anchor to the contract and the numbers.** Point reviewers at the acceptance contract and the scale targets, not the diff alone, so judgment is measured against the job, not the author's framing.
+- **Preserve dissent.** When two reviewers disagree, record both and resolve with an experiment or evidence (a probe, an EXPLAIN, a load run) rather than averaging votes. The disagreement is the signal.
+
+Record the technique in each reviewer's standing brief (the Codex/Claude profiles in `.claude/agents/` and `.engineering/codex-agents/`) so independence is the default, not something re-specified per review.
