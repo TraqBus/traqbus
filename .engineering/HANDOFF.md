@@ -10,7 +10,7 @@ The stack and scope are established. We are building the **backend foundation fo
 |---|---|
 | Main baseline | In-memory trip domain, two-school synthetic fixture, three unit tests and engineering records. |
 | Feature branch `feat/postgres-trip-api` | PostgreSQL migration and adapter, Fetch Request/Response handler, integration cases and CI job. The offline-close and crew-revocation fixes are local until the branch is pushed. |
-| Verification | Three domain tests and TypeScript checks ran locally. The migration was accepted by PostgreSQL 18 in single-user mode. The full integration suite and remote CI result remain unverified in this sandbox. |
+| Verification | Three domain tests and TypeScript checks ran locally. The migration was accepted by PostgreSQL 18 in single-user mode. The founder reported a green full integration suite against direct Neon. The updated branch still needs its GitHub PostgreSQL 18 CI result. |
 | Later | Hosted HTTP process, production sign-in, school onboarding UI, routes/stops, guardian and dispatch views, crew phone queue and real-device tests, app signing, load evidence and release operations. The five business modules follow the core. |
 
 ## Walk one trip through the code
