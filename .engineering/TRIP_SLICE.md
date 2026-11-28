@@ -1,17 +1,17 @@
 # First implementation seam · dated trip
 
-**Proposed contract for stack approval.** Publish → start → observe → disconnect → recover → end. This integrates the panels and supplies the source facts for the five modules.
+**Product contract and implementation status.** The full journey includes mobile and subscription work beyond the HTTP slice below. Publish → start → observe → disconnect → recover → end. This integrates the panels and supplies the source facts for the five modules.
 
 - **Plan.** A dispatcher publishes one dated run with immutable plan revision, ordered stops, expected roster, and assigned crew/vehicle. Plan revision and trip identity travel with crew actions.
 - **Authority.** The assigned crew changes trip state. Guard access is based on a school-approved guardian link and trip roster. The backend resolves tenant and actor from authenticated context and checks assignments on every write and read. Start with two synthetic schools and a cross-school denied case.
-- **Transitions.** Scheduled → active → completed. A start accepted by the service grants a trip capture session. User sees pending and confirmed states distinctly. On local end, capture stops immediately; completion stays pending until Crew uploads and receives acknowledgement for every queued fix, then submits the final sequence. A duplicate start/end resolves to the same result. Substitutions and canceled runs need explicit later transitions.
+- **Transitions.** Scheduled → active → completed. A start accepted by the service grants a trip capture session. User sees pending and confirmed states distinctly. On local end, capture stops immediately; completion stays pending until Crew uploads and receives acknowledgement for every queued fix, then submits the final sequence. Start retries return the same session while active and are rejected after completion. An identical end retry returns the same completion result. Substitutions and canceled runs need explicit later transitions.
 - **Location.** Persist samples on device with stable event ID, capture session, sequence, capture time and accuracy. Server validates the session, commits before acknowledging, and handles duplicates. Older replay may enrich history while the viewer retains the newest valid position. Expired or revoked authority gets an explicit response. The client retains pending events until a terminal outcome.
 - **Viewer.** Either fresh, stale with timestamp, unavailable, or completed. Distinguish a permission/capture failure from missing network when known. GPS coordinates cannot mark attendance.
 - **Consumers.** Attendance, notifications, reports and safety consume committed events or explicitly authorized commands. Feedback links to school and optionally a trip without becoming part of trip state.
 
-## First PR acceptance
+## End-to-end acceptance across increments
 
-Use the [synthetic two-school fixture](../tests/fixtures/two-school-onboarding.json). The first PR should establish the runnable test entry point and a narrow school-to-trip path. Use fixture-backed identities for the synthetic integration suite until the identity provider is selected. Real distribution and production sign-in are subsequent checks.
+The current PR verifies the HTTP and database portions. Hosted transport, live subscriptions and phone-side shutdown have separate gates. Use the [synthetic two-school fixture](../tests/fixtures/two-school-onboarding.json). The first PR should establish the runnable test entry point and a narrow school-to-trip path. Use fixture-backed identities for the synthetic integration suite until the identity provider is selected. Real distribution and production sign-in are subsequent checks.
 
 | Case | Expected result |
 |---|---|

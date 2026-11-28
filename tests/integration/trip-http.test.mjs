@@ -51,6 +51,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await setup.query("INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('school-b', 'student-b', 'guardian-a1')");
   await member('school-a', 'dispatcher-a', 'dispatcher');
   await member('school-a', 'crew-a', 'crew');
+  await member('school-a', 'unassigned-crew-a', 'crew');
   await member('school-b', 'crew-b', 'crew');
 
   pool = new pg.Pool({ connectionString, options: `-csearch_path=${schema} -crole=${role}` });
@@ -81,6 +82,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('dispatcher-a', '', 409, { ...plan, serviceDate: '2026-11-29' });
   const trip = '/' + tripId;
   await call('crew-b', trip + '/start', 404, undefined, 'POST', 'school-b');
+  await call('unassigned-crew-a', trip + '/start', 404);
   const { captureSession } = await call('crew-a', trip + '/start', 200);
   assert.equal((await call('crew-a', trip + '/start', 200)).captureSession, captureSession);
 
@@ -107,7 +109,9 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('guardian-a2', view, 200, undefined, 'GET');
 
   await call('crew-a', trip + '/end', 200, end);
-  await call('crew-a', trip + '/end', 200, { captureSession });
+  await call('crew-a', trip + '/end', 400, { captureSession });
+  await call('crew-a', trip + '/end', 200, end);
+  await call('crew-a', trip + '/start', 409);
   await call('crew-a', trip + '/end', 409, { ...end, finalSequence: 3 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, sequence: 3 });
   assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', latest: null });

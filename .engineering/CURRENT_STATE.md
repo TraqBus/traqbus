@@ -6,7 +6,7 @@
 
 **Last verified** Main and the last fetched origin/main contain the first domain slice. On feat/postgres-trip-api, TypeScript and three domain tests passed and PostgreSQL 18 accepted the migration in single-user mode. This sandbox blocks listener sockets and GitHub DNS. The HTTP/PostgreSQL integration suite is configured for CI and remains unverified.
 
-**Next action** Publish the feat/postgres-trip-api PR, run its PostgreSQL integration gate and build the first client views against the accepted request contract. Keep fixture authentication scoped to tests. Begin Parent signing and Android Crew device setup in parallel.
+**Next action** Publish the feat/postgres-trip-api PR, run its PostgreSQL integration gate and build the first client views against the documented request contract. Keep fixture authentication scoped to tests. Begin Parent signing and Android Crew device setup in parallel.
 
 - [Core release scope](releases/sellable-pilot.md) · [Deferred modules](FUTURE_MODULES.md) · [Design workflow](DESIGN.md)
 - [Find feature code](FEATURE_INDEX.md) · [Decision index](decisions/README.md) · [Session startup checklist](RESUME.md)
