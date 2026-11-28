@@ -11,3 +11,5 @@ Research before prototyping. Reuse existing decisions, then use the relevant ent
 Preserve continuity using [.engineering/RESUME.md](.engineering/RESUME.md). Update current state before handing work back. Use the [feature index](.engineering/FEATURE_INDEX.md) to locate code and the [decision index](.engineering/decisions/README.md) to recover rationale. Run the [first-principles review](.engineering/reviews/FIRST_PRINCIPLES.md) at release checkpoints.
 
 At session start, open .engineering/RESUME.md after CURRENT_STATE and execute its startup checklist. If a runtime has failed to load repo instructions on a prior session, confirm active repo scope and identify any missing files before proceeding. For decisions that need council review, use the recorded ballot in .engineering/COUNCIL.md and include the first-principles specialist.
+
+Use a feature branch and a pull request for changes to the shared repository. Push feature branches and open PRs against the default branch. Direct pushes to the default branch require explicit authorization.
