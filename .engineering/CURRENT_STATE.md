@@ -4,9 +4,9 @@
 
 **Team and scale** Founder and one collaborator, supported by Codex and Claude. Forecast 100, 200 and 1,200 cumulative schools at months 3, 6 and 12. See [workload and test model](SCALE.md).
 
-**Last verified** Main and the last fetched origin/main contain the first domain slice. On feat/postgres-trip-api, TypeScript and three domain tests passed and PostgreSQL 18 accepted the migration in single-user mode. This sandbox blocks listener sockets and GitHub DNS. The HTTP/PostgreSQL integration suite is configured for CI and remains unverified.
+**Last verified** The offline-close and revocation fixes are on feat/postgres-trip-api. Independent reviewers requested a test correction in round one and returned three conditional votes in round two. Local type checking, unit tests and migration smoke passed. See the [review record](reviews/0003-postgres-trip-api.md).
 
-**Next action** Publish the feat/postgres-trip-api PR, run its PostgreSQL integration gate and build the first client views against the documented request contract. Keep fixture authentication scoped to tests. Begin Parent signing and Android Crew device setup in parallel.
+**Next action** Push the feature branch and verify its PostgreSQL 18 CI gate before merge. Then build the first client views against the documented request contract. Keep fixture authentication scoped to tests and start Parent signing and Crew device setup.
 
 - [Core release scope](releases/sellable-pilot.md) · [Deferred modules](FUTURE_MODULES.md) · [Design workflow](DESIGN.md)
 - [Find feature code](FEATURE_INDEX.md) · [Decision index](decisions/README.md) · [Session startup checklist](RESUME.md)
