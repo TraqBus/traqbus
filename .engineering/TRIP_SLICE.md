@@ -1,17 +1,17 @@
 # First implementation seam · dated trip
 
-**Proposed contract for stack approval.** Publish → start → observe → disconnect → recover → end. This integrates the panels and supplies the source facts for the five modules.
+**Product contract and implementation status.** The full journey includes mobile and subscription work beyond the HTTP slice below. Publish → start → observe → disconnect → recover → end. This integrates the panels and supplies the source facts for the five modules.
 
 - **Plan.** A dispatcher publishes one dated run with immutable plan revision, ordered stops, expected roster, and assigned crew/vehicle. Plan revision and trip identity travel with crew actions.
 - **Authority.** The assigned crew changes trip state. Guard access is based on a school-approved guardian link and trip roster. The backend resolves tenant and actor from authenticated context and checks assignments on every write and read. Start with two synthetic schools and a cross-school denied case.
-- **Transitions.** Scheduled → active → completed. A start accepted by the service grants a trip capture session. User sees pending and confirmed states distinctly. On local end, capture stops immediately; pending end syncs when connectivity returns. A duplicate start/end resolves to the same result. Substitutions and canceled runs need explicit later transitions.
+- **Transitions.** Scheduled → active → completed. A start accepted by the service grants a trip capture session. User sees pending and confirmed states distinctly. On local end, capture stops immediately; completion stays pending until Crew uploads and receives acknowledgement for every queued fix, then submits the final sequence. Start retries return the same session while active and are rejected after completion. An identical end retry returns the same completion result. Substitutions and canceled runs need explicit later transitions.
 - **Location.** Persist samples on device with stable event ID, capture session, sequence, capture time and accuracy. Server validates the session, commits before acknowledging, and handles duplicates. Older replay may enrich history while the viewer retains the newest valid position. Expired or revoked authority gets an explicit response. The client retains pending events until a terminal outcome.
 - **Viewer.** Either fresh, stale with timestamp, unavailable, or completed. Distinguish a permission/capture failure from missing network when known. GPS coordinates cannot mark attendance.
 - **Consumers.** Attendance, notifications, reports and safety consume committed events or explicitly authorized commands. Feedback links to school and optionally a trip without becoming part of trip state.
 
-## First PR acceptance
+## End-to-end acceptance across increments
 
-Use the [synthetic two-school fixture](../tests/fixtures/two-school-onboarding.json). The first PR should establish the runnable test entry point and a narrow school-to-trip path. Use fixture-backed identities for the synthetic integration suite until the identity provider is selected. Real distribution and production sign-in are subsequent checks.
+The current PR verifies the HTTP and database portions. Hosted transport, live subscriptions and phone-side shutdown have separate gates. Use the [synthetic two-school fixture](../tests/fixtures/two-school-onboarding.json). The first PR should establish the runnable test entry point and a narrow school-to-trip path. Use fixture-backed identities for the synthetic integration suite until the identity provider is selected. Real distribution and production sign-in are subsequent checks.
 
 | Case | Expected result |
 |---|---|
@@ -20,3 +20,19 @@ Use the [synthetic two-school fixture](../tests/fixtures/two-school-onboarding.j
 | School A revokes a guardian link | Subsequent reads and location updates stop for that guardian. The other approved guardian still sees the trip. |
 | Crew loses network and retries after a committed response is lost | The same sample creates one durable effect. Historical replay preserves the newest location. |
 | Crew requests end during an outage | Capture stops locally and completion is visibly pending until accepted by the server. |
+
+## HTTP contract · v1 trip slice
+
+The [request handler](../apps/api/src/trips/http.ts) accepts Fetch API Request/Response objects. The host supplies authenticated actor and current school membership. The test-suite identity header is confined to the integration test. This slice can be wired into a network server once authentication and hosting are chosen.
+
+| Method and path | JSON fields | Success |
+|---|---|---|
+| POST /v1/trips | tripId (stable client UUID), serviceDate (YYYY-MM-DD), crewId, studentIds | 201 for publication or 200 for an identical retry, with tripId and status |
+| POST /v1/trips/{tripId}/start | None | 200 with active status and captureSession |
+| POST /v1/trips/{tripId}/fixes | captureSession, sequence, latitude, longitude, capturedAt (epoch ms) | 200 with outcome recorded or duplicate |
+| GET /v1/trips/{tripId}/students/{studentId} | None | 200 with status and latest fix or null |
+| POST /v1/trips/{tripId}/end | captureSession, finalSequence | 200 with completed status |
+
+A duplicate publication with conflicting content or a reused location sequence with a different payload returns 409. Start retries return the existing capture session while the trip is active. The store locks the trip row for capture mutations and acknowledges only after commit. Crew numbers fixes consecutively from 1 and persists the final sequence with the pending end command. A final sequence of 0 means no fixes. A premature end returns 409 and leaves the trip active while Crew drains and retries. A revoked crew membership stays in history and loses access to new requests. The latest view uses the indexed maximum sequence within the trip. The guardian query checks the current link on each snapshot. Live subscriptions, phone-side persistence, route stops and production sign-in are separate increments.
+
+Run unit tests with `npm test` and static checks with `npm run typecheck`. Run the [HTTP/database integration suite](../tests/integration/trip-http.test.mjs) with `TRAQBUS_TEST_DATABASE_URL` set to a disposable PostgreSQL database and `npm run test:integration`. The setup account needs to create schemas and temporary roles. Application database queries run under a restricted role in the test.

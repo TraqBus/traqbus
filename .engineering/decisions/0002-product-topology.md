@@ -17,3 +17,9 @@
 | First principles | Approve with condition | Parent iOS is critical. Pull forward crew iOS only if a named buyer needs it and Android tracking/isolation evidence is green. Review and sanitize anything published. |
 
 Result: 2 approvals, 1 conditional approval. No dissent recorded. This ballot concerns topology and release sequencing. Exact frameworks, providers, workload thresholds and safety boundaries require their own ballots.
+
+## Repository and deployment boundaries
+
+A monorepo groups source and review. Microservices separate runtime ownership, deployment and failure boundaries. These decisions are independent. One repo lets the two builders review a change to trip semantics with its migration, HTTP contract, client changes and tests in one PR. The clients still sign and release independently.
+
+Multiple repos would make sense if a component needed a distinct access boundary or an independently owned release contract. Separate services would make sense if a workload needed independent scaling or isolation after tuning. The first candidates are GPS ingestion and live viewer fan-out. Their boundaries should follow measured contention, recovery requirements or operational ownership. A shared repo supports those later runtime splits.
