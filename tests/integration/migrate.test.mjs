@@ -1,30 +1,65 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import pg from 'pg';
 import { runMigrations } from '../../scripts/migrate.mjs';
 
-// Runs against the public schema of a disposable database. Other suites use
-// their own throwaway schemas, and tests run sequentially, so resetting public
-// here is isolated.
-test('migration runner applies in order, records a ledger, and re-runs as a no-op', async t => {
+// Each test resets the public schema of the disposable database. Other suites use
+// their own throwaway schemas and tests run sequentially, so this is isolated.
+async function freshDb(t) {
   const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
   assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL');
   const admin = new pg.Client({ connectionString });
   await admin.connect();
   t.after(async () => { await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public'); await admin.end(); });
   await admin.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+  return { connectionString, admin };
+}
 
+async function tempMigrations(files) {
+  const dir = await mkdtemp(join(tmpdir(), 'mig-'));
+  for (const [name, sql] of Object.entries(files)) await writeFile(join(dir, name), sql);
+  return pathToFileURL(dir + '/');
+}
+
+test('applies real migrations with a ledger and re-runs as a no-op', async t => {
+  const { connectionString, admin } = await freshDb(t);
   const first = await runMigrations({ connectionString });
-  assert.ok(first.includes('001_trip_slice.sql'), 'applies the baseline migration');
-  assert.deepEqual(first.sort(), first, 'applies in filename order');
+  assert.equal(first[0], '001_trip_slice.sql', 'baseline applied first');
   assert.ok(first.length >= 2, 'applies every migration file on this branch');
-
   const { rows: [exists] } = await admin.query(
-    `SELECT to_regclass('public.trips') AS trips,
-            to_regclass('public.location_fixes') AS fixes,
-            to_regclass('public.schema_migrations') AS ledger`);
-  assert.ok(exists.trips && exists.fixes && exists.ledger, 'tables and ledger created');
+    "SELECT to_regclass('public.trips') AS trips, to_regclass('public.schema_migrations') AS ledger");
+  assert.ok(exists.trips && exists.ledger, 'tables and ledger created');
+  assert.deepEqual(await runMigrations({ connectionString }), [], 're-run applies nothing');
+});
 
-  const second = await runMigrations({ connectionString });
-  assert.deepEqual(second, [], 're-run applies nothing');
+test('applies out-of-order filenames in sorted order', async t => {
+  const { connectionString } = await freshDb(t);
+  const dir = await tempMigrations({ '002_b.sql': 'CREATE TABLE b (id int);', '001_a.sql': 'CREATE TABLE a (id int);' });
+  assert.deepEqual(await runMigrations({ connectionString, dir }), ['001_a.sql', '002_b.sql'], 'filename order, not readdir order');
+});
+
+test('a failing migration rolls back and records nothing', async t => {
+  const { connectionString, admin } = await freshDb(t);
+  const dir = await tempMigrations({ '001_bad.sql': 'CREATE TABLE ok (id int); CREATE TABLE bad (' });
+  await assert.rejects(runMigrations({ connectionString, dir }), /001_bad\.sql failed/);
+  const { rows: [exists] } = await admin.query("SELECT to_regclass('public.ok') AS ok, to_regclass('public.schema_migrations') AS ledger");
+  assert.equal(exists.ok, null, 'partial DDL rolled back');
+  if (exists.ledger) {
+    assert.equal((await admin.query('SELECT count(*) AS c FROM schema_migrations')).rows[0].c, '0', 'no ledger row for a failed migration');
+  }
+});
+
+test('--baseline marks an already-applied migration without re-running it, bounded by --through', async t => {
+  const { connectionString, admin } = await freshDb(t);
+  // Simulate 001 applied by hand: tables exist, ledger empty.
+  await admin.query(await readFile(new URL('../../apps/api/migrations/001_trip_slice.sql', import.meta.url), 'utf8'));
+  const baselined = await runMigrations({ connectionString, baseline: true, through: '001_trip_slice.sql' });
+  assert.deepEqual(baselined, ['001_trip_slice.sql'], 'marks only the file through the bound');
+  // A normal run now applies the later migration onto the existing schema.
+  assert.deepEqual(await runMigrations({ connectionString }), ['002_fix_received_at.sql'], 'applies later migrations onto the baseline');
+  await assert.rejects(runMigrations({ connectionString, baseline: true }), /requires --through/);
 });

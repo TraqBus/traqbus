@@ -14,28 +14,44 @@ function log(level: string, fields: Record<string, unknown>): void {
   console.log(JSON.stringify({ level, ...fields }));
 }
 
+function num(env: Env, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) throw new Error(`${name} must be a number, got ${JSON.stringify(raw)}`);
+  return value;
+}
+
+// Fail closed: AUTH_MODE must be set explicitly. An unset value never defaults to
+// the header-trusting shim, so a misconfigured deploy refuses to start rather than
+// silently trusting client headers.
 function buildAuthenticate(pool: pg.Pool, env: Env): Authenticate {
   if (env.AUTH_MODE === 'oidc') {
-    const { OIDC_ISSUER, OIDC_AUDIENCE, OIDC_JWKS_URI } = env;
-    if (!OIDC_ISSUER || !OIDC_AUDIENCE || !OIDC_JWKS_URI) {
-      throw new Error('AUTH_MODE=oidc requires OIDC_ISSUER, OIDC_AUDIENCE and OIDC_JWKS_URI');
-    }
-    return oidcAuthenticate(pool, { issuer: OIDC_ISSUER, audience: OIDC_AUDIENCE, jwksUri: OIDC_JWKS_URI });
+    const { OIDC_ISSUER, OIDC_JWKS_URI, OIDC_AUDIENCE, OIDC_AUTHORIZED_PARTIES } = env;
+    if (!OIDC_ISSUER || !OIDC_JWKS_URI) throw new Error('AUTH_MODE=oidc requires OIDC_ISSUER and OIDC_JWKS_URI');
+    return oidcAuthenticate(pool, {
+      issuer: OIDC_ISSUER,
+      jwksUri: OIDC_JWKS_URI,
+      audience: OIDC_AUDIENCE || undefined,
+      authorizedParties: OIDC_AUTHORIZED_PARTIES
+        ? OIDC_AUTHORIZED_PARTIES.split(',').map(part => part.trim()).filter(Boolean)
+        : undefined,
+    });
   }
-  // The header-trusting shim must never run in production.
-  if (env.NODE_ENV === 'production') {
-    throw new Error('Refusing to start: AUTH_MODE=fixture is not allowed under NODE_ENV=production');
+  if (env.AUTH_MODE === 'fixture') {
+    if (env.NODE_ENV === 'production') throw new Error('Refusing to start: AUTH_MODE=fixture is not allowed under NODE_ENV=production');
+    return fixtureAuthenticate(pool);
   }
-  return fixtureAuthenticate(pool);
+  throw new Error("AUTH_MODE must be 'oidc' or 'fixture' (fixture is dev/staging only)");
 }
 
 export function buildServer(env: Env) {
   if (!env.DATABASE_URL) throw new Error('DATABASE_URL is required');
   const pool = new Pool({
     connectionString: env.DATABASE_URL,
-    max: Number(env.PG_POOL_MAX ?? 10),
-    connectionTimeoutMillis: Number(env.PG_CONNECT_TIMEOUT_MS ?? 3000),
-    idleTimeoutMillis: Number(env.PG_IDLE_TIMEOUT_MS ?? 10_000),
+    max: num(env, 'PG_POOL_MAX', 10),
+    connectionTimeoutMillis: num(env, 'PG_CONNECT_TIMEOUT_MS', 3000),
+    idleTimeoutMillis: num(env, 'PG_IDLE_TIMEOUT_MS', 10_000),
   });
   const store = postgresTrips(pool);
   const authenticate = buildAuthenticate(pool, env);
@@ -76,7 +92,7 @@ export async function main(env: Env = process.env): Promise<void> {
     throw error;
   }
 
-  const port = Number(env.PORT ?? 8080);
+  const port = num(env, 'PORT', 8080);
   server.listen(port, () => log('info', { msg: 'listening', port }));
 
   let closing = false;
@@ -85,7 +101,9 @@ export async function main(env: Env = process.env): Promise<void> {
     closing = true;
     log('info', { msg: 'shutting down', signal });
     server.close(() => void pool.end().then(() => process.exit(0)));
-    setTimeout(() => process.exit(1), 10_000).unref();
+    server.closeIdleConnections?.();
+    // Last resort: drain budget exceeded. Still try to close the pool before exit.
+    setTimeout(() => void pool.end().catch(() => {}).finally(() => process.exit(1)), 10_000).unref();
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
