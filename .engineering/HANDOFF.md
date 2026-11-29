@@ -85,3 +85,9 @@ Neon is selected for initial hosted development. Use the existing Neon demo data
 For the Neon demo database, copy `.env.example` to `.env.test.local` and set `TRAQBUS_TEST_DATABASE_URL` in that ignored file to the direct URL from the Neon dashboard. Then run `npm run test:integration`. The same command uses the environment value supplied by CI when present. The test login must have permission to create disposable schemas and roles and switch to the test role. The suite creates and cleans up its own schema and role inside the selected database.
 
 For Neon, switch pooling off in the Connect dialog and keep the same demo database selected. Set `sslmode=verify-full` in the local URL if replacing the driver's deprecated implicit TLS behavior. A pooled Neon URL is rejected before the suite modifies any schema. If a database error occurs during a request, the test assertion reports its code without printing connection settings.
+
+## Development transport branch
+
+`feat/dev-trip-transport` is stacked on `feat/postgres-trip-api` so the existing database PR stays reviewable. Review the transport diff against `feat/postgres-trip-api` until that branch lands, then retarget to `main`. The [Node HTTP bridge](../apps/api/src/http-server.ts) adapts socket requests to the existing Fetch handler. The [trip integration harness](../tests/integration/trip-http.test.mjs) starts an ephemeral loopback listener and exercises the same two-school journey through real HTTP with synthetic identity. No public runtime entry point or production sign-in is configured.
+
+Run `npm run test:transport` for the bridge-only loopback tests. Run `npm run test:integration` for the full transport and trip sequence with the configured test database. The prior founder-reported green Neon run applies to the pre-bridge branch. The transport branch needs fresh socket and database evidence.
