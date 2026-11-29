@@ -20,6 +20,17 @@ function toFix(row: FixRow): Fix {
   };
 }
 
+// A guardian's location is fresh only if the server received a fix recently.
+// Freshness uses the server receive time, never the device clock. The threshold
+// is ~3 missed 10-second samples; tune it once real freshness targets exist (#14).
+const STALE_AFTER_MS = 30_000;
+type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
+function freshnessOf(status: Status, ageMs: number | null): Freshness {
+  if (status === 'completed') return 'completed';
+  if (status !== 'active' || ageMs === null) return 'unavailable';
+  return ageMs <= STALE_AFTER_MS ? 'fresh' : 'stale';
+}
+
 export class TripProblem extends Error {
   readonly status: number;
 
@@ -169,15 +180,17 @@ export function postgresTrips(pool: Pool) {
 
     async guardianSnapshot(actor: SchoolActor, tripId: string, studentId: string) {
       requireRole(actor, 'guardian');
-      const { rows } = await pool.query<{ status: Status; sequence: string | null } & Omit<FixRow, 'sequence'>>(
-        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at
+      const { rows } = await pool.query<{ status: Status; sequence: string | null; age_ms: string | null } & Omit<FixRow, 'sequence'>>(
+        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms
          FROM trips t
          JOIN trip_students roster ON (roster.school_id, roster.trip_id) = (t.school_id, t.id)
          JOIN guardian_links link ON (link.school_id, link.student_id) = (roster.school_id, roster.student_id)
          JOIN school_members member ON (member.school_id, member.user_id, member.role) =
            (link.school_id, link.guardian_id, link.guardian_role) AND member.revoked_at IS NULL
          LEFT JOIN LATERAL (
-           SELECT sequence, latitude, longitude, captured_at FROM location_fixes
+           SELECT sequence, latitude, longitude, captured_at,
+                  (extract(epoch FROM (now() - received_at)) * 1000)::bigint AS age_ms
+           FROM location_fixes
            WHERE school_id = t.school_id AND trip_id = t.id AND t.status = 'active'
            ORDER BY sequence DESC LIMIT 1
          ) latest ON true
@@ -186,7 +199,9 @@ export function postgresTrips(pool: Pool) {
       );
       const row = rows[0];
       if (!row) throw new TripProblem(404, 'Trip not found');
-      return { status: row.status, latest: row.sequence === null ? null : toFix({ ...row, sequence: row.sequence }) };
+      const ageMs = row.age_ms === null ? null : Number(row.age_ms);
+      const latest = row.sequence === null ? null : { ...toFix({ ...row, sequence: row.sequence }), ageMs: ageMs as number };
+      return { status: row.status, freshness: freshnessOf(row.status, ageMs), latest };
     },
   };
 }

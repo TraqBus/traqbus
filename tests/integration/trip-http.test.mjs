@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 import { createHttpServer } from '../../apps/api/src/http-server.ts';
@@ -53,7 +53,10 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   setup = await admin.connect();
   await setup.query(`CREATE SCHEMA ${schema}; SET search_path TO ${schema}; CREATE ROLE ${role} NOLOGIN;
     GRANT ${role} TO CURRENT_USER WITH SET TRUE`);
-  await setup.query(await readFile(new URL('../../apps/api/migrations/001_trip_slice.sql', import.meta.url), 'utf8'));
+  const migrationsDir = new URL('../../apps/api/migrations/', import.meta.url);
+  for (const file of (await readdir(migrationsDir)).filter(name => name.endsWith('.sql')).sort()) {
+    await setup.query(await readFile(new URL(file, migrationsDir), 'utf8'));
+  }
   await setup.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role};
     GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${role};
     GRANT INSERT ON trips, trip_students, location_fixes TO ${role};
@@ -144,8 +147,17 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const view = trip + '/students/student-a';
   for (const expected of fixture.tripReadExpectations) {
     const snapshot = await call(expected.guardianId, view, expected.allowed ? 200 : 404, undefined, 'GET', expected.allowed ? 'school-a' : 'school-b');
-    if (expected.allowed) assert.equal(snapshot.latest.sequence, 2);
+    if (expected.allowed) {
+      assert.equal(snapshot.latest.sequence, 2);
+      assert.equal(snapshot.freshness, 'fresh');
+      assert.ok(Number.isInteger(snapshot.latest.ageMs) && snapshot.latest.ageMs >= 0, 'fresh fix carries a non-negative server age');
+    }
   }
+  // A fix the server has not heard in a while reads as stale, computed from received_at.
+  await setup.query("UPDATE location_fixes SET received_at = now() - interval '10 minutes'");
+  const stale = await call('guardian-a2', view, 200, undefined, 'GET');
+  assert.equal(stale.freshness, 'stale');
+  assert.ok(stale.latest.ageMs > 60_000, 'stale age reflects the backdated receive time');
   await call('guardian-a1', view, 404, undefined, 'GET', 'school-b');
   await setup.query("DELETE FROM guardian_links WHERE school_id = 'school-a' AND guardian_id = 'guardian-a1'");
   await call('guardian-a1', view, 404, undefined, 'GET');
@@ -157,10 +169,13 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('crew-a', trip + '/start', 409);
   await call('crew-a', trip + '/end', 409, { ...end, finalSequence: 3 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, sequence: 3 });
-  assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', latest: null });
+  assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', freshness: 'completed', latest: null });
   const next = await call('dispatcher-a', '', 201, { ...plan, tripId: randomUUID() });
   const active = '/' + next.tripId;
   const nextSession = (await call('crew-a', active + '/start', 200)).captureSession;
+  // An active trip with no fix yet is unavailable, not stale.
+  const pending = await call('guardian-a2', active + '/students/student-a', 200, undefined, 'GET');
+  assert.deepEqual(pending, { status: 'active', freshness: 'unavailable', latest: null });
   await setup.query("UPDATE school_members SET revoked_at = now() WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
   await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
   await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });
