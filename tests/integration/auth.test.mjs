@@ -53,6 +53,7 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
   assert.equal(await auth(bearer(await sign({ sub: 'acct-1' }, { iss: 'https://evil.test' }))), undefined, 'wrong issuer');
   assert.equal(await auth(bearer(await sign({ sub: 'acct-1' }, { exp: Math.floor(Date.now() / 1000) - 60 }))), undefined, 'expired token');
   assert.equal(await auth(bearer(await sign({ sub: 'acct-1' }, { key: b.privateKey }))), undefined, 'bad signature');
+  assert.equal(await auth(bearer(await sign({}))), undefined, 'missing sub');
   assert.equal(await auth(req({ authorization: `Bearer ${token}`, 'traqbus-role': 'dispatcher' })), undefined, 'missing school');
   assert.equal(await auth(req({ 'traqbus-school': 's1', 'traqbus-role': 'dispatcher' })), undefined, 'missing token');
 });

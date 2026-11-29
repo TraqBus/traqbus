@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -19,8 +19,9 @@ async function freshDb(t) {
   return { connectionString, admin };
 }
 
-async function tempMigrations(files) {
+async function tempMigrations(t, files) {
   const dir = await mkdtemp(join(tmpdir(), 'mig-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
   for (const [name, sql] of Object.entries(files)) await writeFile(join(dir, name), sql);
   return pathToFileURL(dir + '/');
 }
@@ -38,13 +39,13 @@ test('applies real migrations with a ledger and re-runs as a no-op', async t => 
 
 test('applies out-of-order filenames in sorted order', async t => {
   const { connectionString } = await freshDb(t);
-  const dir = await tempMigrations({ '002_b.sql': 'CREATE TABLE b (id int);', '001_a.sql': 'CREATE TABLE a (id int);' });
+  const dir = await tempMigrations(t, { '002_b.sql': 'CREATE TABLE b (id int);', '001_a.sql': 'CREATE TABLE a (id int);' });
   assert.deepEqual(await runMigrations({ connectionString, dir }), ['001_a.sql', '002_b.sql'], 'filename order, not readdir order');
 });
 
 test('a failing migration rolls back and records nothing', async t => {
   const { connectionString, admin } = await freshDb(t);
-  const dir = await tempMigrations({ '001_bad.sql': 'CREATE TABLE ok (id int); CREATE TABLE bad (' });
+  const dir = await tempMigrations(t, { '001_bad.sql': 'CREATE TABLE ok (id int); CREATE TABLE bad (' });
   await assert.rejects(runMigrations({ connectionString, dir }), /001_bad\.sql failed/);
   const { rows: [exists] } = await admin.query("SELECT to_regclass('public.ok') AS ok, to_regclass('public.schema_migrations') AS ledger");
   assert.equal(exists.ok, null, 'partial DDL rolled back');

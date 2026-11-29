@@ -29,6 +29,8 @@ function buildAuthenticate(pool: pg.Pool, env: Env): Authenticate {
   if (env.AUTH_MODE === 'oidc') {
     const { OIDC_ISSUER, OIDC_JWKS_URI, OIDC_AUDIENCE, OIDC_AUTHORIZED_PARTIES } = env;
     if (!OIDC_ISSUER || !OIDC_JWKS_URI) throw new Error('AUTH_MODE=oidc requires OIDC_ISSUER and OIDC_JWKS_URI');
+    // Fail closed: without one of these, a token is accepted on signature+issuer alone.
+    if (!OIDC_AUDIENCE && !OIDC_AUTHORIZED_PARTIES) throw new Error('AUTH_MODE=oidc requires OIDC_AUDIENCE or OIDC_AUTHORIZED_PARTIES');
     return oidcAuthenticate(pool, {
       issuer: OIDC_ISSUER,
       jwksUri: OIDC_JWKS_URI,
