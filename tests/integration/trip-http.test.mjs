@@ -127,6 +127,9 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   assert.equal((await call('dispatcher-a', '', 200, plan)).tripId, tripId);
   await call('dispatcher-a', '', 409, { ...plan, serviceDate: '2026-11-29' });
   const trip = '/' + tripId;
+  // A published but unstarted trip reads scheduled/unavailable with no location.
+  assert.deepEqual(await call('guardian-a2', trip + '/students/student-a', 200, undefined, 'GET'),
+    { status: 'scheduled', freshness: 'unavailable', latest: null });
   await call('crew-b', trip + '/start', 404, undefined, 'POST', 'school-b');
   await call('unassigned-crew-a', trip + '/start', 404);
   const { captureSession } = await call('crew-a', trip + '/start', 200);
@@ -150,14 +153,14 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
     if (expected.allowed) {
       assert.equal(snapshot.latest.sequence, 2);
       assert.equal(snapshot.freshness, 'fresh');
-      assert.ok(Number.isInteger(snapshot.latest.ageMs) && snapshot.latest.ageMs >= 0, 'fresh fix carries a non-negative server age');
+      assert.ok(Number.isInteger(snapshot.latest.receiveAgeMs) && snapshot.latest.receiveAgeMs >= 0, 'fresh fix carries a non-negative server receive age');
     }
   }
   // A fix the server has not heard in a while reads as stale, computed from received_at.
   await setup.query("UPDATE location_fixes SET received_at = now() - interval '10 minutes'");
   const stale = await call('guardian-a2', view, 200, undefined, 'GET');
   assert.equal(stale.freshness, 'stale');
-  assert.ok(stale.latest.ageMs > 60_000, 'stale age reflects the backdated receive time');
+  assert.ok(stale.latest.receiveAgeMs > 60_000, 'stale age reflects the backdated receive time');
   await call('guardian-a1', view, 404, undefined, 'GET', 'school-b');
   await setup.query("DELETE FROM guardian_links WHERE school_id = 'school-a' AND guardian_id = 'guardian-a1'");
   await call('guardian-a1', view, 404, undefined, 'GET');

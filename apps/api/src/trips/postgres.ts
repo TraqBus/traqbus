@@ -189,7 +189,7 @@ export function postgresTrips(pool: Pool) {
            (link.school_id, link.guardian_id, link.guardian_role) AND member.revoked_at IS NULL
          LEFT JOIN LATERAL (
            SELECT sequence, latitude, longitude, captured_at,
-                  (extract(epoch FROM (now() - received_at)) * 1000)::bigint AS age_ms
+                  (greatest(0, extract(epoch FROM (now() - received_at)) * 1000))::bigint AS age_ms
            FROM location_fixes
            WHERE school_id = t.school_id AND trip_id = t.id AND t.status = 'active'
            ORDER BY sequence DESC LIMIT 1
@@ -200,7 +200,9 @@ export function postgresTrips(pool: Pool) {
       const row = rows[0];
       if (!row) throw new TripProblem(404, 'Trip not found');
       const ageMs = row.age_ms === null ? null : Number(row.age_ms);
-      const latest = row.sequence === null ? null : { ...toFix({ ...row, sequence: row.sequence }), ageMs: ageMs as number };
+      // receiveAgeMs is the time since the server last heard from the bus (health).
+      // Location age, if shown on a map, is the client's own captured_at delta.
+      const latest = row.sequence === null ? null : { ...toFix({ ...row, sequence: row.sequence }), receiveAgeMs: ageMs as number };
       return { status: row.status, freshness: freshnessOf(row.status, ageMs), latest };
     },
   };
