@@ -174,6 +174,18 @@ export function postgresTrips(pool: Pool) {
           'INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES ($1, $2, $3, $4, $5, $6)',
           [...params, fix.latitude, fix.longitude, fix.capturedAt],
         );
+        // Maintain the latest-location read model, advancing only on a newer sequence
+        // so an out-of-order replay enriches history without resetting the live view.
+        // now() is the transaction instant, matching the fix's received_at default.
+        await client.query(
+          `INSERT INTO trip_latest (school_id, trip_id, sequence, latitude, longitude, captured_at, received_at)
+           VALUES ($1, $2, $3, $4, $5, $6, now())
+           ON CONFLICT (school_id, trip_id) DO UPDATE SET
+             sequence = excluded.sequence, latitude = excluded.latitude, longitude = excluded.longitude,
+             captured_at = excluded.captured_at, received_at = excluded.received_at
+           WHERE trip_latest.sequence < excluded.sequence`,
+          [...params, fix.latitude, fix.longitude, fix.capturedAt],
+        );
         return { outcome: 'recorded' };
       });
     },
@@ -181,25 +193,22 @@ export function postgresTrips(pool: Pool) {
     async guardianSnapshot(actor: SchoolActor, tripId: string, studentId: string) {
       requireRole(actor, 'guardian');
       const { rows } = await pool.query<{ status: Status; sequence: string | null; age_ms: string | null } & Omit<FixRow, 'sequence'>>(
-        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms
+        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at,
+                (greatest(0, extract(epoch FROM (now() - latest.received_at)) * 1000))::bigint AS age_ms
          FROM trips t
          JOIN trip_students roster ON (roster.school_id, roster.trip_id) = (t.school_id, t.id)
          JOIN guardian_links link ON (link.school_id, link.student_id) = (roster.school_id, roster.student_id)
          JOIN school_members member ON (member.school_id, member.user_id, member.role) =
            (link.school_id, link.guardian_id, link.guardian_role) AND member.revoked_at IS NULL
-         LEFT JOIN LATERAL (
-           SELECT sequence, latitude, longitude, captured_at,
-                  (greatest(0, extract(epoch FROM (now() - received_at)) * 1000))::bigint AS age_ms
-           FROM location_fixes
-           WHERE school_id = t.school_id AND trip_id = t.id AND t.status = 'active'
-           ORDER BY sequence DESC LIMIT 1
-         ) latest ON true
+         LEFT JOIN trip_latest latest
+           ON (latest.school_id, latest.trip_id) = (t.school_id, t.id) AND t.status = 'active'
          WHERE t.school_id = $1 AND t.id = $2 AND roster.student_id = $3 AND link.guardian_id = $4`,
         [actor.schoolId, tripId, studentId, actor.userId],
       );
       const row = rows[0];
       if (!row) throw new TripProblem(404, 'Trip not found');
-      const ageMs = row.age_ms === null ? null : Number(row.age_ms);
+      // greatest(0, NULL) is 0 in SQL, so derive "no fix" from the row's presence, not age_ms.
+      const ageMs = row.sequence === null ? null : Number(row.age_ms);
       // receiveAgeMs is the time since the server last heard from the bus (health).
       // Location age, if shown on a map, is the client's own captured_at delta.
       const latest = row.sequence === null ? null : { ...toFix({ ...row, sequence: row.sequence }), receiveAgeMs: ageMs as number };

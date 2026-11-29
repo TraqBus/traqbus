@@ -59,8 +59,8 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   }
   await setup.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role};
     GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${role};
-    GRANT INSERT ON trips, trip_students, location_fixes TO ${role};
-    GRANT UPDATE ON trips TO ${role}`);
+    GRANT INSERT ON trips, trip_students, location_fixes, trip_latest TO ${role};
+    GRANT UPDATE ON trips, trip_latest TO ${role}`);
 
   const fixture = JSON.parse(await readFile(new URL('../fixtures/two-school-onboarding.json', import.meta.url), 'utf8'));
   const actors = new Map();
@@ -146,6 +146,8 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('crew-a', trip + '/end', 409, end);
   await call('crew-a', trip + '/fixes', 200, { ...fix, sequence: 1, capturedAt: 1000 });
   assert.equal((await setup.query('SELECT count(*) FROM location_fixes')).rows[0].count, '2');
+  // The read model advanced to the highest sequence and the later seq-1 replay did not regress it.
+  assert.deepEqual((await setup.query('SELECT sequence FROM trip_latest')).rows, [{ sequence: '2' }]);
 
   const view = trip + '/students/student-a';
   for (const expected of fixture.tripReadExpectations) {
@@ -157,7 +159,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
     }
   }
   // A fix the server has not heard in a while reads as stale, computed from received_at.
-  await setup.query("UPDATE location_fixes SET received_at = now() - interval '10 minutes'");
+  await setup.query("UPDATE trip_latest SET received_at = now() - interval '10 minutes'");
   const stale = await call('guardian-a2', view, 200, undefined, 'GET');
   assert.equal(stale.freshness, 'stale');
   assert.ok(stale.latest.receiveAgeMs > 60_000, 'stale age reflects the backdated receive time');
