@@ -181,6 +181,12 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   // An active trip with no fix yet is unavailable, not stale.
   const pending = await call('guardian-a2', active + '/students/student-a', 200, undefined, 'GET');
   assert.deepEqual(pending, { status: 'active', freshness: 'unavailable', latest: null });
+  // A newer fix advances the read model; this fails if the only-if-greater upsert never updates.
+  const activeView = active + '/students/student-a';
+  await call('crew-a', active + '/fixes', 200, { ...fix, captureSession: nextSession, sequence: 1, capturedAt: 1000 });
+  assert.equal((await call('guardian-a2', activeView, 200, undefined, 'GET')).latest.sequence, 1);
+  await call('crew-a', active + '/fixes', 200, { ...fix, captureSession: nextSession, sequence: 2, capturedAt: 2000 });
+  assert.equal((await call('guardian-a2', activeView, 200, undefined, 'GET')).latest.sequence, 2);
   await setup.query("UPDATE school_members SET revoked_at = now() WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
   await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
   await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });

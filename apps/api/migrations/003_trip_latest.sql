@@ -13,3 +13,13 @@ CREATE TABLE trip_latest (
   PRIMARY KEY (school_id, trip_id),
   FOREIGN KEY (school_id, trip_id) REFERENCES trips(school_id, id)
 );
+
+-- Seed the latest row for any trip already active at deploy time. No-op on a
+-- fresh database; otherwise an active trip would read "no fix" until its next one.
+INSERT INTO trip_latest (school_id, trip_id, sequence, latitude, longitude, captured_at, received_at)
+SELECT DISTINCT ON (f.school_id, f.trip_id)
+       f.school_id, f.trip_id, f.sequence, f.latitude, f.longitude, f.captured_at, f.received_at
+FROM location_fixes f
+JOIN trips t ON (t.school_id, t.id) = (f.school_id, f.trip_id)
+WHERE t.status = 'active'
+ORDER BY f.school_id, f.trip_id, f.sequence DESC;
