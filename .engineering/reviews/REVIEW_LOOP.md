@@ -23,3 +23,13 @@ A council that agrees on everything has told you nothing. Reviewers converge on 
 - **Preserve dissent.** When two reviewers disagree, record both and resolve with an experiment or evidence (a probe, an EXPLAIN, a load run) rather than averaging votes. The disagreement is the signal.
 
 Record the technique in each reviewer's standing brief (the Codex/Claude profiles in `.claude/agents/` and `.engineering/codex-agents/`) so independence is the default, not something re-specified per review.
+
+## Standing rule · every agent self-learns and searches for current sources
+
+Every agent — reviewer, implementer, or planner — must, each time it is invoked:
+
+- **Search the web for current, authoritative sources** on its task before concluding: official docs and changelogs, maintained source, and first-party production evidence, preferring the most recent (libraries, platform behaviour, and security guidance drift). Treat local decisions and `RESOURCES.md` as the starting index, then confirm against upstream. Do not rely on training-cutoff memory for anything versioned or security-sensitive.
+- **Cite what it used** — link the source at a version/tag/date, state its applicability to TraqBus, and note the remaining uncertainty once (per the charter's research sequence). A claim about platform or library behaviour needs a platform/library source.
+- **Self-learn and carry it forward** — end with a one-line "what I learned this round" and, when a finding changes how we should work or what a source says, propose the update to the relevant ADR, `RESOURCES.md`, or the agent brief so the next invocation starts from it. Knowledge the team keeps beats knowledge re-derived each time.
+
+This is mandatory, not optional: an agent that reviews or builds without checking current sources has given a weaker answer. Keep searches tight (two or three sources, expand only on a material gap or conflict) so speed holds.
