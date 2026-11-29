@@ -15,3 +15,5 @@ At session start, open .engineering/RESUME.md after CURRENT_STATE and execute it
 Use a feature branch and a pull request for changes to the shared repository. Push feature branches and open PRs against the default branch. Direct pushes to the default branch require explicit authorization.
 
 When preparing or fixing a PR, run the [independent review loop](.engineering/reviews/REVIEW_LOOP.md) automatically. Use fresh read-only reviewers, collect their votes before providing feedback, fix findings and repeat on the new candidate. First principles participates in every round.
+
+For substantial increments, use focused specialists for implementation or tests where ownership can be isolated. Keep independent reviewers fresh and run the repository review loop. Check the relevant security, data, reliability, mobile and usability boundaries as applicable. Start with local decisions and references, then consult a small set of official upstream or first-party sources for the question at hand. Record the conclusion and link, and run checks where the sources cannot establish TraqBus behavior.

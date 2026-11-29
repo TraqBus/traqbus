@@ -23,3 +23,7 @@ Open the row for your task and jump to the relevant section. Treat this as a sta
 - [Uber Driver RIBs](https://www.uber.com/us/en/blog/driver-app-ribs-architecture/) and [driver map isolation](https://www.uber.com/pt/en/blog/building-a-scalable-and-reliable-map-interface-for-drivers/). Study a trip's ownership of workers and map layers. The published architecture is historical.
 - [Flexport on React Native and Expo](https://blog.expo.dev/react-native-and-expo-at-flexport-2ac7841b2268). Compare the documented in-app GPS and logistics workflows to Traqbus’s background-tracking requirements.
 - [Shopify in 2025](https://shopify.engineering/five-years-of-react-native-at-shopify) and [Shopify in 2026](https://shopify.engineering/back-to-native). Read together to see how successful shared UI and agent-assisted native development can change the decision at different times.
+
+The founder supplied a local PDF copy of Gergely Orosz's *Building Mobile Apps at Scale* in the surrounding workspace's `base_docs/`. Use it for offline support and device fragmentation when planning Crew capture, and CI/CD and testing when planning releases. Use the [author's chapter index](https://www.mobileatscale.com/) when the local copy is unavailable. Keep the supplied PDF in the private workspace.
+
+For hosted HTTP work, consult [Node 24 HTTP](https://nodejs.org/docs/latest-v24.x/api/http.html) for request-body handling, connection lifecycle and server shutdown, and verify behavior with real loopback tests.

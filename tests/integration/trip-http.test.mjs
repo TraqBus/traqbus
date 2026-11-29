@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
+import { createHttpServer } from '../../apps/api/src/http-server.ts';
 import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 
@@ -27,10 +29,15 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const role = 'trip_role_' + suffix;
   let setup;
   let pool;
+  let server;
   t.after(async () => {
     try {
       try {
-        await pool?.end();
+        try {
+          if (server?.listening) await server[Symbol.asyncDispose]();
+        } finally {
+          await pool?.end();
+        }
       } finally {
         try {
           await setup?.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
@@ -87,14 +94,17 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const errors = [];
   const handler = tripHttp(postgresTrips(pool), async request =>
     actors.get(request.headers.get('x-test-school') + '/' + request.headers.get('x-test-user')), error => errors.push(error));
+  server = createHttpServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = 'http://127.0.0.1:' + server.address().port;
 
   async function call(user, path, expectedStatus, body, method = 'POST', school = 'school-a') {
-    const request = new Request('http://traqbus.test/v1/trips' + path, {
+    const response = await fetch(origin + '/v1/trips' + path, {
       method,
       headers: user ? { 'x-test-user': user, 'x-test-school': school } : {},
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const response = await handler(request);
     const data = await response.json();
     const code = errors.at(-1)?.code;
     const diagnostic = response.status === 500 && typeof code === 'string' && /^[A-Z0-9_]{3,24}$/.test(code)

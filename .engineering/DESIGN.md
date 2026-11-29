@@ -13,3 +13,7 @@ Build clickable flows for fresh, offline/stale, denied, recovered and completed 
 References: [Apple accessibility guidelines](https://developer.apple.com/design/human-interface-guidelines/accessibility), [W3C ARIA practices](https://www.w3.org/WAI/ARIA/apg/), [GOV.UK moderated usability testing](https://www.gov.uk/service-manual/user-research/using-moderated-usability-testing), [Uber driver map architecture](https://www.uber.com/pt/en/blog/building-a-scalable-and-reliable-map-interface-for-drivers/).
 
 For the first reference board, study how [Transit shows the last vehicle update](https://help.transitapp.com/article/445-how-to-track-departures-on-your-transit-line) and how [Apple communicates action outcomes](https://developer.apple.com/design/human-interface-guidelines/feedback). Record the applicable interaction and build an original Traqbus design.
+
+## First client journey
+
+Use a single seeded service date and assignment to connect Admin Publish, Crew and Parent. Admin waits for confirmed publication. Crew distinguishes start and end pending from confirmed. Parent can tell from text and timestamps whether a location is unavailable, fresh, stale or completed, and clears protected content on a denied refresh. Seed the trip and student references for this first journey. A real Today screen will need authorized trip discovery and an explicit school-timezone rule. Validate whether each actor can act on the status before spending time on ETA, fleet views or map polish.

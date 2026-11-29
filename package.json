@@ -9,7 +9,8 @@
     "test": "node --test --test-isolation=none tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "test:integration": "node --env-file-if-exists=.env.test.local --test --test-isolation=none tests/integration/*.test.mjs",
-    "test:integration:local": "npm run test:integration"
+    "test:integration:local": "npm run test:integration",
+    "test:transport": "node --test --test-isolation=none tests/integration/http-server.test.mjs"
   },
   "dependencies": {
     "pg": "8.23.1"
