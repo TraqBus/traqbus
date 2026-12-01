@@ -1,5 +1,5 @@
 name: Tests
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -29,3 +29,55 @@ jobs:
       - run: npm run test:integration
         env:
           TRAQBUS_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+  deploy-staging:
+    needs: trip-domain
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.DEPLOY_STAGING == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1
+        with:
+          version: '0.5.21'
+      - name: Validate configuration and build the staging image
+        env:
+          FLY_APP: ${{ vars.FLY_APP }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          [[ "$FLY_APP" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ ]]
+          test -n "$FLY_API_TOKEN"
+          flyctl config validate --strict --app "$FLY_APP" --config fly.toml
+          flyctl deploy --app "$FLY_APP" --config fly.toml --remote-only --build-only --push --image-label "$GITHUB_SHA"
+      - run: npm ci --omit=dev
+      - name: Require the current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$GITHUB_SHA" != "$main_sha" ]]; then
+            echo "::error::This run is for an older main commit. Deploy from the latest main run."
+            exit 1
+          fi
+      - name: Apply staging migrations
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+        run: npm run migrate
+      - name: Deploy and check staging
+        env:
+          FLY_APP: ${{ vars.FLY_APP }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          flyctl deploy --app "$FLY_APP" --config fly.toml --image "registry.fly.io/$FLY_APP:$GITHUB_SHA"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 "https://${FLY_APP}.fly.dev/healthz"
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 15 "https://${FLY_APP}.fly.dev/readyz"

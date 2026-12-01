@@ -1,0 +1,35 @@
+kill_signal = "SIGTERM"
+kill_timeout = "15s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  AUTH_MODE = "oidc"
+  PORT = "8080"
+  PG_CONNECT_TIMEOUT_MS = "10000"
+
+[deploy]
+  release_command = "node scripts/migrate.mjs --check"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/readyz"
+    grace_period = "20s"
+    interval = "15s"
+    timeout = "12s"
+
+[checks.liveness]
+  type = "http"
+  method = "GET"
+  path = "/healthz"
+  port = 8080
+  grace_period = "20s"
+  interval = "30s"
+  timeout = "3s"
