@@ -8,11 +8,14 @@
   "scripts": {
     "test": "node --test --test-isolation=none tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
+    "start": "node apps/api/src/main.ts",
+    "migrate": "node scripts/migrate.mjs",
     "test:integration": "node --env-file-if-exists=.env.test.local --test --test-isolation=none tests/integration/*.test.mjs",
     "test:integration:local": "npm run test:integration",
     "test:transport": "node --test --test-isolation=none tests/integration/http-server.test.mjs"
   },
   "dependencies": {
+    "jose": "^6.2.18",
     "pg": "8.23.1"
   },
   "devDependencies": {
