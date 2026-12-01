@@ -1,0 +1,9 @@
+# Staging deployment review
+
+Issue #40. Base `d3ad385` is the locally available reviewed tip of #79. The founder confirmed #79 merged. Candidate `3710525`.
+
+- Independent first-principles review identified the ADR change, the risk of applying DDL before an image build, the floating Fly action, and Neon role provisioning. The candidate builds first, pins the action and CLI, and documents a least-privilege runtime login and supported Neon password setup.
+- Independent QA identified that GitHub's default queue could discard the newest deploy when an older test job finished later. The candidate uses `queue: max` and checks the live main SHA before migrations. QA also verified the runtime ledger-read grants against PostgreSQL 18.7 in single-user mode.
+- The verification round approved the candidate from first principles. QA confirmed the queue and live main check in the revised workflow.
+- Typecheck, three unit tests, JavaScript syntax, workflow YAML and Bash syntax, strict local Fly configuration validation, and `git diff --check` passed. The sandbox blocks database sockets and Docker access. GitHub DNS prevented publishing the branch. Remote CI, the image build, and the first live release remain open.
+- HoE approval remains open for the [ADR 0006 amendment](../decisions/0006-hosting.md#proposed-amendment-for-40). Fly release Machines inherit app secrets, so the candidate gives the migration owner credential only to the GitHub staging job and checks the ledger in Fly. [Fly release reference](https://docs.fly.io/reference/configuration#run-one-off-commands-before-releasing-a-deployment) · [GitHub Actions concurrency](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency) · [Neon role provisioning](https://neon.com/docs/manage/roles#manage-roles-with-sql)
