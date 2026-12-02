@@ -38,3 +38,9 @@ A duplicate publication with conflicting content or a reused location sequence w
 Run unit tests with `npm test` and static checks with `npm run typecheck`. Run the [HTTP/database integration suite](../tests/integration/trip-http.test.mjs) with `TRAQBUS_TEST_DATABASE_URL` set to a disposable PostgreSQL database and `npm run test:integration`. The setup account needs to create schemas and temporary roles. Application database queries run under a restricted role in the test.
 
 The development transport branch includes a [Node HTTP bridge](../apps/api/src/http-server.ts). The integration harness binds the server to loopback and supplies synthetic identity inside the test. The pending production host must wire verified identity before exposing these routes.
+
+## Synthetic staging setup
+
+Apply the migrations to a dedicated synthetic staging database. Set `TRAQBUS_STAGING_SEED_DATABASE_URL` to that database's seeding connection and run `npm run seed:staging`. The same fixture sets up the integration suite. It creates two schools, overlapping roster numbers, dispatcher and crew memberships, and guardian links. Repeated runs preserve existing rows and restore missing fixture rows. Keep this data separate from any school pilot because rerunning the seed restores fixture links removed during revocation testing.
+
+Fixture auth uses the aliases for local development. For hosted Clerk sign-in, create synthetic Clerk accounts first and set `TRAQBUS_STAGING_CLERK_SUBJECTS` to a JSON object mapping fixture aliases such as `dispatcher-a`, `crew-a` and `guardian-a1` to their Clerk user IDs. The seed uses those IDs for memberships and guardian links, including the same account's links across schools. Use the same mapping on later runs. Publish a dated trip via the API with the seeded crew ID.

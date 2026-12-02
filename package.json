@@ -12,7 +12,8 @@
     "migrate": "node scripts/migrate.mjs",
     "test:integration": "node --env-file-if-exists=.env.test.local --test --test-isolation=none tests/integration/*.test.mjs",
     "test:integration:local": "npm run test:integration",
-    "test:transport": "node --test --test-isolation=none tests/integration/http-server.test.mjs"
+    "test:transport": "node --test --test-isolation=none tests/integration/http-server.test.mjs",
+    "seed:staging": "node scripts/seed-staging.mjs"
   },
   "dependencies": {
     "jose": "^6.2.18",

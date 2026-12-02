@@ -7,6 +7,7 @@ import pg from 'pg';
 import { createHttpServer } from '../../apps/api/src/http-server.ts';
 import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
+import { fixtureMembers, loadTwoSchoolFixture, seedTwoSchools } from '../../scripts/seed-staging.mjs';
 
 test('the trip HTTP contract persists and isolates a two-school trip', async t => {
   const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
@@ -62,27 +63,16 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
     GRANT INSERT ON trips, trip_students, location_fixes TO ${role};
     GRANT UPDATE ON trips TO ${role}`);
 
-  const fixture = JSON.parse(await readFile(new URL('../fixtures/two-school-onboarding.json', import.meta.url), 'utf8'));
-  const actors = new Map();
-  async function member(schoolId, userId, role) {
-    await setup.query('INSERT INTO school_members (school_id, user_id, role) VALUES ($1, $2, $3)', [schoolId, userId, role]);
-    actors.set(schoolId + "/" + userId, { userId, schoolId, role });
-  }
-  for (const school of fixture.schools) await setup.query('INSERT INTO schools VALUES ($1)', [school.id]);
-  for (const student of fixture.students) {
-    await setup.query('INSERT INTO students VALUES ($1, $2, $3)', [student.schoolId, student.id, student.schoolStudentNumber]);
-  }
-  for (const link of fixture.guardianLinks) {
-    await member(link.schoolId, link.guardianId, 'guardian');
-    await setup.query('INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ($1, $2, $3)',
-      [link.schoolId, link.studentId, link.guardianId]);
-  }
-  await member('school-b', 'guardian-a1', 'guardian');
-  await setup.query("INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('school-b', 'student-b', 'guardian-a1')");
-  await member('school-a', 'dispatcher-a', 'dispatcher');
-  await member('school-a', 'crew-a', 'crew');
-  await member('school-a', 'unassigned-crew-a', 'crew');
-  await member('school-b', 'crew-b', 'crew');
+  const fixture = await loadTwoSchoolFixture();
+  await seedTwoSchools(setup, fixture);
+  await seedTwoSchools(setup, fixture);
+  const { rows: [seedCounts] } = await setup.query(`SELECT
+    (SELECT count(*)::integer FROM schools) AS schools,
+    (SELECT count(*)::integer FROM students) AS students,
+    (SELECT count(*)::integer FROM school_members) AS members,
+    (SELECT count(*)::integer FROM guardian_links) AS links`);
+  assert.deepEqual(seedCounts, { schools: 2, students: 2, members: 9, links: 4 });
+  const actors = new Map(fixtureMembers(fixture).map(actor => [actor.schoolId + '/' + actor.userId, actor]));
 
   pool = new pg.Pool({
     connectionString,
@@ -183,5 +173,8 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
   await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });
   await call('dispatcher-a', '', 422, { ...plan, tripId: randomUUID() });
+  await seedTwoSchools(setup, fixture);
+  await call('guardian-a1', view, 200, undefined, 'GET');
+  await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });
   assert.deepEqual(errors, []);
 });

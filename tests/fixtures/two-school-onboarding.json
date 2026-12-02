@@ -1,22 +1,30 @@
 {
   "schools": [
-    {"id": "school-a", "activeBusLimit": 1},
-    {"id": "school-b", "activeBusLimit": 1}
+    {"id":"school-a","activeBusLimit":1},
+    {"id":"school-b","activeBusLimit":1}
   ],
   "students": [
-    {"id": "student-a", "schoolId": "school-a", "schoolStudentNumber": "042"},
-    {"id": "student-b", "schoolId": "school-b", "schoolStudentNumber": "042"}
+    {"id":"student-a","schoolId":"school-a","schoolStudentNumber":"042"},
+    {"id":"student-b","schoolId":"school-b","schoolStudentNumber":"042"}
   ],
-  "guardians": ["guardian-a1", "guardian-a2", "guardian-b"],
+  "guardians": ["guardian-a1","guardian-a2","guardian-b"],
   "guardianLinks": [
-    {"schoolId": "school-a", "guardianId": "guardian-a1", "studentId": "student-a"},
-    {"schoolId": "school-a", "guardianId": "guardian-a2", "studentId": "student-a"},
-    {"schoolId": "school-b", "guardianId": "guardian-b", "studentId": "student-b"}
+    {"schoolId":"school-a","guardianId":"guardian-a1","studentId":"student-a"},
+    {"schoolId":"school-a","guardianId":"guardian-a2","studentId":"student-a"},
+    {"schoolId":"school-b","guardianId":"guardian-b","studentId":"student-b"},
+    {"schoolId":"school-b","guardianId":"guardian-a1","studentId":"student-b"}
   ],
   "tripReadExpectations": [
-    {"guardianId": "guardian-a1", "studentId": "student-a", "allowed": true},
-    {"guardianId": "guardian-a2", "studentId": "student-a", "allowed": true},
-    {"guardianId": "guardian-b", "studentId": "student-a", "allowed": false}
+    {"guardianId":"guardian-a1","studentId":"student-a","allowed":true},
+    {"guardianId":"guardian-a2","studentId":"student-a","allowed":true},
+    {"guardianId":"guardian-b","studentId":"student-a","allowed":false}
   ],
-  "revocation": {"guardianId": "guardian-a1", "studentId": "student-a", "allowedAfterRevocation": false}
+  "revocation": {"guardianId":"guardian-a1","studentId":"student-a","allowedAfterRevocation":false},
+  "staff": [
+    {"schoolId":"school-a","userId":"dispatcher-a","role":"dispatcher"},
+    {"schoolId":"school-a","userId":"crew-a","role":"crew"},
+    {"schoolId":"school-a","userId":"unassigned-crew-a","role":"crew"},
+    {"schoolId":"school-b","userId":"dispatcher-b","role":"dispatcher"},
+    {"schoolId":"school-b","userId":"crew-b","role":"crew"}
+  ]
 }
