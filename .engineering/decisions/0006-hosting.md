@@ -18,5 +18,9 @@ Fly specifics (the `fly.toml` lands with #40): default `kill_signal` is `SIGINT`
 
 Simple deploys and a reachable staging early (front-loaded per the V1 plan). Staging binds to the Neon demo DB; a separate limited runtime role is used. Open: Fly region, exact pool sizing against Neon's direct-connection ceiling (revisit with the pooler decision #13, deferred), and whether the worker (notifications/exports) later runs as a second Fly process. CI/CD deploy pipeline is #40; restore/rollback rehearsal is tracked for P4.
 
+## Proposed amendment for #40
+
+Run migrations from the protected GitHub `staging` environment with a separate database owner credential. Run a read-only migration ledger check as the Fly release command. Fly release Machines inherit the app's secrets, so keeping the migration credential in GitHub limits the Fly runtime to its non-owner role. The database can advance before a failed Fly release, so migrations must remain compatible with the version already serving staging. See the [staging runbook](../releases/staging.md) and [Fly release command reference](https://docs.fly.io/reference/configuration#run-one-off-commands-before-releasing-a-deployment).
+
 ## Reference
 [Fly.io Node](https://fly.io/docs/js/) · [Neon connection pooling](https://neon.com/docs/connect/connection-pooling) · [node-postgres pooling](https://node-postgres.com/features/pooling)

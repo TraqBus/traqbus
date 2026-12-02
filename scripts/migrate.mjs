@@ -10,19 +10,26 @@ import pg from 'pg';
 
 const LOCK_KEY = 4299210; // arbitrary constant for pg_advisory_lock
 
-export async function runMigrations({ connectionString, baseline = false, through, dir }) {
+export async function runMigrations({ connectionString, baseline = false, through, dir, check = false }) {
   if (baseline && !through) throw new Error('--baseline requires --through <file> to bound what is marked applied');
+  if (baseline && check) throw new Error('--check and --baseline are mutually exclusive');
   const migrationsDir = dir ?? new URL('../apps/api/migrations/', import.meta.url);
   const client = new pg.Client({ connectionString });
   await client.connect();
   const applied = [];
   try {
+    const files = (await readdir(migrationsDir)).filter(name => name.endsWith('.sql')).sort();
+    if (check) {
+      const done = new Set((await client.query('SELECT filename FROM schema_migrations')).rows.map(r => r.filename));
+      const pending = files.filter(file => !done.has(file));
+      if (pending.length) throw new Error(`Pending migrations: ${pending.join(', ')}`);
+      return applied;
+    }
     await client.query('SELECT pg_advisory_lock($1)', [LOCK_KEY]);
     await client.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
     );
     const done = new Set((await client.query('SELECT filename FROM schema_migrations')).rows.map(r => r.filename));
-    const files = (await readdir(migrationsDir)).filter(name => name.endsWith('.sql')).sort();
     for (const file of files) {
       if (done.has(file)) continue;
       if (baseline) {
@@ -56,8 +63,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(1);
   }
   const baseline = process.argv.includes('--baseline');
+  const check = process.argv.includes('--check');
   const through = process.argv.find(arg => arg.startsWith('--through='))?.slice('--through='.length);
-  runMigrations({ connectionString, baseline, through })
+  runMigrations({ connectionString, baseline, through, check })
     .then(applied => {
       console.log(applied.length ? `${baseline ? 'baselined' : 'applied'}: ${applied.join(', ')}` : 'migrations up to date');
       process.exit(0);

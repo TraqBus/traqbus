@@ -1,0 +1,35 @@
+# Staging deployment
+
+The `Tests` workflow runs typecheck, unit tests and PostgreSQL 18 integration tests before deploying from `main`. Dispatch it manually for the first deploy. Set the repository Actions variable `DEPLOY_STAGING=true` to deploy on later pushes to `main`. The deploy job uses the GitHub `staging` environment and serializes deployments.
+
+## Provision once
+
+1. Create the staging Fly app in the intended organization. In the GitHub `staging` environment, set the `FLY_APP` variable to its name and the `FLY_API_TOKEN` secret to an app-scoped Fly deploy token. Restrict environment deployments to `main`.
+2. Use a staging-only Neon branch and database. Set the GitHub environment secret `STAGING_MIGRATION_DATABASE_URL` to a direct connection as the role that owns the schema and tables. Create a separate runtime login over TLS with `CREATE ROLE traqbus_runtime LOGIN PASSWORD '<generated password>'`. Supply the generated password through a secret-aware SQL client without saving or echoing it. Neon needs the unencrypted password as SQL input and hashes it on the server. Neon roles created through the Console or API are members of `neon_superuser` and have broader grants. Keep the runtime role out of that group and any owner role. Set Fly's `DATABASE_URL` secret to this login on the same branch, database and schema.
+3. Bootstrap the schema with `npm run migrate` using the owner URL in `DATABASE_URL`. If this database already has manually applied migrations, verify the actual schema before baselining through the last migration already applied. For example, `npm run migrate -- --baseline --through=002_fix_received_at.sql` records 001 and 002 when both are verified. Then run `npm run migrate` normally. Apply the following grants as the owner, using the actual runtime role and schema.
+
+   ```sql
+   GRANT USAGE ON SCHEMA public TO traqbus_runtime;
+   GRANT SELECT ON public.school_members, public.students, public.guardian_links,
+     public.trips, public.trip_students, public.location_fixes, public.schema_migrations
+     TO traqbus_runtime;
+   GRANT INSERT ON public.trips, public.trip_students, public.location_fixes TO traqbus_runtime;
+   GRANT UPDATE (status, capture_session, final_sequence) ON public.trips TO traqbus_runtime;
+   ```
+
+   Connect with the runtime URL and check that the first two values are false and the last is true.
+
+   ```sql
+   SELECT pg_has_role(current_user, 'neon_superuser', 'MEMBER') AS elevated,
+     has_schema_privilege(current_user, 'public', 'CREATE') AS can_create,
+     has_table_privilege(current_user, 'public.schema_migrations', 'SELECT') AS can_read_ledger;
+   ```
+
+4. Set the Fly app's Clerk configuration via `OIDC_ISSUER`, `OIDC_JWKS_URI` and the intended token restriction, either `OIDC_AUDIENCE` or `OIDC_AUTHORIZED_PARTIES`. The image runs with production settings and OIDC.
+5. Run `Tests` from the Actions tab on `main`. The deployment step probes `/healthz` and `/readyz` over HTTPS. Verify a real Clerk sign-in against a correctly provisioned staging membership when the client and fixture work lands.
+
+## Failed deploy
+
+The workflow builds and pushes the image before it applies migrations with the owner credential. Fly then checks the ledger using the runtime login before releasing that image. If the ledger check fails, compare the branch, database, search path and grants in both connections. Check the Actions and Fly release logs before retrying. A release failure can leave the database ahead of the currently serving image. Keep migrations compatible with that image, and include grants for new runtime-facing tables in the migration that introduces them.
+
+[Neon SQL roles](https://neon.com/docs/manage/roles#manage-roles-with-sql) · [Fly app configuration](https://docs.fly.io/reference/configuration) · [Fly continuous deployment](https://docs.fly.io/launch/continuous-deployment-with-github-actions)
