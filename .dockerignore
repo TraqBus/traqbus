@@ -1,0 +1,8 @@
+**
+!package.json
+!package-lock.json
+!apps/
+!apps/api/
+!apps/api/**
+!scripts/
+!scripts/migrate.mjs

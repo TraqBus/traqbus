@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,6 +42,33 @@ test('applies out-of-order filenames in sorted order', async t => {
   const { connectionString } = await freshDb(t);
   const dir = await tempMigrations(t, { '002_b.sql': 'CREATE TABLE b (id int);', '001_a.sql': 'CREATE TABLE a (id int);' });
   assert.deepEqual(await runMigrations({ connectionString, dir }), ['001_a.sql', '002_b.sql'], 'filename order, not readdir order');
+});
+
+test('--check verifies the applied ledger under a read-only runtime role', async t => {
+  const { connectionString, admin } = await freshDb(t);
+  await runMigrations({ connectionString });
+  const role = 'migration_check_' + randomUUID().replaceAll('-', '');
+  await admin.query(`CREATE ROLE ${role} NOLOGIN; GRANT ${role} TO CURRENT_USER WITH SET TRUE;
+    GRANT USAGE ON SCHEMA public TO ${role};
+    GRANT SELECT ON schema_migrations TO ${role}`);
+  const runtimeUrl = new URL(connectionString);
+  runtimeUrl.searchParams.set('options', `-c role=${role}`);
+  t.after(async () => {
+    const cleanup = new pg.Client({ connectionString });
+    await cleanup.connect();
+    try {
+      await cleanup.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
+    } finally {
+      await cleanup.end();
+    }
+  });
+
+  assert.deepEqual(await runMigrations({ connectionString: runtimeUrl.toString(), check: true }), []);
+  const dir = await tempMigrations(t, { '999_pending.sql': 'CREATE TABLE pending (id int);' });
+  await assert.rejects(
+    runMigrations({ connectionString: runtimeUrl.toString(), dir, check: true }),
+    /Pending migrations: 999_pending\.sql/,
+  );
 });
 
 test('a failing migration rolls back and records nothing', async t => {

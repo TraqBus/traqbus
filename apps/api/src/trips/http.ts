@@ -1,8 +1,8 @@
 import { isValidFix, type Fix, type SchoolActor } from './trip.ts';
+import { isFinalSequence, isId, isServiceDate, isUuid } from './validation.ts';
 import { TripProblem, type TripStore } from './postgres.ts';
 
 type Authenticate = (request: Request) => Promise<SchoolActor | undefined>;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function respond(status: number, body: unknown): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -38,20 +38,6 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   return value as Record<string, unknown>;
 }
 
-function id(value: unknown): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value);
-}
-
-function isUuid(value: unknown): value is string {
-  return typeof value === 'string' && uuid.test(value);
-}
-
-function isServiceDate(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
-  const date = new Date(value);
-  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 10) === value;
-}
-
 function crewSession(value: unknown): string {
   if (!isUuid(value)) throw new TripProblem(400, 'Capture session required');
   return value.toLowerCase();
@@ -72,8 +58,8 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
       if (path === '/v1/trips' && request.method === 'POST') {
         needRole(actor, 'dispatcher');
         const { tripId, crewId, studentIds, serviceDate } = await readBody(request);
-        if (!isUuid(tripId) || !id(crewId) || !isServiceDate(serviceDate) || !Array.isArray(studentIds) ||
-          studentIds.length === 0 || studentIds.length > 100 || !studentIds.every(id) ||
+        if (!isUuid(tripId) || !isId(crewId) || !isServiceDate(serviceDate) || !Array.isArray(studentIds) ||
+          studentIds.length === 0 || studentIds.length > 100 || !studentIds.every(isId) ||
           new Set(studentIds).size !== studentIds.length) {
           throw new TripProblem(400, 'Invalid trip plan');
         }
@@ -85,7 +71,7 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
       if (!route || !isUuid(route[1])) return respond(404, { error: 'Route not found' });
       const [, tripId, action, studentId] = route;
 
-      if (request.method === 'GET' && id(studentId)) {
+      if (request.method === 'GET' && isId(studentId)) {
         needRole(actor, 'guardian');
         return respond(200, await store.guardianSnapshot(actor, tripId, studentId));
       }
@@ -96,7 +82,7 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
         const session = crewSession(body.captureSession);
         if (action === 'end') {
           const finalSequence = body.finalSequence;
-          if (typeof finalSequence !== 'number' || !Number.isSafeInteger(finalSequence) || finalSequence < 0) {
+          if (!isFinalSequence(finalSequence)) {
             throw new TripProblem(400, 'Invalid final location sequence');
           }
           return respond(200, await store.transition(actor, tripId, { action, captureSession: session, finalSequence }));
