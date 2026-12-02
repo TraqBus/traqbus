@@ -13,7 +13,8 @@
     "test:integration": "node --env-file-if-exists=.env.test.local --test --test-isolation=none tests/integration/*.test.mjs",
     "test:integration:local": "npm run test:integration",
     "test:transport": "node --test --test-isolation=none tests/integration/http-server.test.mjs",
-    "seed:staging": "node scripts/seed-staging.mjs"
+    "seed:staging": "node scripts/seed-staging.mjs",
+    "smoke:staging": "node scripts/smoke-staging-trip.mjs"
   },
   "dependencies": {
     "jose": "^6.2.18",
