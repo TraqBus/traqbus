@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react';
+import { getSnapshot, listStudents, listTrips, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
+
+const FRESHNESS: Record<Freshness, { label: string; color: string }> = {
+  fresh: { label: 'Live', color: '#065f46' },
+  stale: { label: 'Delayed — last heard a while ago', color: '#92400e' },
+  unavailable: { label: 'Not reporting yet', color: '#6b7280' },
+  completed: { label: 'Trip completed', color: '#374151' },
+};
+
+export function App() {
+  // Dev identity (guardian). The hosted build replaces this with a Clerk session;
+  // the bar is gated on import.meta.env.DEV so it never ships to production.
+  const [identity, setIdentity] = useState<Identity>({ school: 'school-a', user: 'guardian-a1' });
+  const [serviceDate, setServiceDate] = useState('2026-11-28');
+  const [children, setChildren] = useState<Student[] | null>(null);
+  const [selected, setSelected] = useState('');
+  const [view, setView] = useState<{ snapshot: Snapshot } | 'no-trip' | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function loadChildren() {
+    setError('');
+    setView(null);
+    try {
+      const students = await listStudents(identity);
+      setChildren(students);
+      setSelected(students[0]?.studentId ?? '');
+    } catch (loadError) {
+      setError(String(loadError instanceof Error ? loadError.message : loadError));
+    }
+  }
+
+  useEffect(() => { void loadChildren(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function viewTrip() {
+    if (!selected) return;
+    setLoading(true);
+    setError('');
+    setView(null);
+    try {
+      const trips = await listTrips(identity, serviceDate);
+      const trip = trips.find(t => t.studentIds.includes(selected));
+      if (!trip) { setView('no-trip'); return; }
+      setView({ snapshot: await getSnapshot(identity, trip.tripId, selected) });
+    } catch (viewError) {
+      setError(String(viewError instanceof Error ? viewError.message : viewError));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
+      <h1>Your child's bus</h1>
+
+      {import.meta.env.DEV && (
+        <section aria-label="Dev identity" style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 16 }}>
+          <strong>Dev sign-in</strong> (guardian) —{' '}
+          <label>school <input value={identity.school} onChange={e => setIdentity({ ...identity, school: e.target.value })} /></label>{' '}
+          <label>user <input value={identity.user} onChange={e => setIdentity({ ...identity, user: e.target.value })} /></label>{' '}
+          <button type="button" onClick={loadChildren}>Reload</button>
+        </section>
+      )}
+
+      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error}</p>
+
+      <section aria-label="Child and date">
+        <label>Child{' '}
+          <select value={selected} onChange={e => setSelected(e.target.value)} aria-label="Select child">
+            {(children ?? []).map(child => <option key={child.studentId} value={child.studentId}>{child.studentId} (#{child.rosterNumber})</option>)}
+          </select>
+        </label>{' '}
+        <label>Date <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} /></label>{' '}
+        <button type="button" onClick={viewTrip} disabled={loading || !selected}>{loading ? 'Loading…' : "View today's trip"}</button>
+        {children && children.length === 0 && <p>No children are linked to this account.</p>}
+      </section>
+
+      <section aria-label="Trip status" aria-live="polite" style={{ marginTop: 24 }}>
+        {view === 'no-trip' && <p>No trip for your child on {serviceDate}.</p>}
+        {view && view !== 'no-trip' && (
+          <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
+            <p style={{ margin: 0, fontWeight: 600, color: FRESHNESS[view.snapshot.freshness].color }}>
+              {FRESHNESS[view.snapshot.freshness].label}
+            </p>
+            <p style={{ margin: '6px 0 0', color: '#6b7280' }}>Trip is {view.snapshot.status}.</p>
+            {view.snapshot.latest && (
+              <p style={{ margin: '6px 0 0', color: '#6b7280' }}>
+                Last position received {Math.round(view.snapshot.latest.receiveAgeMs / 1000)}s ago.
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
