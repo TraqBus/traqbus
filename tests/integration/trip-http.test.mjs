@@ -125,6 +125,23 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const { captureSession } = await call('crew-a', trip + '/start', 200);
   assert.equal((await call('crew-a', trip + '/start', 200)).captureSession, captureSession);
 
+  // Dated discovery: each role finds the active trip for its date, scoped correctly.
+  assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+    [{ tripId, status: 'active', studentIds: [] }], 'dispatcher sees the school trip');
+  assert.deepEqual((await call('crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+    [{ tripId, status: 'active', studentIds: [] }], 'crew sees its assigned trip');
+  assert.deepEqual((await call('guardian-a2', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+    [{ tripId, status: 'active', studentIds: ['student-a'] }], 'guardian sees the trip with its linked student');
+  assert.deepEqual((await call('unassigned-crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+    [], 'unassigned crew in the same school sees nothing');
+  await call('dispatcher-a', '', 400, undefined, 'GET');
+  await call('dispatcher-a', '?serviceDate=2026-11-28&serviceDate=2026-11-29', 400, undefined, 'GET');
+  assert.deepEqual((await call('crew-b', '?serviceDate=2026-11-28', 200, undefined, 'GET', 'school-b')).trips,
+    [], 'another school sees nothing on that date');
+  assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-29', 200, undefined, 'GET')).trips,
+    [], 'no trips on an empty date');
+  await call('dispatcher-a', '?serviceDate=not-a-date', 400, undefined, 'GET');
+
   const fix = { captureSession, sequence: 2, latitude: 26, longitude: 75, capturedAt: 2000 };
   await call('crew-a', trip + '/fixes', 400, { ...fix, latitude: 200 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, captureSession: randomUUID() });
@@ -172,6 +189,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await setup.query("UPDATE school_members SET revoked_at = now() WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
   await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
   await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });
+  assert.deepEqual((await call('crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips, [], 'revoked crew discovers no trips');
   await call('dispatcher-a', '', 422, { ...plan, tripId: randomUUID() });
   await seedTwoSchools(setup, fixture);
   await call('guardian-a1', view, 200, undefined, 'GET');

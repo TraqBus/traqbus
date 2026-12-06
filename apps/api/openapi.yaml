@@ -52,6 +52,67 @@ paths:
           $ref: '#/components/responses/Error422'
         '500':
           $ref: '#/components/responses/Error500'
+    get:
+      operationId: listTripsForDate
+      summary: List trips on a service date visible to the signed-in actor
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - dispatcher
+          - crew
+          - guardian
+        description: Selects the acting role. The server confirms the account currently holds it in the active school.
+      - name: serviceDate
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+        description: The service date (YYYY-MM-DD) to list trips for.
+      responses:
+        '200':
+          description: Trips on the date visible to the actor's role.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - trips
+                properties:
+                  trips:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - tripId
+                      - status
+                      - studentIds
+                      properties:
+                        tripId:
+                          type: string
+                          format: uuid
+                        status:
+                          type: string
+                          enum:
+                          - scheduled
+                          - active
+                          - completed
+                        studentIds:
+                          type: array
+                          items:
+                            type: string
+                          description: The actor's linked students on this trip. Always non-empty for a guardian (a guardian only sees trips carrying a linked student); empty for dispatcher and crew.
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '500':
+          $ref: '#/components/responses/Error500'
   /v1/trips/{tripId}/start:
     post:
       operationId: startTrip

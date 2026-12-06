@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import pg from 'pg';
+import { createHttpServer } from '../../apps/api/src/http-server.ts';
+import { tripHttp } from '../../apps/api/src/trips/http.ts';
+import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
+import { fixtureAuthenticate } from '../../apps/api/src/auth.ts';
+import { setupSchema, schemaUrl } from '../helpers/db.mjs';
+
+const T1 = '11111111-1111-1111-1111-111111111111';
+const T2 = '22222222-2222-2222-2222-222222222222';
+
+test('dated-trip discovery: role scoping, aggregation, and revocation', async t => {
+  const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
+  assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL');
+  const { setup, schema, cleanup } = await setupSchema(connectionString);
+  t.after(cleanup);
+  const date = '2026-12-02';
+  // One school: a dispatcher, crew c1 (on T1), crew c2 (on T2), a revoked crew,
+  // guardian g1 linked to stu1+stu2 (both on T1), guardian g2 linked to stu3 (on T2).
+  await setup.query(`
+    INSERT INTO schools VALUES ('s1');
+    INSERT INTO students (school_id, id, roster_number) VALUES ('s1','stu1','1'), ('s1','stu2','2'), ('s1','stu3','3'), ('s1','stu-off','9');
+    INSERT INTO school_members (school_id, user_id, role) VALUES
+      ('s1','disp','dispatcher'), ('s1','c1','crew'), ('s1','c2','crew'),
+      ('s1','cr','crew'), ('s1','g1','guardian'), ('s1','g2','guardian');
+    UPDATE school_members SET revoked_at = now() WHERE user_id = 'cr';
+    -- g2 is also linked to stu-off, who is on no trip's roster, so it must not surface a trip.
+    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','stu1','g1'), ('s1','stu2','g1'), ('s1','stu3','g2'), ('s1','stu-off','g2');
+    INSERT INTO trips (school_id, id, service_date, crew_id) VALUES ('s1','${T1}','${date}','c1'), ('s1','${T2}','${date}','c2');
+    INSERT INTO trip_students (school_id, trip_id, student_id) VALUES
+      ('s1','${T1}','stu1'), ('s1','${T1}','stu2'), ('s1','${T2}','stu3');
+  `);
+  const pool = new pg.Pool({ connectionString: schemaUrl(connectionString, schema) });
+  t.after(() => pool.end());
+  const server = createHttpServer(tripHttp(postgresTrips(pool), fixtureAuthenticate(pool), () => {}));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections?.(); }));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  async function get(user, role, day = date) {
+    const response = await fetch(origin + '/v1/trips?serviceDate=' + day, {
+      headers: { 'x-test-user': user, 'x-test-school': 's1', 'x-test-role': role },
+    });
+    const body = await response.json();
+    return { status: response.status, trips: body.trips };
+  }
+  const found = async (user, role, day) => { const r = await get(user, role, day); assert.equal(r.status, 200); return r.trips; };
+
+  assert.deepEqual(await found('disp', 'dispatcher'), [
+    { tripId: T1, status: 'scheduled', studentIds: [] },
+    { tripId: T2, status: 'scheduled', studentIds: [] },
+  ], 'dispatcher sees all school trips');
+  assert.deepEqual(await found('c1', 'crew'), [{ tripId: T1, status: 'scheduled', studentIds: [] }], 'crew sees only its assigned trip');
+  assert.deepEqual(await found('c2', 'crew'), [{ tripId: T2, status: 'scheduled', studentIds: [] }]);
+  // Guardian linked to two students on one trip -> one row, studentIds aggregated and sorted.
+  assert.deepEqual(await found('g1', 'guardian'), [{ tripId: T1, status: 'scheduled', studentIds: ['stu1', 'stu2'] }], 'multi-student collapses to one trip row');
+  // g1 is not linked to stu3 on T2 and does not see it; g2 is not linked to T1's students.
+  // g2 is linked to stu3 (on T2) and stu-off (on no roster): only T2 surfaces, roster gates visibility.
+  assert.deepEqual(await found('g2', 'guardian'), [{ tripId: T2, status: 'scheduled', studentIds: ['stu3'] }], 'roster membership, not just the link, gates guardian visibility');
+  assert.deepEqual(await found('g1', 'guardian', '2026-12-03'), [], 'empty on a date with no trips');
+
+  // A revoked member cannot authenticate (role resolves to no non-revoked row).
+  assert.equal((await get('cr', 'crew')).status, 401, 'revoked member denied');
+  // An account cannot act as a role it does not hold.
+  assert.equal((await get('g1', 'dispatcher')).status, 401, 'role not held denied');
+});
