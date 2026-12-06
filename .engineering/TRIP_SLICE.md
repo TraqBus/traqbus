@@ -29,6 +29,7 @@ The [request handler](../apps/api/src/trips/http.ts) accepts Fetch API Request/R
 |---|---|---|
 | POST /v1/trips | tripId (stable client UUID), serviceDate (YYYY-MM-DD), crewId, studentIds | 201 for publication or 200 for an identical retry, with tripId and status |
 | GET /v1/trips?serviceDate=YYYY-MM-DD | None | 200 with one row per trip visible to the actor's role: a dispatcher sees the school's trips, a crew member its assigned trips, a guardian trips carrying a linked student; each row carries studentIds (the actor's linked students on that trip; empty for dispatcher and crew) |
+| GET /v1/students | None | 200 with the signed-in guardian's linked students (studentId, rosterNumber) for child selection; guardian only |
 | POST /v1/trips/{tripId}/start | None | 200 with active status and captureSession |
 | POST /v1/trips/{tripId}/fixes | captureSession, sequence, latitude, longitude, capturedAt (epoch ms) | 200 with outcome recorded or duplicate |
 | GET /v1/trips/{tripId}/students/{studentId} | None | 200 with status, freshness (fresh/stale/unavailable/completed) and latest fix (with server age) or null |
