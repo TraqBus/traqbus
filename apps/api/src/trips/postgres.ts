@@ -81,6 +81,32 @@ export function postgresTrips(pool: Pool) {
   }
 
   return {
+    // Role-scoped discovery of trips on a date: a dispatcher sees the school's
+    // trips, a crew member sees the ones assigned to them, a guardian sees trips
+    // carrying a student they are linked to (with that studentId).
+    async listForDate(actor: SchoolActor, serviceDate: string) {
+      const { rows } = await pool.query<{ tripId: string; status: Status; studentId: string | null }>(
+        `SELECT t.id AS "tripId", t.status, linked.student_id AS "studentId"
+         FROM school_members member
+         JOIN trips t ON t.school_id = member.school_id
+         LEFT JOIN LATERAL (
+           SELECT roster.student_id
+           FROM trip_students roster
+           JOIN guardian_links link ON (link.school_id, link.student_id) = (roster.school_id, roster.student_id)
+           WHERE (roster.school_id, roster.trip_id) = (t.school_id, t.id)
+             AND link.guardian_id = member.user_id AND member.role = 'guardian'
+         ) linked ON true
+         WHERE member.school_id = $1 AND member.user_id = $2 AND member.role = $3
+           AND member.revoked_at IS NULL AND t.service_date = $4::date
+           AND (member.role = 'dispatcher'
+             OR (member.role = 'crew' AND t.crew_id = member.user_id)
+             OR linked.student_id IS NOT NULL)
+         ORDER BY t.id, linked.student_id`,
+        [actor.schoolId, actor.userId, actor.role, serviceDate],
+      );
+      return rows;
+    },
+
     async publish(actor: SchoolActor, tripId: string, crewId: string, studentIds: string[], serviceDate: string) {
       requireRole(actor, 'dispatcher');
       return transaction(async client => {

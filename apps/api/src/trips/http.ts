@@ -50,10 +50,16 @@ function needRole(actor: SchoolActor, role: SchoolActor['role']): void {
 export function tripHttp(store: TripStore, authenticate: Authenticate, reportError: (error: unknown) => void) {
   // The host must supply verified identity and current tenant membership.
   return async (request: Request): Promise<Response> => {
-    const path = new URL(request.url).pathname;
+    const { pathname: path, searchParams } = new URL(request.url);
     try {
       const actor = await authenticate(request);
       if (!actor) return respond(401, { error: 'Sign-in required' });
+
+      if (path === '/v1/trips' && request.method === 'GET') {
+        const dates = searchParams.getAll('serviceDate');
+        if (dates.length !== 1 || !isServiceDate(dates[0])) throw new TripProblem(400, 'Invalid service date');
+        return respond(200, { trips: await store.listForDate(actor, dates[0]) });
+      }
 
       if (path === '/v1/trips' && request.method === 'POST') {
         needRole(actor, 'dispatcher');

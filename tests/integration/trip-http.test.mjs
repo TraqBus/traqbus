@@ -125,6 +125,19 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const { captureSession } = await call('crew-a', trip + '/start', 200);
   assert.equal((await call('crew-a', trip + '/start', 200)).captureSession, captureSession);
 
+  // Dated discovery: each role finds the active trip for its date, scoped correctly.
+  assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+    [{ tripId, status: 'active', studentId: null }], 'dispatcher sees the school trip');
+  assert.deepEqual((await call('crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+    [{ tripId, status: 'active', studentId: null }], 'crew sees its assigned trip');
+  assert.deepEqual((await call('guardian-a2', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+    [{ tripId, status: 'active', studentId: 'student-a' }], 'guardian sees the trip with its linked student');
+  assert.deepEqual((await call('crew-b', '?serviceDate=2026-11-28', 200, undefined, 'GET', 'school-b')).trips,
+    [], 'another school sees nothing on that date');
+  assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-29', 200, undefined, 'GET')).trips,
+    [], 'no trips on an empty date');
+  await call('dispatcher-a', '?serviceDate=not-a-date', 400, undefined, 'GET');
+
   const fix = { captureSession, sequence: 2, latitude: 26, longitude: 75, capturedAt: 2000 };
   await call('crew-a', trip + '/fixes', 400, { ...fix, latitude: 200 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, captureSession: randomUUID() });
