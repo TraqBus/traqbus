@@ -72,4 +72,12 @@ describe('Capture sequencing', () => {
     await cap.flush();
     expect(cap.committed).toBe(1);
   });
+
+  it('flush() throws when the latched resend also fails, so end() can surface it and retry', async () => {
+    const post = vi.fn().mockRejectedValue(new Error('still down'));
+    const cap = new Capture(post);
+    await expect(cap.offer(point)).rejects.toThrow(/still down/);
+    await expect(cap.flush()).rejects.toThrow(/still down/);
+    expect(cap.committed).toBe(0);         // unchanged -> a re-tap retries the same sequence
+  });
 });
