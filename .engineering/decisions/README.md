@@ -11,3 +11,4 @@ Append each new decision here with its status. An accepted ADR records who appro
 - [ADR 0004 · Documentation cadence](0004-doc-cadence.md) · approved; defer per-step record commits, keep ADRs, one review record per PR, issues/discussions for backlog.
 - [ADR 0005 · Identity provider](0005-identity-provider.md) · approved; managed OIDC (Clerk), backend resolves membership; fixture shim in dev only.
 - [ADR 0006 · Hosting and runtime](0006-hosting.md) · approved; long-lived Node process on Fly.io, Neon DB, non-owner runtime role.
+- [ADR 0008 · Crew location capture scope](0008-crew-capture-scope.md) · council recommends, approval pending; web crew is foreground-only (wake lock + caveat), durable background capture deferred to the native shell.
