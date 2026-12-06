@@ -91,6 +91,7 @@ paths:
                       required:
                       - tripId
                       - status
+                      - studentIds
                       properties:
                         tripId:
                           type: string
@@ -101,10 +102,11 @@ paths:
                           - scheduled
                           - active
                           - completed
-                        studentId:
-                          type: string
-                          nullable: true
-                          description: The linked student for a guardian actor; null for dispatcher and crew.
+                        studentIds:
+                          type: array
+                          items:
+                            type: string
+                          description: The actor's linked students on this trip (guardian); empty for dispatcher and crew.
         '400':
           $ref: '#/components/responses/Error400'
         '401':

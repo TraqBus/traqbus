@@ -81,12 +81,15 @@ export function postgresTrips(pool: Pool) {
   }
 
   return {
-    // Role-scoped discovery of trips on a date: a dispatcher sees the school's
-    // trips, a crew member sees the ones assigned to them, a guardian sees trips
-    // carrying a student they are linked to (with that studentId).
+    // Role-scoped discovery of trips on a date: one row per trip. A dispatcher
+    // sees the school's trips, a crew member the ones assigned to them, a guardian
+    // the trips carrying a student they are linked to, with those students
+    // aggregated into studentIds (empty for dispatcher and crew).
     async listForDate(actor: SchoolActor, serviceDate: string) {
-      const { rows } = await pool.query<{ tripId: string; status: Status; studentId: string | null }>(
-        `SELECT t.id AS "tripId", t.status, linked.student_id AS "studentId"
+      const { rows } = await pool.query<{ tripId: string; status: Status; studentIds: string[] }>(
+        `SELECT t.id AS "tripId", t.status,
+                coalesce(array_agg(linked.student_id ORDER BY linked.student_id)
+                           FILTER (WHERE linked.student_id IS NOT NULL), ARRAY[]::text[]) AS "studentIds"
          FROM school_members member
          JOIN trips t ON t.school_id = member.school_id
          LEFT JOIN LATERAL (
@@ -101,7 +104,8 @@ export function postgresTrips(pool: Pool) {
            AND (member.role = 'dispatcher'
              OR (member.role = 'crew' AND t.crew_id = member.user_id)
              OR linked.student_id IS NOT NULL)
-         ORDER BY t.id, linked.student_id`,
+         GROUP BY t.id, t.status
+         ORDER BY t.id`,
         [actor.schoolId, actor.userId, actor.role, serviceDate],
       );
       return rows;
