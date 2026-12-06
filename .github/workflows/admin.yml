@@ -4,6 +4,11 @@ on:
     paths: ['apps/admin/**', '.github/workflows/admin.yml']
   pull_request:
     paths: ['apps/admin/**', '.github/workflows/admin.yml']
+permissions:
+  contents: read
+concurrency:
+  group: admin-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   admin:
     runs-on: ubuntu-latest

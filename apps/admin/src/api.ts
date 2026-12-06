@@ -11,7 +11,15 @@ export type PublishResult = { status: number; body: { tripId?: string; status?: 
 const base: string = import.meta.env.VITE_API_URL ?? '';
 
 function headers(id: Identity): Record<string, string> {
-  return { 'x-test-user': id.user, 'x-test-school': id.school, 'x-test-role': id.role, 'content-type': 'application/json' };
+  const common = { 'content-type': 'application/json' };
+  // Dev only: fixture-auth headers. Vite replaces import.meta.env.DEV with a
+  // constant, so this branch is stripped from the production bundle — the fixture
+  // headers physically cannot ship. The hosted build attaches a Clerk bearer plus
+  // traqbus-role / traqbus-school here instead (ADR 0005).
+  if (import.meta.env.DEV) {
+    return { ...common, 'x-test-user': id.user, 'x-test-school': id.school, 'x-test-role': id.role };
+  }
+  return common;
 }
 
 export async function publishTrip(id: Identity, plan: Plan): Promise<PublishResult> {

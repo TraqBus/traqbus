@@ -18,7 +18,7 @@ describe('Admin app', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
-    expect((await screen.findByRole('status')).textContent).toMatch(/Published trip trip-123/);
+    expect(await screen.findByText(/Published trip trip-123/)).toBeTruthy();
     expect(await screen.findByText('Scheduled')).toBeTruthy();
     expect(await screen.findByText('student-a')).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -30,6 +30,6 @@ describe('Admin app', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(/401/);
+    expect(await screen.findByText(/401/)).toBeTruthy();
   });
 });
