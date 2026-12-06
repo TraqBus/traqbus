@@ -19,6 +19,7 @@ export function App() {
 
   const capture = useRef<Capture | null>(null);
   const watchId = useRef<number | null>(null);
+  const wakeLock = useRef<WakeLockSentinel | null>(null);
 
   async function loadTrips() {
     setError('');
@@ -43,7 +44,23 @@ export function App() {
       navigator.geolocation?.clearWatch(watchId.current);
       watchId.current = null;
     }
+    void wakeLock.current?.release();
+    wakeLock.current = null;
   }
+
+  // Mobile browsers suspend watchPosition when the screen locks or the tab is
+  // backgrounded; a wake lock keeps the screen on while capturing. It is best-effort
+  // (unsupported or denied is non-fatal) and re-acquired when the page becomes visible.
+  async function holdScreen() {
+    try { wakeLock.current = (await navigator.wakeLock?.request('screen')) ?? null; }
+    catch { wakeLock.current = null; }
+  }
+
+  useEffect(() => {
+    function onVisible() { if (document.visibilityState === 'visible' && watchId.current !== null) void holdScreen(); }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   async function offer(point: Point) {
     if (!capture.current) return;
@@ -69,14 +86,17 @@ export function App() {
         setError('This device has no location access. Fixes cannot be sent.');
         return;
       }
+      void holdScreen();
       watchId.current = navigator.geolocation.watchPosition(
         position => void offer({
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
           capturedAt: Math.max(0, Math.round(position.timestamp)),
         }),
-        positionError => setError(`Location error: ${positionError.message}`),
-        { enableHighAccuracy: true, maximumAge: 0 },
+        positionError => setError(positionError.code === positionError.TIMEOUT
+          ? 'Still finding GPS. Make sure you have a clear view of the sky.'
+          : `Location error: ${positionError.message}`),
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
       );
     } catch (startError) {
       setError(message(startError));
@@ -87,6 +107,8 @@ export function App() {
     if (!session || !capture.current) return;
     stopWatch();
     try {
+      // Drain any in-flight/latched fix so finalSequence matches the server's count/max.
+      await capture.current.flush();
       await endTrip(identity, session.tripId, session.captureSession, capture.current.committed);
       setDone(true);
       setSession(null);
@@ -129,6 +151,9 @@ export function App() {
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
             <p style={{ margin: 0, fontWeight: 600, color: '#065f46' }}>Sharing location</p>
             <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{sent} location{sent === 1 ? '' : 's'} sent.</p>
+            <p style={{ margin: '6px 0 0', color: '#92400e', fontSize: 14 }}>
+              Keep this screen on and the app open. Location stops if the phone locks or the app is backgrounded.
+            </p>
             <button type="button" onClick={end} style={{ marginTop: 12 }}>End trip</button>
           </div>
         )}
