@@ -21,12 +21,13 @@ test('dated-trip discovery: role scoping, aggregation, and revocation', async t 
   // guardian g1 linked to stu1+stu2 (both on T1), guardian g2 linked to stu3 (on T2).
   await setup.query(`
     INSERT INTO schools VALUES ('s1');
-    INSERT INTO students (school_id, id, roster_number) VALUES ('s1','stu1','1'), ('s1','stu2','2'), ('s1','stu3','3');
+    INSERT INTO students (school_id, id, roster_number) VALUES ('s1','stu1','1'), ('s1','stu2','2'), ('s1','stu3','3'), ('s1','stu-off','9');
     INSERT INTO school_members (school_id, user_id, role) VALUES
       ('s1','disp','dispatcher'), ('s1','c1','crew'), ('s1','c2','crew'),
       ('s1','cr','crew'), ('s1','g1','guardian'), ('s1','g2','guardian');
     UPDATE school_members SET revoked_at = now() WHERE user_id = 'cr';
-    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','stu1','g1'), ('s1','stu2','g1'), ('s1','stu3','g2');
+    -- g2 is also linked to stu-off, who is on no trip's roster, so it must not surface a trip.
+    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','stu1','g1'), ('s1','stu2','g1'), ('s1','stu3','g2'), ('s1','stu-off','g2');
     INSERT INTO trips (school_id, id, service_date, crew_id) VALUES ('s1','${T1}','${date}','c1'), ('s1','${T2}','${date}','c2');
     INSERT INTO trip_students (school_id, trip_id, student_id) VALUES
       ('s1','${T1}','stu1'), ('s1','${T1}','stu2'), ('s1','${T2}','stu3');
@@ -56,7 +57,8 @@ test('dated-trip discovery: role scoping, aggregation, and revocation', async t 
   // Guardian linked to two students on one trip -> one row, studentIds aggregated and sorted.
   assert.deepEqual(await found('g1', 'guardian'), [{ tripId: T1, status: 'scheduled', studentIds: ['stu1', 'stu2'] }], 'multi-student collapses to one trip row');
   // g1 is not linked to stu3 on T2 and does not see it; g2 is not linked to T1's students.
-  assert.deepEqual(await found('g2', 'guardian'), [{ tripId: T2, status: 'scheduled', studentIds: ['stu3'] }], 'guardian sees only trips carrying a linked student');
+  // g2 is linked to stu3 (on T2) and stu-off (on no roster): only T2 surfaces, roster gates visibility.
+  assert.deepEqual(await found('g2', 'guardian'), [{ tripId: T2, status: 'scheduled', studentIds: ['stu3'] }], 'roster membership, not just the link, gates guardian visibility');
   assert.deepEqual(await found('g1', 'guardian', '2026-12-03'), [], 'empty on a date with no trips');
 
   // A revoked member cannot authenticate (role resolves to no non-revoked row).

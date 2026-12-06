@@ -106,7 +106,7 @@ paths:
                           type: array
                           items:
                             type: string
-                          description: The actor's linked students on this trip (guardian); empty for dispatcher and crew.
+                          description: The actor's linked students on this trip. Always non-empty for a guardian (a guardian only sees trips carrying a linked student); empty for dispatcher and crew.
         '400':
           $ref: '#/components/responses/Error400'
         '401':
