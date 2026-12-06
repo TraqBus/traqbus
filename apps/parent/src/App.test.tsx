@@ -24,6 +24,21 @@ describe('Parent viewer', () => {
     expect(await screen.findByText(/received 5s ago/)).toBeTruthy();
   });
 
+  it('shows a completed trip without a live "received ago" line', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(children)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ trips: [{ tripId: 'trip-1', status: 'completed', studentIds: ['student-a'] }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'completed', freshness: 'completed', latest: { sequence: 9, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 } }) });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await screen.findByRole('option', { name: /student-a/ });
+    await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
+
+    expect(await screen.findByText('Trip completed')).toBeTruthy();
+    expect(screen.queryByText(/received/)).toBeNull();
+  });
+
   it('shows "no trip" when the child has none that day', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(children)

@@ -18,16 +18,20 @@ export function App() {
   const [view, setView] = useState<{ snapshot: Snapshot } | 'no-trip' | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [childrenLoading, setChildrenLoading] = useState(true);
 
   async function loadChildren() {
     setError('');
     setView(null);
+    setChildrenLoading(true);
     try {
       const students = await listStudents(identity);
       setChildren(students);
       setSelected(students[0]?.studentId ?? '');
     } catch (loadError) {
       setError(String(loadError instanceof Error ? loadError.message : loadError));
+    } finally {
+      setChildrenLoading(false);
     }
   }
 
@@ -67,7 +71,8 @@ export function App() {
 
       <section aria-label="Child and date">
         <label>Child{' '}
-          <select value={selected} onChange={e => setSelected(e.target.value)} aria-label="Select child">
+          <select value={selected} onChange={e => setSelected(e.target.value)} aria-label="Select child" disabled={childrenLoading}>
+            {childrenLoading && <option value="">Loading children…</option>}
             {(children ?? []).map(child => <option key={child.studentId} value={child.studentId}>{child.studentId} (#{child.rosterNumber})</option>)}
           </select>
         </label>{' '}
@@ -84,7 +89,7 @@ export function App() {
               {FRESHNESS[view.snapshot.freshness].label}
             </p>
             <p style={{ margin: '6px 0 0', color: '#6b7280' }}>Trip is {view.snapshot.status}.</p>
-            {view.snapshot.latest && (
+            {view.snapshot.latest && view.snapshot.freshness !== 'completed' && (
               <p style={{ margin: '6px 0 0', color: '#6b7280' }}>
                 Last position received {Math.round(view.snapshot.latest.receiveAgeMs / 1000)}s ago.
               </p>
