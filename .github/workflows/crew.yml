@@ -1,0 +1,28 @@
+name: Crew
+on:
+  push:
+    paths: ['apps/crew/**', '.github/workflows/crew.yml']
+  pull_request:
+    paths: ['apps/crew/**', '.github/workflows/crew.yml']
+permissions:
+  contents: read
+concurrency:
+  group: crew-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  crew:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/crew
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: apps/crew/package-lock.json
+    - run: npm ci
+    - run: npm run typecheck
+    - run: npm test
+    - run: npm run build
