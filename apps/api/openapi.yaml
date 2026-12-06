@@ -113,6 +113,48 @@ paths:
           $ref: '#/components/responses/Error401'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/students:
+    get:
+      operationId: listGuardianStudents
+      summary: List the signed-in guardian's linked students
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema:
+          type: string
+          enum:
+          - guardian
+        description: Only a guardian may list their linked students.
+      responses:
+        '200':
+          description: The guardian's linked students in the active school.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - students
+                properties:
+                  students:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - studentId
+                      - rosterNumber
+                      properties:
+                        studentId:
+                          type: string
+                        rosterNumber:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
   /v1/trips/{tripId}/start:
     post:
       operationId: startTrip
