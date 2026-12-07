@@ -88,14 +88,19 @@ async function main() {
   assert(isDeepStrictEqual(await childrenResponse.json(), { students: [{ studentId: 'student-a', rosterNumber: '042' }] }),
     'Unexpected guardian child list');
 
-  const discover = (actor, token) => request('GET', '?serviceDate=' + plan.serviceDate, actor, schoolA, token, 200);
-  const guardianTrips = await discover('guardian', guardianA);
+  const discover = (actor, schoolId, token) => request('GET', '?serviceDate=' + plan.serviceDate, actor, schoolId, token, 200);
+  const guardianTrips = await discover('guardian', schoolA, guardianA);
   assert(guardianTrips.trips.some(t => t.tripId === tripId && t.studentIds.includes('student-a')),
     'Guardian discovery did not surface the active trip with the linked student');
-  const crewTrips = await discover('crew', crew);
+  const crewTrips = await discover('crew', schoolA, crew);
   assert(crewTrips.trips.some(t => t.tripId === tripId), 'Crew discovery did not surface its assigned trip');
-  const dispatcherTrips = await discover('dispatcher', dispatcher);
+  const dispatcherTrips = await discover('dispatcher', schoolA, dispatcher);
   assert(dispatcherTrips.trips.some(t => t.tripId === tripId), 'Dispatcher discovery did not surface the trip');
+  // Cross-tenant isolation: discovery has its own role-scope SQL, independent of the
+  // snapshot route's. A school-b guardian must never see a school-a trip in discovery.
+  const crossTenant = await discover('guardian', schoolB, guardianB);
+  assert(!crossTenant.trips.some(t => t.tripId === tripId),
+    'Cross-tenant guardian (school-b) saw a school-a trip in discovery');
   const fix = { captureSession, latitude: 28.61, longitude: 77.21, capturedAt: Date.now() };
   assert((await crewPost('fixes', 200, { ...fix, sequence: 2 }))?.outcome === 'recorded', 'Second fix was not recorded');
   assert((await crewPost('fixes', 200, { ...fix, sequence: 2 }))?.outcome === 'duplicate', 'Identical fix was not deduplicated');
