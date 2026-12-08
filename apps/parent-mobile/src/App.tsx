@@ -48,6 +48,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -80,6 +81,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
         if (mine !== generation) return;
         setError(errorText(e));
         if (e instanceof ApiError && e.status === 401) { setSignedOut(true); return; } // no point retrying
+        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) { setUnavailable(true); return; }
       }
       if (next > 0 && mine === generation && active) timer = setTimeout(() => void tick(mine), next);
     };
@@ -94,7 +96,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
     });
     const clock = setInterval(() => setNow(Date.now()), 5000); // only for client-side staleness
     return () => { generation = -1; clearTimeout(timer); clearInterval(clock); sub.remove(); };
-  }, [tripId, route.studentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tripId, route.studentId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const freshness = snapshot ? effectiveFreshness(snapshot, fetchedAt, now) : null;
   const f = freshness ? FRESHNESS[freshness] : null;
@@ -111,8 +113,8 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
         </Map>
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.mapEmpty]}>
-          {tripId === undefined || (tripId && !snapshot) ? <ActivityIndicator color={color.accent} /> : (
-            <Text style={styles.emptyText}>{signedOut ? 'Please sign in again.' : error && tripId === null ? error : tripId === null ? 'No bus trip for your child today.' : f?.label}</Text>
+          {!signedOut && !unavailable && !error && (tripId === undefined || (tripId && !snapshot)) ? <ActivityIndicator color={color.accent} /> : (
+            <Text style={styles.emptyText}>{signedOut ? 'Please sign in again.' : unavailable ? 'This trip is not available.' : error && (tripId === null || !snapshot) ? error : tripId === null ? 'No bus trip for your child today.' : f?.label}</Text>
           )}
         </View>
       )}
@@ -131,8 +133,8 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
         {freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>The bus has not sent its location recently. It may be in a low-signal area.</Text>}
         {point && <Text style={styles.source}>Source: {point.source === 'device' ? 'bus GPS unit' : 'crew phone'}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-        {error && tripId === null && !signedOut && (
-          <Pressable accessibilityRole="button" onPress={() => setAttempt(a => a + 1)} style={styles.retry}><Text style={styles.backText}>Try again</Text></Pressable>
+        {error && (tripId === null || !snapshot) && !signedOut && !unavailable && (
+          <Pressable accessibilityRole="button" onPress={() => { setError(null); setAttempt(a => a + 1); }} style={styles.retry}><Text style={styles.backText}>Try again</Text></Pressable>
         )}
       </View>
     </View>
@@ -162,14 +164,20 @@ export default function App() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    void registerForPush(guardianSession(school, user)).then(setPush);
-    return () => { void unregisterPush(); };
+    let current = true;
+    void registerForPush(guardianSession(school, user)).then(state => { if (current) setPush(state); });
+    return () => { current = false; void unregisterPush(); };
   }, [school, user]);
 
   // Tapping "Bus has started" opens that trip directly, including from a cold start.
   useEffect(() => {
     const open = (data: unknown) => { const r = routeFromNotification(data); if (r) setRoute(r); };
-    void Notifications.getLastNotificationResponseAsync().then(r => r && open(r.notification.request.content.data));
+    // Clear after handling so an old tap does not reopen the trip on a later cold start.
+    void Notifications.getLastNotificationResponseAsync().then(r => {
+      if (!r) return;
+      open(r.notification.request.content.data);
+      void Notifications.clearLastNotificationResponseAsync();
+    });
     const sub = Notifications.addNotificationResponseReceivedListener(r => open(r.notification.request.content.data));
     return () => sub.remove();
   }, []);
