@@ -24,8 +24,17 @@ screen. Release builds need the identity provider token (#93, #112).
 3. Force-stop the app mid-trip and reopen it. The trip should resume, with no lost or duplicate
    sequences (check `location_fixes`).
 4. Deny "Allow all the time" and confirm the banner, and that the tap opens Settings.
-5. Try to end the trip while offline. It must refuse until the queue is empty.
-6. Battery: note the drain over a 1-hour trip.
+5. Try to end the trip while offline. It must refuse until the queue is empty, and tracking
+   continues meanwhile.
+6. Battery: note the drain over a 1-hour trip (target under 10%).
+7. Reboot mid-trip, open the app, and confirm tracking restarts. Android does not restart it by
+   itself after a reboot.
+8. Expire or remove the sign-in mid-trip. The "sign in again" banner should show while the
+   queue keeps growing.
+
+Some phones (Xiaomi, Oppo, Vivo, Realme, Samsung) kill background services aggressively. On
+those, set Battery to "No restrictions" for Traqbus Crew and allow autostart. Include this in
+crew onboarding.
 
 ## Checks
 

@@ -6,12 +6,14 @@ export type RawLocation = { timestamp: number; coords: { latitude: number; longi
 // Readings worse than this are noise for a bus on a road; skip rather than mislead parents.
 export const MAX_ACCURACY_M = 100;
 
+// Only an exact repeat of the last captured reading is dropped. No "newer than" filter: a device
+// clock jump would otherwise silently discard every later fix. Order comes from sequences.
 export function toPoints(locations: RawLocation[], lastCapturedAt: number): Point[] {
   return locations
     .filter(l => l.coords.accuracy !== null && l.coords.accuracy <= MAX_ACCURACY_M)
-    .filter(l => Number.isFinite(l.coords.latitude) && Number.isFinite(l.coords.longitude))
+    .filter(l => Number.isFinite(l.coords.latitude) && Number.isFinite(l.coords.longitude) && Number.isFinite(l.timestamp))
     .sort((a, b) => a.timestamp - b.timestamp)
-    .filter(l => l.timestamp > lastCapturedAt)
+    .filter((l, i, all) => Math.round(l.timestamp) !== lastCapturedAt && (i === 0 || l.timestamp !== all[i - 1].timestamp))
     .map(l => ({ latitude: l.coords.latitude, longitude: l.coords.longitude, capturedAt: Math.round(l.timestamp) }));
 }
 

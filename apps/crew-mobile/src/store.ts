@@ -2,7 +2,12 @@
 import * as SQLite from 'expo-sqlite';
 import type { FixStore, QueuedFix } from '../../../packages/capture/src/durable.ts';
 
-export type ActiveTrip = { tripId: string; captureSession: string; school: string; user: string; lastCapturedAt: number; lastSentAt: number | null };
+export type ActiveTrip = {
+  tripId: string; captureSession: string; school: string; user: string;
+  lastCapturedAt: number; lastSentAt: number | null;
+  // Set when uploads are rejected with 401 so the UI can ask the crew to sign in again.
+  authRequired?: boolean;
+};
 
 let opened: Promise<SQLite.SQLiteDatabase> | null = null;
 function db(): Promise<SQLite.SQLiteDatabase> {

@@ -6,7 +6,7 @@ import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { ago } from './points.ts';
 import { loadActiveTrip, saveActiveTrip, type ActiveTrip } from './store.ts';
-import { captureFor, ensurePermissions, flush, startTracking, stopTracking, type PermissionState } from './tracking.ts';
+import { captureFor, ensurePermissions, flush, serial, startTracking, stopTracking, type PermissionState } from './tracking.ts';
 import { color, radius, space, type } from './theme.ts';
 
 const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in device time zone
@@ -49,13 +49,16 @@ function Pulse() {
 function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => void }) {
   const [pending, setPending] = useState(0);
   const [lastSentAt, setLastSentAt] = useState<number | null>(trip.lastSentAt);
+  const [authRequired, setAuthRequired] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const tick = setInterval(async () => {
       setNow(Date.now());
       setPending(await captureFor(trip).pending());
-      setLastSentAt((await loadActiveTrip())?.lastSentAt ?? null);
+      const saved = await loadActiveTrip();
+      setLastSentAt(saved?.lastSentAt ?? null);
+      setAuthRequired(saved?.authRequired ?? false);
     }, 1000);
     return () => clearInterval(tick);
   }, [trip]);
@@ -66,14 +69,14 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
       setBusy(true);
       try {
         const session = crewSession(trip.school, trip.user);
-        const finalSequence = await captureFor(trip).finalSequence(fix => api.recordFix(session, trip.tripId, trip.captureSession, fix).then(() => undefined));
+        const finalSequence = await serial(() => captureFor(trip).finalSequence(fix => api.recordFix(session, trip.tripId, trip.captureSession, fix).then(() => undefined)));
         await api.endTrip(session, trip.tripId, trip.captureSession, finalSequence);
         await stopTracking();
         await saveActiveTrip(null);
         onEnded();
       } catch (error) {
         Alert.alert('Could not end the trip yet', error instanceof Error && /waiting to upload/.test(error.message)
-          ? 'Some locations are still uploading. Keep the app open with a connection and try again.' : message(error));
+          ? 'Some locations are still uploading. Tracking continues; try again once you have a connection.' : message(error));
       } finally {
         setBusy(false);
       }
@@ -86,6 +89,7 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
       <Pulse />
       <Text style={styles.hero}>Trip in progress</Text>
       <Text style={styles.muted}>Parents can see the bus live.</Text>
+      {authRequired && <Text accessibilityRole="alert" style={[styles.error, { textAlign: 'center' }]}>Uploads are paused: please sign in again. Locations are kept on the phone.</Text>}
       <View style={styles.stats}>
         <View style={styles.stat}><Text style={styles.statLabel}>Last upload</Text>
           <Text style={[styles.statValue, stale && { color: color.warn }]}>{ago(lastSentAt, now)}</Text></View>
@@ -121,13 +125,23 @@ export default function App() {
     }
   }, [school, user]);
 
-  useEffect(() => { void loadActiveTrip().then(setActive); }, []);
+  // Resume after the app was killed or the phone rebooted: Android drops the location task, so
+  // restart it whenever a trip is still active.
+  useEffect(() => {
+    void loadActiveTrip().then(async trip => {
+      setActive(trip);
+      if (trip) await startTracking().catch(() => setPermission('denied'));
+    });
+  }, []);
   useEffect(() => { if (!active) void refresh(); }, [active, refresh]);
 
   const start = async (tripId: string) => {
     setStarting(tripId);
     setError(null);
     try {
+      await new Promise<void>(resolve => Alert.alert('Location while the screen is off',
+        'To keep parents updated when the phone is locked, choose "Allow all the time" on the next screen.',
+        [{ text: 'Continue', onPress: () => resolve() }], { cancelable: false }));
       const granted = await ensurePermissions();
       setPermission(granted);
       if (granted === 'denied') return;
