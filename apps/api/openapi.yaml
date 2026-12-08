@@ -312,12 +312,58 @@ paths:
           $ref: '#/components/responses/Error500'
       description: An active trip with a fix is fresh through 30 seconds of server receive age. Scheduled trips
         and active trips without fixes are unavailable. Completed trips omit location using a null latest value.
+  /v1/devices/{deviceId}/positions:
+    post:
+      operationId: ingestDevicePositions
+      summary: Push a batch of hardware positions (AIS-140 VLTD or vendor feed adapter)
+      description: Authenticated by the device's own secret, not a user session. Idempotent on
+        (deviceId, capturedAt), so a device may resend a batch safely after a lost response.
+        Positions are stored per vehicle and are read only by trips whose locationSource is device.
+      security:
+      - DeviceSecret: []
+      parameters:
+      - name: deviceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Identifier'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicePositions'
+      responses:
+        '200':
+          description: Batch stored. Duplicates were already stored and are ignored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestReceipt'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          description: Unknown, revoked, or wrong-secret device. The response is identical in each case.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '405':
+          description: Only POST is supported.
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
 components:
   securitySchemes:
     BearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    DeviceSecret:
+      type: http
+      scheme: bearer
+      description: Per-device secret issued once at provisioning (scripts/provision-device.mjs).
   parameters:
     School:
       name: traqbus-school
@@ -341,6 +387,41 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    DevicePositions:
+      type: object
+      required: [positions]
+      properties:
+        positions:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [capturedAt, latitude, longitude]
+            properties:
+              capturedAt:
+                type: integer
+                minimum: 0
+                maximum: 9007199254740991
+                description: Device (GPS) time in Unix epoch milliseconds.
+              latitude:
+                type: number
+                minimum: -90
+                maximum: 90
+              longitude:
+                type: number
+                minimum: -180
+                maximum: 180
+    IngestReceipt:
+      type: object
+      required: [accepted, duplicates]
+      properties:
+        accepted:
+          type: integer
+          minimum: 0
+        duplicates:
+          type: integer
+          minimum: 0
     Uuid:
       type: string
       format: uuid
@@ -372,6 +453,15 @@ components:
           format: date
           description: Calendar date in YYYY-MM-DD, with a year from 0001 to 9999.
           pattern: ^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$
+        locationSource:
+          type: string
+          enum: [phone, device]
+          default: phone
+          description: Which store the guardian view reads. 'device' reads the trip vehicle's
+            hardware positions (AIS-140 VLTD or vendor feed) and requires vehicleId. A trip
+            reads exactly one source, so phone and device never compete for the bus position.
+        vehicleId:
+          $ref: '#/components/schemas/Identifier'
     TripPublication:
       type: object
       required:
@@ -460,13 +550,17 @@ components:
     LatestFix:
       type: object
       required:
-      - sequence
       - latitude
       - longitude
       - capturedAt
       - receiveAgeMs
+      - source
       properties:
+        source:
+          type: string
+          enum: [phone, device]
         sequence:
+          description: Present for phone fixes only.
           type: integer
           minimum: 1
           maximum: 9007199254740991
@@ -486,7 +580,8 @@ components:
         receiveAgeMs:
           type: integer
           minimum: 0
-          description: Milliseconds since the server received this fix.
+          description: Milliseconds since the server received this fix. For device positions, the
+            larger of receive age and capture age, so a late-uploaded buffered reading is never fresh.
     GuardianSnapshot:
       oneOf:
       - type: object

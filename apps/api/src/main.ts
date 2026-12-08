@@ -3,6 +3,7 @@ import pg from 'pg';
 import { createHttpServer } from './http-server.ts';
 import { tripHttp } from './trips/http.ts';
 import { postgresTrips } from './trips/postgres.ts';
+import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
 import { fixtureAuthenticate, oidcAuthenticate, type Authenticate } from './auth.ts';
 
 const { Pool } = pg;
@@ -57,7 +58,10 @@ export function buildServer(env: Env) {
   });
   const store = postgresTrips(pool);
   const authenticate = buildAuthenticate(pool, env);
-  const trips = tripHttp(store, authenticate, error => log('error', { msg: 'unhandled', error: String(error) }));
+  const reportError = (error: unknown) => log('error', { msg: 'unhandled', error: String(error) });
+  const trips = tripHttp(store, authenticate, reportError);
+  // Devices authenticate with their own secret, so they are routed before user auth.
+  const devices = deviceIngestHttp(deviceStore(pool), reportError);
 
   const handler = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
@@ -72,6 +76,7 @@ export function buildServer(env: Env) {
         return Response.json({ status: 'unready' }, { status: 503 });
       }
     }
+    if (path.startsWith('/v1/devices/')) return devices(request);
     return trips(request);
   };
 

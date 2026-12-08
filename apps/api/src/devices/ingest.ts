@@ -1,0 +1,85 @@
+// Hardware location ingestion. A tracking device (AIS-140 VLTD, or a vendor-feed adapter)
+// authenticates with its own per-device secret, not a user session, and pushes batches of
+// positions. Positions are stored per vehicle, apart from phone fixes; a trip only reads
+// them when it declares location_source = 'device'. Pull adapters for existing GPS vendors
+// call deviceStore().record() directly, so every source lands in the same canonical store.
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { Pool } from 'pg';
+import { TripProblem } from '../trips/postgres.ts';
+import { readBody, respond } from '../trips/http.ts';
+import { isId } from '../trips/validation.ts';
+
+export type Position = { capturedAt: number; latitude: number; longitude: number };
+export type Device = { schoolId: string; vehicleId: string };
+
+export const MAX_BATCH = 100;
+// Readings more than this far in the future are rejected: a bad device clock (or a leaked
+// secret) must not pin a frozen position that always looks fresh.
+export const MAX_CLOCK_SKEW_MS = 60_000;
+
+export function sha256(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+export function isValidPosition(value: unknown, now = Date.now()): value is Position {
+  if (!value || typeof value !== 'object') return false;
+  const { capturedAt, latitude, longitude } = value as Record<string, unknown>;
+  return Number.isSafeInteger(capturedAt) && (capturedAt as number) >= 0 &&
+    (capturedAt as number) <= now + MAX_CLOCK_SKEW_MS &&
+    typeof latitude === 'number' && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+    typeof longitude === 'number' && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
+}
+
+export function deviceStore(pool: Pool) {
+  return {
+    async authenticate(deviceId: string, secret: string): Promise<Device | undefined> {
+      const { rows } = await pool.query<{ school_id: string; vehicle_id: string; secret_sha256: string }>(
+        'SELECT school_id, vehicle_id, secret_sha256 FROM tracking_devices WHERE id = $1 AND revoked_at IS NULL',
+        [deviceId],
+      );
+      // Compare in constant time even for unknown devices, so timing does not reveal ids.
+      const expected = Buffer.from(rows[0]?.secret_sha256 ?? '0'.repeat(64), 'hex');
+      const matches = timingSafeEqual(expected, Buffer.from(sha256(secret), 'hex'));
+      return matches && rows[0] ? { schoolId: rows[0].school_id, vehicleId: rows[0].vehicle_id } : undefined;
+    },
+
+    async record(deviceId: string, device: Device, positions: Position[]) {
+      const { rowCount } = await pool.query(
+        `INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude)
+         SELECT $1, $2, $3, p.captured_at, p.latitude, p.longitude
+         FROM unnest($4::bigint[], $5::float8[], $6::float8[]) AS p(captured_at, latitude, longitude)
+         ON CONFLICT (device_id, captured_at) DO NOTHING`,
+        [deviceId, device.schoolId, device.vehicleId,
+          positions.map(p => p.capturedAt), positions.map(p => p.latitude), positions.map(p => p.longitude)],
+      );
+      const accepted = rowCount ?? 0;
+      return { accepted, duplicates: positions.length - accepted };
+    },
+  };
+}
+
+export type DeviceStore = ReturnType<typeof deviceStore>;
+
+export function deviceIngestHttp(store: DeviceStore, reportError: (error: unknown) => void) {
+  return async (request: Request): Promise<Response> => {
+    const match = new URL(request.url).pathname.match(/^\/v1\/devices\/([^/]+)\/positions$/);
+    if (!match || !isId(match[1])) return respond(404, { error: 'Route not found' });
+    if (request.method !== 'POST') return respond(405, { error: 'Method not allowed' });
+    try {
+      const header = request.headers.get('authorization') ?? '';
+      const secret = header.startsWith('Bearer ') ? header.slice(7) : '';
+      const device = secret && secret.length <= 256 ? await store.authenticate(match[1], secret) : undefined;
+      if (!device) return respond(401, { error: 'Device not recognised' });
+      const { positions } = await readBody(request);
+      if (!Array.isArray(positions) || positions.length === 0 || positions.length > MAX_BATCH ||
+        !positions.every(position => isValidPosition(position))) {
+        throw new TripProblem(400, 'Invalid positions');
+      }
+      return respond(200, await store.record(match[1], device, positions));
+    } catch (error) {
+      if (error instanceof TripProblem) return respond(error.status, { error: error.message });
+      reportError(error);
+      return respond(500, { error: 'Unexpected error' });
+    }
+  };
+}
