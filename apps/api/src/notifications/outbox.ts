@@ -8,18 +8,21 @@ export interface Notifier {
   // message, in order.
   send(messages: PushMessage[]): Promise<PushResult[]>;
 }
-export type OutboxKind = 'trip_started' | 'trip_ended';
+export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near';
 
 // Copy carries no location and no child names; the app fetches details after sign-in.
 const COPY: Record<OutboxKind, { title: string; body: string }> = {
   trip_started: { title: 'Bus has started', body: 'Tap to follow the bus live.' },
   trip_ended: { title: 'Trip completed', body: 'The bus has finished this trip.' },
+  bus_near: { title: 'Bus is almost at your stop', body: 'Get ready: the bus is a few minutes away. Tap to follow live.' },
 };
 export const CHUNK = 100;
 export const MAX_ATTEMPTS = 6;
 export const LEASE_SECONDS = 60;
 // A "bus has started" alert this late is noise; expire it instead of sending.
 export const EXPIRE_AFTER_MS = 15 * 60_000;
+// A "bus is near" alert minutes late is worse than none: the bus has likely left the stop.
+export const BUS_NEAR_EXPIRE_AFTER_MS = 3 * 60_000;
 
 export type DispatchResult = { fannedOut: number; sent: number; retrying: number; failed: number; expired: number };
 
@@ -28,26 +31,29 @@ async function fanOut(pool: Pool): Promise<number> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind }>(
-      `SELECT id, school_id, trip_id, kind FROM notification_outbox
+    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; stop_id: string | null }>(
+      `SELECT id, school_id, trip_id, kind, payload ->> 'stopId' AS stop_id FROM notification_outbox
        WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
     );
     for (const row of rows) {
-      // Only trip events exist today; branch on kind when stop or school-wide alerts arrive.
-      // Trip events go to active guardians linked to students on the trip.
+      // Trip events go to active guardians linked to students on the trip. bus_near narrows that
+      // to students whose stop on the trip's own route is the alerted stop.
       await client.query(
         `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
          SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $5::text,
                   'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id)))
+                  || CASE WHEN $6::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('stopId', $6::text) END
          FROM trip_students ts
+         JOIN trips t ON t.school_id = ts.school_id AND t.id = ts.trip_id
+         LEFT JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id AND ss.route_id = t.route_id
          JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
          JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
            AND m.role = 'guardian' AND m.revoked_at IS NULL
          JOIN push_tokens p ON p.user_id = g.guardian_id
-         WHERE ts.school_id = $2 AND ts.trip_id = $3
+         WHERE ts.school_id = $2 AND ts.trip_id = $3 AND ($4::text <> 'bus_near' OR ss.stop_id = $6::text)
          GROUP BY p.token, p.user_id
          ON CONFLICT (outbox_id, token) DO NOTHING`,
-        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id)],
+        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), row.kind === 'bus_near' ? row.stop_id : null],
       );
       await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
     }
@@ -67,8 +73,9 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
   const result: DispatchResult = { fannedOut: await fanOut(pool), sent: 0, retrying: 0, failed: 0, expired: 0 };
   const expired = await pool.query(
     `UPDATE notification_deliveries d SET status = 'expired' FROM notification_outbox o
-     WHERE d.outbox_id = o.id AND d.status = 'pending' AND o.created_at < now() - make_interval(secs => $1)`,
-    [EXPIRE_AFTER_MS / 1000],
+     WHERE d.outbox_id = o.id AND d.status = 'pending'
+       AND o.created_at < now() - make_interval(secs => CASE WHEN o.kind = 'bus_near' THEN $2::double precision ELSE $1::double precision END)`,
+    [EXPIRE_AFTER_MS / 1000, BUS_NEAR_EXPIRE_AFTER_MS / 1000],
   );
   // A token that moved to another user (or was removed) must not get the old owner's alert.
   const moved = await pool.query(
