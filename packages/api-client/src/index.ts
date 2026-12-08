@@ -41,7 +41,7 @@ export class ApiError extends Error {
 export type ClientOptions = { baseUrl?: string; auth: AuthAdapter };
 
 export function createClient({ baseUrl = '', auth }: ClientOptions) {
-  async function call(session: Session, path: string, method: 'GET' | 'POST', body?: unknown): Promise<Response> {
+  async function call(session: Session, path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<Response> {
     const headers = await auth.headers(session);
     // Resolve fetch per call so tests and runtimes can substitute it.
     return globalThis.fetch(baseUrl + path, {
@@ -50,7 +50,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
-  async function json<T>(session: Session, path: string, method: 'GET' | 'POST' = 'GET', body?: unknown): Promise<T> {
+  async function json<T>(session: Session, path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE' = 'GET', body?: unknown): Promise<T> {
     const response = await call(session, path, method, body);
     if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => null));
     return (await response.json()) as T;
@@ -73,6 +73,10 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       json<FixResult>(s, `${trip(tripId)}/fixes`, 'POST', { captureSession, ...fix }),
     endTrip: (s: Session, tripId: string, captureSession: string, finalSequence: number) =>
       json<EndResult>(s, `${trip(tripId)}/end`, 'POST', { captureSession, finalSequence }),
+    // Guardians register each device for push; remove it on sign-out or account switch.
+    registerPushToken: (s: Session, token: string, platform: 'ios' | 'android' | 'web') =>
+      json<{ registered: boolean }>(s, '/v1/push-tokens', 'PUT', { token, platform }),
+    removePushToken: (s: Session, token: string) => json<{ removed: boolean }>(s, '/v1/push-tokens', 'DELETE', { token }),
   };
 }
 

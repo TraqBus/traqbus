@@ -40,6 +40,17 @@ test('client builds URLs, sets content-type only with a body, and throws ApiErro
     error => error instanceof ApiError && error.status === 409 && error.body.error === 'Trip already completed');
 });
 
+test('push token registration uses PUT and DELETE on /v1/push-tokens', async () => {
+  const client = createClient({ auth: fixtureAuth });
+  let calls = stubFetch(200, { registered: true });
+  assert.deepEqual(await client.registerPushToken(session, 'ExponentPushToken[x]', 'android'), { registered: true });
+  assert.equal(calls[0].init.method, 'PUT');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { token: 'ExponentPushToken[x]', platform: 'android' });
+  calls = stubFetch(200, { removed: true });
+  await client.removePushToken(session, 'ExponentPushToken[x]');
+  assert.equal(calls[0].init.method, 'DELETE');
+});
+
 test('publishTrip reports status instead of throwing', async () => {
   const client = createClient({ auth: fixtureAuth });
   stubFetch(422, { error: 'Vehicle is unavailable' });

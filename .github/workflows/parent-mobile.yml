@@ -1,0 +1,29 @@
+name: Parent mobile
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: parent-mobile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  parent-mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/parent-mobile
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: apps/parent-mobile/package-lock.json
+    - run: npm ci --ignore-scripts
+    - run: npm run typecheck
+    - run: npm test
+    # Real Metro + Hermes release bundles for Android and iOS: proves shared packages resolve.
+    - run: npx expo export --platform android --platform ios --output-dir dist
+      env:
+        CI: 1
+    # Dev-only fixture auth must never reach a release bundle.
+    - run: "! grep -rla x-test-user dist"
