@@ -28,10 +28,10 @@ async function main() {
   } catch {
     throw new Error('TRAQBUS_STAGING_CLERK_SUBJECTS must be valid JSON');
   }
-  const seeded = mapFixtureSubjects(fixture, mapping);
+  mapFixtureSubjects(fixture, mapping); // same validation as the seed
   assert(Object.hasOwn(mapping, 'crew-a'), 'Map the crew-a alias to its staging Clerk account');
-  const crewIndex = fixture.staff.findIndex(member => member.userId === 'crew-a');
-  const crewId = seeded.staff[crewIndex].userId;
+  // Internal user ids are the fixture aliases; Clerk subjects only live in identities.
+  const crewId = 'crew-a';
   const dispatcher = required('TRAQBUS_STAGING_DISPATCHER_TOKEN');
   const crew = required('TRAQBUS_STAGING_CREW_TOKEN');
   const guardianA = required('TRAQBUS_STAGING_GUARDIAN_A_TOKEN');

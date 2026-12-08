@@ -72,16 +72,39 @@ export async function seedTwoSchools(client, fixture) {
   }
 }
 
+// Link staging IdP accounts to the fixture aliases. Aliases stay the internal user ids.
+export async function seedIdentities(client, issuer, fixture, mapping) {
+  mapFixtureSubjects(fixture, mapping); // validates aliases and uniqueness
+  // Never re-point an existing login: a typo would hand one account another user's schools.
+  await client.query('BEGIN');
+  try {
+    for (const [alias, subject] of Object.entries(mapping)) {
+      await client.query(
+        'INSERT INTO identities (issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [issuer, subject, alias],
+      );
+      const { rows: [row] } = await client.query('SELECT user_id FROM identities WHERE issuer = $1 AND subject = $2', [issuer, subject]);
+      if (row?.user_id !== alias) throw new Error('A staging login is already linked to a different user; unlink it explicitly');
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  }
+}
+
 async function main() {
   const connectionString = process.env.TRAQBUS_STAGING_SEED_DATABASE_URL;
   if (!connectionString) throw new Error('Set TRAQBUS_STAGING_SEED_DATABASE_URL for the dedicated synthetic staging database');
   const fixture = await loadTwoSchoolFixture();
   const subjectMapping = process.env.TRAQBUS_STAGING_CLERK_SUBJECTS;
-  const stagingFixture = subjectMapping ? mapFixtureSubjects(fixture, JSON.parse(subjectMapping)) : fixture;
+  const issuer = process.env.TRAQBUS_STAGING_OIDC_ISSUER;
+  if (subjectMapping && !issuer) throw new Error('Set TRAQBUS_STAGING_OIDC_ISSUER to link Clerk accounts');
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
-    await seedTwoSchools(client, stagingFixture);
+    await seedTwoSchools(client, fixture);
+    if (subjectMapping) await seedIdentities(client, issuer, fixture, JSON.parse(subjectMapping));
     console.log('Seeded the two-school staging fixture.');
   } finally {
     await client.end();

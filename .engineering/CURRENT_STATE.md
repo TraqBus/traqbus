@@ -1,32 +1,42 @@
 # Current state
 
-**Active milestone** Core-first greenfield Traqbus, with a two-week release target. Parent iOS and Android, Crew Android and Admin web are required. Crew iOS is a stretch. Five modules follow the core. Banasthali's separate Expo pilot informs requirements. DPS Jaipur is a potential field pilot independent of internal validation.
+**2026-12-08: hardware ingestion + compliance positioning.** Merged:
+- #91: client Clerk bearer seam.
+- #92: hardware ingestion (ADR 0009). AIS-140/vendor devices push to /v1/devices/{id}/positions with a device secret, and each trip declares a phone or device source.
+- #108: dependency-free load test. Pilot target met locally: 200 writes/s p95 18 ms, 1300 reads/s p95 14 ms, 0 errors.
 
-**Team and scale** Founder and one collaborator, supported by Codex and Claude. Forecast 100, 200 and 1,200 cumulative schools at months 3, 6 and 12. See [workload and test model](SCALE.md).
+Research is in ROADMAP.md (competitors, state compliance rules, differentiators). Also new: FAQ_DRAFT.md, TEST_PLAN.md and DEVICE_INGESTION.md. Roadmap issues are #93 to #107.
 
-**Last verified** PR #10 (feat/postgres-trip-api) merged to main with a green PostgreSQL 18 CI gate (typecheck, three domain tests, full two-school integration). An independent eight-specialist council reviewed the trip slice and dev transport for architecture and scale: 6 conditional, 2 request-changes, 0 oppose, with the strong tenant-isolation/idempotency foundation affirmed. A local postgres:18 probe showed the per-fix-per-commit ingest path saturates near 500 fixes/s (lock is not the bottleneck; batching is the lever). Backlog filed as issues #11-#23, tracked in #24; open decisions in discussion #25.
+Pilot-critical next steps:
+- #93 ClerkProvider gate (needs @clerk/clerk-react install approval).
+- #94 admin vehicles/devices UI.
+- #102 Playwright E2E.
+- #99 compliance profile.
+- #100 audit log.
+- #97 incidents.
+- #104 FAQ page.
+- Staging flip (founder: Clerk + Fly accounts).
 
-**Next action** Founder to review the C4 model and the backlog before heavy code work. Then, in gate order: pilot blockers (#16 identity + DB role, #17 hosted process, #18 migrations+metrics, #19 rate limiting) and scale levers (#11 batch ingest, #12 read model, #13 pooler, #14 load evidence). feat/dev-trip-transport is paused pending rebase onto main and retarget. See the [C4 architecture model](diagrams/C4_ARCHITECTURE.md).
+**Three-panel P2 flow complete (2026-12-07).** All three client panels are merged to main and the one dated trip flows end to end: Admin publish (#87) -> Crew GPS capture (#89) -> Guardian view (#88). Each shipped through the full review council with a verification round. A live round-trip over HTTP against seeded postgres proved it: dispatcher publish (201) -> crew start (captureSession) -> fixes recorded -> guardian snapshot `{freshness:fresh, receiveAgeMs:14}` -> discovery -> crew end (finalSequence matched) -> guardian `{freshness:completed}`. The Crew write-path survived an adversarial realtime review: a lost-ACK wedge (retry re-sampling a new coordinate onto a committed sequence) was found CRITICAL and fixed with a byte-identical latch + `flush()` drain before `/end` (ADR 0008, review 0015).
+
+**Honest gap: everything runs on fixture headers, nothing is deployed.** The data+auth DATA flow is proven; the real AUTH flow is not. All panels authenticate with dev `x-test-*` headers gated on `import.meta.env.DEV` (stripped from prod bundles, verified 0 leaks). Clerk bearer verification (ADR 0005) has never executed against the running server, and the API is not deployed anywhere reachable. This is the P2 "one trip across panels" DATA milestone; it is NOT a shippable pilot yet.
+
+**Decision point (first-principles, reviews 0014 + 0015, trigger fired).** Stop building web panels (a fourth would be motion, not progress). Next move: stand up hosted staging + real Clerk OIDC + Fly deploy to refute-or-confirm the one untested assumption, BEFORE the native Expo shell (which inherits the same verified contract). Founder-gated: the user must create Clerk + Fly accounts. Engineering can do without accounts now: `fly.toml` + Dockerfile, the Clerk OIDC middleware branch behind env vars, and an Expo simulator-only skeleton.
+
+**Latest branch check (2026-12-02)** Local main was fast-forwarded to cached origin/main at `d88dba2`. That snapshot includes #79, #80, #81, and #82. #83 landed on `feat/staging-seed`; #84 carries those four smoke files to main. Cached origin/feat/staging-seed is at the conflict fix `3788915`. Live fetch and GitHub PR lookup remain blocked by DNS.
+
+**Active milestone** Commercial V1 (sellable pilot), two-week target. Parent iOS+Android, Crew Android, Admin web required; Crew iOS a stretch. Scaling beyond ~month-12 is deferred. The full plan and the map of the whole repo: **[GitHub discussion #30](https://github.com/TraqBus/traqbus/discussions/30)**.
+
+**Team and scale** Founder and one collaborator, with Codex and Claude. Forecast 100/200/1,200 schools at months 3/6/12. See [workload and test model](SCALE.md).
+
+**Days 1–2** The API contract, two-school seed, and staging workflow are in cached main. Live deployment, real Clerk sessions, and client build and device evidence remain open.
+
+**Day 3** Verify and merge #84 when ready. Run staging deploy, seed, and the hosted dated-trip smoke against dedicated test accounts. The `feat/dated-trip-discovery` candidate adds date-scoped discovery to let Admin, Crew, and Parent find the trip before invoking their existing endpoints. The next client increment should connect Admin publish, Crew start/end, and Parent view to these routes.
+
+**Days 4–5** Bring up signed/internal Parent builds for iOS and Android and Crew for Android. Verify the same trip through the three client surfaces before expanding offline/device coverage. Keep onboarding and route/invitation PRs scoped separately.
 
 - [Core release scope](releases/sellable-pilot.md) · [Deferred modules](FUTURE_MODULES.md) · [Design workflow](DESIGN.md)
 - [Find feature code](FEATURE_INDEX.md) · [Decision index](decisions/README.md) · [Session startup checklist](RESUME.md)
 - [Council ballots](COUNCIL.md) · [Engineering references](RESOURCES.md) · [Private GitHub workflow](releases/github-workflow.md)
-- [Product direction](PRODUCT_DIRECTION.md) · [Blogs and streams](PUBLISHING.md)
-- [Founder learning guide · diagrams, hand threat models, writing and streams](LEARN_AND_BUILD.md)
-- [Founder and Claude handoff · code tour, ORM rationale and local runs](HANDOFF.md)
-- [C4 architecture model](diagrams/C4_ARCHITECTURE.md)
-
-## Repo status · handoff (for a fresh Claude or Codex session)
-
-Start in the nested `traqbus/traqbus/` checkout (that is the git root; the outer folder is stale staging). Read this file, HANDOFF.md, and the C4 model, then pick an issue.
-
-| Branch | State |
-|---|---|
-| `main` (541a62d) | PR #10 merged: dated-trip HTTP handler + PostgreSQL store + CI gate. |
-| `docs/council-review` | PR #26 open — review artifacts (C4 model, ADR 0004, review-independence). Carries the latest version of this file. |
-| `feat/dev-trip-transport` | Paused. Node HTTP bridge (`apps/api/src/http-server.ts`) + loopback tests, stacked on the old postgres head. Needs rebase onto `main` and retarget before its PR. |
-| `feat/postgres-trip-api` | Merged into main; safe to delete. |
-
-Backlog from the council review: issues #11-#23, tracking #24, open decisions in discussion #25. Ingest probe (local postgres:18): per-fix-per-commit saturates near 500 fixes/s; batching (#11) is the lever, the row lock is not the bottleneck.
-
-Next action, in gate order: pilot blockers #16 (identity + runtime DB role), #17 (hosted process), #18 (migrations + observability), #19 (rate limiting); then scale levers #11 (batch ingest) and #12 (latest-location read model). Settle the #11/#12 contracts before the mobile queue hardens the per-fix shape.
+- [Product direction](PRODUCT_DIRECTION.md) · [Blogs and streams](PUBLISHING.md) · [Founder learning guide](LEARN_AND_BUILD.md)
+- [Code tour + run instructions](HANDOFF.md) · [C4 architecture model](diagrams/C4_ARCHITECTURE.md)
