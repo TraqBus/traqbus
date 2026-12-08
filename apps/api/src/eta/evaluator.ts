@@ -140,13 +140,14 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
           key: alertKey(d.r, 'lead'),
           payload: { stopId: d.r.stop_id, stopName: d.stopName, guardianId: d.r.guardian_id, phase: 'lead', etaMinutes: etaMinutesFor(d.c, d.r.lead) },
         })));
-        // Follow-up for long leads, only if the lead alert went out at least 2 minutes ago; when
-        // both come due together (bus first seen close), it is recorded as covered and not sent.
+        // Follow-up for long leads, sent when the lead alert gave a long estimate (10 min or more), so
+        // every 'roughly ... we will alert you again' is kept. A short or 'almost at' lead alert already
+        // did the job, so the follow-up is recorded as covered and not sent.
         const finals = due.filter(d => d.r.lead >= FOLLOW_UP_FROM_MIN && isDue(d.c, FOLLOW_UP_LEAD_MIN));
         if (finals.length > 0) {
           const { rows: old } = await client.query<{ dedupe_key: string }>(
             `SELECT dedupe_key FROM notification_outbox WHERE school_id = $1 AND dedupe_key = ANY($2::text[])
-               AND created_at < now() - interval '2 minutes'`,
+               AND (payload ->> 'etaMinutes')::int >= 10`,
             [trip.school_id, finals.map(d => alertKey(d.r, 'lead'))]);
           const sent = new Set(old.map(o => o.dedupe_key));
           await insert(finals.map(d => ({
