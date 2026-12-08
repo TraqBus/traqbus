@@ -30,3 +30,13 @@ The `Tests` workflow runs typecheck, unit tests and PostgreSQL 18 integration te
 The workflow builds and pushes the image before it applies migrations with the owner credential. Fly then checks the ledger using the runtime login before releasing that image. If the ledger check fails, compare the branch, database, search path and grants in both connections. Check the Actions and Fly release logs before retrying. A release failure can leave the database ahead of the currently serving image. Keep migrations compatible with that image, and include grants for new runtime-facing tables in the migration that introduces them.
 
 [Neon SQL roles](https://neon.com/docs/manage/roles#manage-roles-with-sql) · [Fly app configuration](https://docs.fly.io/reference/configuration) · [Fly continuous deployment](https://docs.fly.io/launch/continuous-deployment-with-github-actions)
+
+## Web sign-in (Clerk)
+
+Build each web panel with `VITE_CLERK_PUBLISHABLE_KEY` set (Clerk dashboard, then API keys).
+With a key, the panel requires sign-in and sends the Clerk session token as a Bearer token.
+Without one (local dev), it uses fixture headers. The API needs `AUTH_MODE=oidc` with the
+Clerk issuer and JWKS, and `authorizedParties` set to the panel origins. Each Clerk account must
+be linked in `identities`; the staging seed does this through
+`TRAQBUS_STAGING_CLERK_SUBJECTS` plus `TRAQBUS_STAGING_OIDC_ISSUER`. Real users join through
+invitations (#134).
