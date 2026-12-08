@@ -138,9 +138,10 @@ export function postgresTrips(pool: Pool) {
     },
 
     async publish(actor: SchoolActor, tripId: string, crewId: string, studentIds: string[], serviceDate: string,
-      source: { locationSource: LocationSource; vehicleId: string | null } = { locationSource: 'phone', vehicleId: null }) {
+      source: { locationSource: LocationSource; vehicleId: string | null; routeId?: string | null } = { locationSource: 'phone', vehicleId: null }) {
       requireRole(actor, 'dispatcher');
       const { locationSource, vehicleId } = source;
+      const routeId = source.routeId ?? null;
       return transaction(async client => {
         const dispatcher = await client.query(
           "SELECT 1 FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = 'dispatcher' AND revoked_at IS NULL",
@@ -151,13 +152,17 @@ export function postgresTrips(pool: Pool) {
           const vehicle = await client.query('SELECT 1 FROM vehicles WHERE school_id = $1 AND id = $2', [actor.schoolId, vehicleId]);
           if (vehicle.rowCount !== 1) throw new TripProblem(422, 'Vehicle is unavailable');
         }
+        if (routeId !== null) {
+          const route = await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2', [actor.schoolId, routeId]);
+          if (route.rowCount !== 1) throw new TripProblem(422, 'Route is unavailable');
+        }
         const { rowCount } = await client.query(
-          'INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id) SELECT school_id, $2, user_id, $4, $5, $6 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
-          [actor.schoolId, tripId, crewId, serviceDate, locationSource, vehicleId],
+          'INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id) SELECT school_id, $2, user_id, $4, $5, $6, $7 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
+          [actor.schoolId, tripId, crewId, serviceDate, locationSource, vehicleId, routeId],
         );
         if (rowCount !== 1) {
-          const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[]; location_source: LocationSource; vehicle_id: string | null }>(
-            `SELECT crew_id, to_char(service_date, 'YYYY-MM-DD') AS service_date, status, location_source, vehicle_id,
+          const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[]; location_source: LocationSource; vehicle_id: string | null; route_id: string | null }>(
+            `SELECT crew_id, to_char(service_date, 'YYYY-MM-DD') AS service_date, status, location_source, vehicle_id, route_id,
                     ARRAY(SELECT student_id FROM trip_students WHERE school_id = $1 AND trip_id = $2) AS students
                FROM trips WHERE school_id = $1 AND id = $2`,
             [actor.schoolId, tripId],
@@ -167,7 +172,7 @@ export function postgresTrips(pool: Pool) {
           const matchingRoster = existing.students.length === studentIds.length &&
             studentIds.every(student => existing.students.includes(student));
           if (existing.crew_id !== crewId || existing.service_date !== serviceDate || !matchingRoster ||
-            existing.location_source !== locationSource || existing.vehicle_id !== vehicleId) {
+            existing.location_source !== locationSource || existing.vehicle_id !== vehicleId || existing.route_id !== routeId) {
             throw new TripProblem(409, 'Conflicting trip publication');
           }
           return { tripId, status: existing.status, created: false };

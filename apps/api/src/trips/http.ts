@@ -68,16 +68,17 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
 
       if (path === '/v1/trips' && request.method === 'POST') {
         needRole(actor, 'dispatcher');
-        const { tripId, crewId, studentIds, serviceDate, vehicleId = null, locationSource = 'phone' } = await readBody(request);
+        const { tripId, crewId, studentIds, serviceDate, vehicleId = null, locationSource = 'phone', routeId = null } = await readBody(request);
         if (!isUuid(tripId) || !isId(crewId) || !isServiceDate(serviceDate) || !Array.isArray(studentIds) ||
           studentIds.length === 0 || studentIds.length > 100 || !studentIds.every(isId) ||
           new Set(studentIds).size !== studentIds.length ||
           (locationSource !== 'phone' && locationSource !== 'device') ||
-          (vehicleId !== null && !isId(vehicleId)) || (locationSource === 'device' && vehicleId === null)) {
+          (vehicleId !== null && !isId(vehicleId)) || (locationSource === 'device' && vehicleId === null) ||
+          (routeId !== null && !isId(routeId))) {
           throw new TripProblem(400, 'Invalid trip plan');
         }
         const result = await store.publish(actor, tripId.toLowerCase(), crewId, studentIds, serviceDate,
-          { locationSource, vehicleId: vehicleId as string | null });
+          { locationSource, vehicleId: vehicleId as string | null, routeId: routeId as string | null });
         return respond(result.created ? 201 : 200, { tripId: result.tripId, status: result.status });
       }
 

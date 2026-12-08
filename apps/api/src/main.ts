@@ -9,6 +9,7 @@ import { expoNotifier, logNotifier } from './notifications/expo.ts';
 import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
 import { fixtureAuthenticate, fixtureIdentify, membershipsFor, oidcAuthenticate, oidcIdentify, type Authenticate, type Identify } from './auth.ts';
 import { respond } from './trips/http.ts';
+import { routeHttp, routeStore } from './routes/routes.ts';
 
 const { Pool } = pg;
 
@@ -68,6 +69,7 @@ export function buildServer(env: Env) {
   // Devices authenticate with their own secret, so they are routed before user auth.
   const devices = deviceIngestHttp(deviceStore(pool), reportError);
   const pushTokens = pushTokenHttp(pool, authenticate, reportError);
+  const routes = routeHttp(routeStore(pool), authenticate, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
@@ -84,6 +86,7 @@ export function buildServer(env: Env) {
     }
     if (path.startsWith('/v1/devices/')) return devices(request);
     if (path === '/v1/push-tokens') return pushTokens(request);
+    if (path === '/v1/routes' || path.startsWith('/v1/routes/')) return routes(request);
     // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
     if (path === '/v1/me') {
       if (request.method !== 'GET') return respond(405, { error: 'Method not allowed' });
