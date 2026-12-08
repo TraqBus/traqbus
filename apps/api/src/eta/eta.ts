@@ -1,0 +1,144 @@
+// Pure route progress and ETA (ADR 0010). No I/O: callers pass stops, a position and recent
+// samples. A road-network or learned model can replace this behind the same functions.
+
+export type LatLng = { lat: number; lng: number };
+export type Stop = LatLng & { id: string };
+export type Sample = LatLng & { at: number }; // at: epoch ms
+
+// Proposed defaults, pending approval in ADR 0010.
+export const DETOUR_FACTOR = 1.3;
+export const OFF_ROUTE_M = 300;
+export const BACKTRACK_M = 200;
+export const REACHED_M = 50;
+export const DWELL_S = 30;
+export const SPEED_WINDOW_MS = 180_000;
+export const MIN_SPEED_MPS = 10 / 3.6;
+export const MAX_SPEED_MPS = 50 / 3.6;
+export const DEFAULT_SPEED_MPS = 20 / 3.6;
+export const NEAR_ETA_S = 300;
+// Straight-line geofence, independent of path snapping, so a wrong snap cannot swallow an alert.
+export const NEAR_DIRECT_M = 800;
+// The bus must get at least this much closer between fixes; filters GPS jitter while parked.
+export const APPROACH_MIN_M = 10;
+// Slack on top of the fastest plausible travel when advancing progress between evaluations.
+export const ADVANCE_SLACK_M = 300;
+// No alert from a position older than this (matches the server's 30 s freshness rule).
+export const ALERT_MAX_AGE_MS = 30_000;
+
+const R = 6_371_000;
+const rad = (d: number) => (d * Math.PI) / 180;
+
+export function haversine(a: LatLng, b: LatLng): number {
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+// Cumulative along-path distance at each stop (metres), stop 0 at 0.
+export function cumulative(stops: Stop[]): number[] {
+  const out = [0];
+  for (let i = 1; i < stops.length; i++) out.push(out[i - 1] + haversine(stops[i - 1], stops[i]));
+  return out;
+}
+
+export type Progress =
+  | { onRoute: true; along: number; offset: number }
+  | { onRoute: false; offset: number };
+
+// Project a position onto the stop-to-stop path. `previous` (metres) stops a loop-shaped route
+// from snapping backwards onto an earlier segment that passes nearby.
+export function locate(stops: Stop[], position: LatLng, previous?: number): Progress {
+  const cum = cumulative(stops);
+  let best: { along: number; offset: number } | undefined;
+  let nearest = Infinity;
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const a = stops[i];
+    const b = stops[i + 1];
+    // Local equirectangular frame around a; accurate to well under a metre at segment scale.
+    const k = Math.cos(rad(a.lat));
+    const bx = rad(b.lng - a.lng) * k * R, by = rad(b.lat - a.lat) * R;
+    const px = rad(position.lng - a.lng) * k * R, py = rad(position.lat - a.lat) * R;
+    const len2 = bx * bx + by * by;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, (px * bx + py * by) / len2));
+    const offset = Math.hypot(px - t * bx, py - t * by);
+    nearest = Math.min(nearest, offset);
+    const along = cum[i] + t * (cum[i + 1] - cum[i]);
+    if (offset > OFF_ROUTE_M) continue;
+    if (previous !== undefined && along < previous - BACKTRACK_M) continue;
+    if (!best || offset < best.offset) best = { along, offset };
+  }
+  if (stops.length === 1) nearest = haversine(stops[0], position);
+  return best ? { onRoute: true, ...best } : { onRoute: false, offset: nearest };
+}
+
+// Recent ground speed in m/s from samples in the last SPEED_WINDOW_MS, clamped. Default when
+// there is under 30 s of history.
+export function recentSpeed(samples: Sample[]): number {
+  if (samples.length < 2) return DEFAULT_SPEED_MPS;
+  const sorted = [...samples].sort((x, y) => x.at - y.at);
+  const end = sorted[sorted.length - 1].at;
+  const window = sorted.filter(s => s.at >= end - SPEED_WINDOW_MS);
+  const span = (end - window[0].at) / 1000;
+  if (span < 30) return DEFAULT_SPEED_MPS;
+  let distance = 0;
+  for (let i = 1; i < window.length; i++) distance += haversine(window[i - 1], window[i]);
+  return Math.max(MIN_SPEED_MPS, Math.min(MAX_SPEED_MPS, distance / span));
+}
+
+export type StopEta = { stopId: string; distanceM: number; etaSeconds: number; basis: 'route' | 'direct' };
+
+// ETAs for stops not yet reached. `reachedAlong` is the furthest progress seen this trip, so a
+// stop once reached stays reached even if the bus is later off the path. Progress is capped by
+// advance() using `elapsedMs` since the evaluation that produced reachedAlong.
+export function stopEtas(stops: Stop[], position: LatLng, speedMps: number, reachedAlong?: number, elapsedMs = Infinity): { etas: StopEta[]; along?: number } {
+  if (stops.length === 0) return { etas: [], along: reachedAlong };
+  const cum = cumulative(stops);
+  const progress = locate(stops, position, reachedAlong);
+  const along = advance(reachedAlong, progress.onRoute ? progress.along : undefined, elapsedMs);
+  const passed = along ?? -Infinity;
+  const pending = stops.map((s, i) => ({ s, i })).filter(({ i }) => cum[i] > passed + REACHED_M);
+  if (pending.length === 0) return { etas: [], along };
+  const etas: StopEta[] = [];
+  if (progress.onRoute && along !== undefined) {
+    pending.forEach(({ s, i }, n) => {
+      const distanceM = (cum[i] - along) * DETOUR_FACTOR;
+      etas.push({ stopId: s.id, distanceM, etaSeconds: distanceM / speedMps + n * DWELL_S, basis: 'route' });
+    });
+  } else {
+    // Off the path: measure straight to the next pending stop, then along the path after it.
+    const first = pending[0];
+    const lead = haversine(position, first.s) * DETOUR_FACTOR;
+    pending.forEach(({ s, i }, n) => {
+      const distanceM = lead + (cum[i] - cum[first.i]) * DETOUR_FACTOR;
+      etas.push({ stopId: s.id, distanceM, etaSeconds: distanceM / speedMps + n * DWELL_S, basis: 'direct' });
+    });
+  }
+  return { etas, along };
+}
+
+// Progress may only advance as far as the bus could plausibly travel since the last evaluation,
+// so one bad forward snap (parallel road, wrong leg of a loop) cannot mark later stops reached.
+export function advance(previous: number | undefined, along: number | undefined, elapsedMs: number): number | undefined {
+  if (along === undefined) return previous;
+  if (previous === undefined) return along;
+  if (along <= previous) return previous;
+  return Math.min(along, previous + MAX_SPEED_MPS * Math.max(0, elapsedMs) / 1000 + ADVANCE_SLACK_M);
+}
+
+// True when the last three samples show the bus within NEAR_DIRECT_M of the stop and closing in
+// on two consecutive steps. Two steps filter parked GPS jitter; a passed stop reads as moving away.
+export function approaching(stop: LatLng, samples: Sample[]): boolean {
+  if (samples.length < 3) return false;
+  const [a, b, c] = [...samples].sort((x, y) => x.at - y.at).slice(-3).map(s => haversine(s, stop));
+  return c <= NEAR_DIRECT_M && b < a - APPROACH_MIN_M && c < b - APPROACH_MIN_M;
+}
+
+// Stops that should get a bus-near alert now: route ETA within NEAR_ETA_S, or the geofence.
+// Callers dedupe per (trip, stop), so each stop alerts at most once.
+export function nearStopIds(stops: Stop[], samples: Sample[], etas: StopEta[], now: number): string[] {
+  const latest = Math.max(...samples.map(s => s.at));
+  if (!(now - latest <= ALERT_MAX_AGE_MS)) return []; // stale or no samples: never alert
+  const byEta = new Set(etas.filter(e => e.etaSeconds <= NEAR_ETA_S).map(e => e.stopId));
+  return stops.filter(s => byEta.has(s.id) || approaching(s, samples)).map(s => s.id);
+}
