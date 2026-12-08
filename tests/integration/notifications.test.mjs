@@ -46,13 +46,17 @@ test('push notifications: token registration, transactional outbox, delivery and
     return { status: response.status, body: await response.json() };
   }
   const register = (user, token, school = 's1') => call(user, 'guardian', '/v1/push-tokens', 'PUT', { token, platform: 'android' }, school);
-  const outbox = async () => (await setup.query(`SELECT kind, sent_at IS NOT NULL AS sent, attempts, last_error FROM "${schema}".notification_outbox ORDER BY id`)).rows;
+  const outbox = async () => (await setup.query(`SELECT kind FROM "${schema}".notification_outbox ORDER BY id`)).rows;
+  const deliveries = async () => (await setup.query(`SELECT d.token, o.kind, d.status, d.attempts, d.last_error FROM "${schema}".notification_deliveries d JOIN "${schema}".notification_outbox o ON o.id = d.outbox_id ORDER BY d.id`)).rows;
+  const due = () => setup.query(`UPDATE "${schema}".notification_deliveries SET next_attempt_at = now() WHERE status = 'pending'`);
+  const zero = { fannedOut: 0, sent: 0, retrying: 0, failed: 0, expired: 0 };
 
   await t.test('token registration validates and requires sign-in', async () => {
     assert.equal((await fetch(origin + '/v1/push-tokens', { method: 'PUT', body: '{}' })).status, 401);
     assert.equal((await call('g1', 'guardian', '/v1/push-tokens', 'PUT', { token: 'has space', platform: 'android' })).status, 400);
     assert.equal((await call('g1', 'guardian', '/v1/push-tokens', 'PUT', { token: 'tok', platform: 'symbian' })).status, 400);
     assert.equal((await call('g1', 'guardian', '/v1/push-tokens', 'GET')).status, 405);
+    assert.equal((await call('c1', 'crew', '/v1/push-tokens', 'PUT', { token: 'tok-c', platform: 'android' })).status, 403);
     assert.deepEqual((await register('g1', 'tok-g1')).body, { registered: true });
     assert.equal((await register('g1', 'tok-g1')).status, 200, 'idempotent');
     await register('g2', 'tok-g2');
@@ -79,35 +83,58 @@ test('push notifications: token registration, transactional outbox, delivery and
   await t.test('delivery reaches only active linked guardians, once, without location', async () => {
     const sent = [];
     const notifier = { async send(messages) { sent.push(...messages); return messages.map(() => ({ ok: true })); } };
-    assert.deepEqual(await dispatchDue(pool, notifier), { sent: 1, failed: 0, expired: 0 });
+    assert.deepEqual(await dispatchDue(pool, notifier), { ...zero, fannedOut: 1, sent: 1 });
     assert.deepEqual(sent.map(m => m.to), ['tok-g1'], 'revoked g2, unlinked g3, other-school gx excluded');
     assert.deepEqual(sent[0].data, { kind: 'trip_started', schoolId: 's1', tripId: TRIP, studentIds: ['stu1', 'stu2'] });
     assert(!JSON.stringify(sent[0]).match(/lat|lon/i), 'no location in the payload');
-    assert.deepEqual(await dispatchDue(pool, notifier), { sent: 0, failed: 0, expired: 0 }, 'never sent twice');
+    assert.deepEqual(await dispatchDue(pool, notifier), zero, 'never sent twice');
   });
 
-  await t.test('transport failure retries with backoff; unregistered tokens are removed', async () => {
+  await t.test('partial failure retries only the failed device; rate limits are retried, not lost', async () => {
+    // Second guardian device on the same trip student.
+    await register('g1', 'tok-g1-tablet');
     const start = await call('c1', 'crew', `/v1/trips/${TRIP}/start`, 'POST');
     await call('c1', 'crew', `/v1/trips/${TRIP}/end`, 'POST', { captureSession: start.body.captureSession, finalSequence: 0 });
-    const down = { async send() { throw new Error('network down'); } };
-    assert.deepEqual(await dispatchDue(pool, down), { sent: 0, failed: 1, expired: 0 });
-    assert.deepEqual(await dispatchDue(pool, down), { sent: 0, failed: 0, expired: 0 }, 'waits for backoff');
-    await setup.query(`UPDATE "${schema}".notification_outbox SET next_attempt_at = now() WHERE sent_at IS NULL`);
-    const gone = { async send(messages) { return messages.map(() => ({ ok: false, unregistered: true, error: 'DeviceNotRegistered' })); } };
-    assert.deepEqual(await dispatchDue(pool, gone), { sent: 1, failed: 0, expired: 0 });
-    const ended = (await outbox()).at(-1);
-    assert.equal(ended.kind, 'trip_ended');
-    assert.equal(ended.attempts, 2);
-    assert.equal((await setup.query(`SELECT count(*)::int AS n FROM "${schema}".push_tokens WHERE token = 'tok-g1'`)).rows[0].n, 0);
+    const sentTo = [];
+    const flaky = { async send(messages) { sentTo.push(...messages.map(m => m.to));
+      return messages.map(m => m.to === 'tok-g1' ? { ok: true } : { ok: false, unregistered: false, error: 'MessageRateExceeded' }); } };
+    assert.deepEqual(await dispatchDue(pool, flaky), { ...zero, fannedOut: 1, sent: 1, retrying: 1 });
+    await due();
+    const ok = { async send(messages) { sentTo.push(...messages.map(m => m.to)); return messages.map(() => ({ ok: true })); } };
+    assert.deepEqual(await dispatchDue(pool, ok), { ...zero, sent: 1 });
+    assert.deepEqual(sentTo, ['tok-g1', 'tok-g1-tablet', 'tok-g1-tablet'], 'the delivered device is not sent twice');
+    const ended = (await deliveries()).filter(d => d.kind === 'trip_ended');
+    assert.deepEqual(ended.map(d => [d.token, d.status, d.attempts]), [['tok-g1', 'sent', 1], ['tok-g1-tablet', 'sent', 2]]);
   });
 
-  await t.test('gives up after MAX_ATTEMPTS and expires late alerts', async () => {
-    await setup.query(`INSERT INTO "${schema}".notification_outbox (school_id, trip_id, kind, attempts) VALUES ('s1', '${TRIP}', 'trip_ended', 0)
-      ON CONFLICT (school_id, trip_id, kind) DO UPDATE SET sent_at = NULL, attempts = ${MAX_ATTEMPTS}, next_attempt_at = now()`);
+  await t.test('transport failure backs off; unregistered tokens are removed; gives up after MAX_ATTEMPTS', async () => {
+    await setup.query(`UPDATE "${schema}".notification_deliveries SET status = 'pending', attempts = 0, next_attempt_at = now() WHERE token = 'tok-g1-tablet' AND status = 'sent' AND outbox_id = (SELECT max(id) FROM "${schema}".notification_outbox)`);
+    const down = { async send() { throw new Error('network down'); } };
+    assert.deepEqual(await dispatchDue(pool, down), { ...zero, retrying: 1 });
+    assert.deepEqual(await dispatchDue(pool, down), zero, 'waits for backoff');
+    for (let i = 2; i <= MAX_ATTEMPTS; i++) { await due(); await dispatchDue(pool, down); }
+    assert.equal((await deliveries()).at(-1).status, 'failed', 'gave up');
+    await setup.query(`UPDATE "${schema}".notification_deliveries SET status = 'pending', attempts = 0, next_attempt_at = now() WHERE token = 'tok-g1-tablet'`);
+    const gone = { async send(messages) { return messages.map(() => ({ ok: false, unregistered: true, error: 'DeviceNotRegistered' })); } };
+    const r = await dispatchDue(pool, gone);
+    assert(r.failed >= 1);
+    assert.equal((await setup.query(`SELECT count(*)::int AS n FROM "${schema}".push_tokens WHERE token = 'tok-g1-tablet'`)).rows[0].n, 0);
+  });
+
+  await t.test('late alerts expire instead of sending; a lost lease is re-sent', async () => {
+    await register('g1', 'tok-new');
+    await setup.query(`DELETE FROM "${schema}".notification_deliveries; UPDATE "${schema}".notification_outbox SET fanned_out_at = NULL`);
     const never = { async send() { throw new Error('must not be called'); } };
-    assert.deepEqual(await dispatchDue(pool, never), { sent: 0, failed: 0, expired: 0 });
-    await setup.query(`UPDATE "${schema}".notification_outbox SET attempts = 0, created_at = now() - interval '1 hour' WHERE kind = 'trip_ended'`);
-    assert.deepEqual(await dispatchDue(pool, never), { sent: 0, failed: 0, expired: 1 });
+    await setup.query(`UPDATE "${schema}".notification_outbox SET created_at = now() - interval '1 hour'`);
+    const r = await dispatchDue(pool, never);
+    assert.equal(r.expired, (await deliveries()).length);
+    assert(r.expired > 0);
+    // Lease: a claimed but never-recorded delivery (crash) becomes claimable after locked_until.
+    await setup.query(`UPDATE "${schema}".notification_outbox SET created_at = now(); UPDATE "${schema}".notification_deliveries SET status = 'pending', locked_until = now() + interval '1 minute'`);
+    const ok = { async send(messages) { return messages.map(() => ({ ok: true })); } };
+    assert.equal((await dispatchDue(pool, ok)).sent, 0, 'leased rows are skipped');
+    await setup.query(`UPDATE "${schema}".notification_deliveries SET locked_until = now() - interval '1 second'`);
+    assert(((await dispatchDue(pool, ok)).sent) > 0, 'expired lease is re-claimed');
   });
 });
 

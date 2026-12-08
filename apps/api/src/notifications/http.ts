@@ -6,13 +6,16 @@ import { readBody, respond } from '../trips/http.ts';
 const PLATFORMS = new Set(['ios', 'android', 'web']);
 const TOKEN = /^[\x21-\x7e]{1,256}$/;
 
-// PUT registers this device's push token for the signed-in user; DELETE removes it on sign-out.
+// PUT registers this device's push token for the signed-in user; DELETE removes it. Apps must
+// DELETE on sign-out and before another user signs in on the same phone.
 export function pushTokenHttp(pool: Pool, authenticate: Authenticate, reportError: (error: unknown) => void) {
   return async (request: Request): Promise<Response> => {
     try {
       const actor = await authenticate(request);
       if (!actor) return respond(401, { error: 'Sign-in required' });
       if (request.method !== 'PUT' && request.method !== 'DELETE') return respond(405, { error: 'Method not allowed' });
+      // Only guardians receive pushes today; staff alerts get their own role check when added.
+      if (actor.role !== 'guardian') return respond(403, { error: 'Not allowed for this role' });
       const { token, platform } = await readBody(request);
       if (typeof token !== 'string' || !TOKEN.test(token)) return respond(400, { error: 'Invalid push token' });
       if (request.method === 'DELETE') {

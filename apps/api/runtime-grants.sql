@@ -9,5 +9,5 @@ GRANT UPDATE (status, capture_session, final_sequence) ON trips TO traqbus_runti
 GRANT SELECT ON vehicles, tracking_devices TO traqbus_runtime;
 GRANT SELECT, INSERT ON vehicle_positions TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON push_tokens TO traqbus_runtime;
-GRANT SELECT, INSERT, UPDATE ON notification_outbox TO traqbus_runtime;
-GRANT USAGE ON SEQUENCE notification_outbox_id_seq TO traqbus_runtime;
+GRANT SELECT, INSERT, UPDATE ON notification_outbox, notification_deliveries TO traqbus_runtime;
+GRANT USAGE ON SEQUENCE notification_outbox_id_seq, notification_deliveries_id_seq TO traqbus_runtime;

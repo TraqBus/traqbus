@@ -104,8 +104,8 @@ export async function main(env: Env = process.env): Promise<void> {
     throw error;
   }
 
-  // NOTIFIER=expo sends real pushes; anything else logs them (dev and staging default).
-  const notifier: Notifier = env.NOTIFIER === 'expo'
+  // Production builds send real pushes unless NOTIFIER=log; development logs unless NOTIFIER=expo.
+  const notifier: Notifier = (env.NOTIFIER ?? (env.NODE_ENV === 'production' ? 'expo' : 'log')) === 'expo'
     ? expoNotifier({ accessToken: env.EXPO_ACCESS_TOKEN })
     : logNotifier(entry => log('info', entry));
   const stopDispatcher = startDispatcher(pool, notifier,

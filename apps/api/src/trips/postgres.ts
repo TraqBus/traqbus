@@ -45,8 +45,9 @@ export function postgresTrips(pool: Pool) {
   // Notification events commit or roll back with the trip change (transactional outbox).
   async function enqueue(client: PoolClient, schoolId: string, tripId: string, kind: 'trip_started' | 'trip_ended') {
     await client.query(
-      'INSERT INTO notification_outbox (school_id, trip_id, kind) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-      [schoolId, tripId, kind],
+      `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
+      [schoolId, tripId, kind, `${kind}:${tripId}`],
     );
   }
 
