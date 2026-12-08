@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import pg from 'pg';
 import { deviceStore } from '../../apps/api/src/devices/ingest.ts';
 import { createGateway } from '../../apps/api/src/gateway/server.ts';
-import { buildPacket } from '../../scripts/ais140-sim.mjs';
+import { buildEpb, buildPacket } from '../../scripts/ais140-sim.mjs';
 import { setupSchema, schemaUrl } from '../helpers/db.mjs';
 
 const IMEI = '861234567890123';
@@ -84,12 +84,43 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
 
   await t.test('panic packets raise an emergency event and are still stored', async () => {
     const socket = await open();
-    socket.write(buildPacket({ header: 'EPB', imei: IMEI, at: Date.now() - 100, lat: 26.97, lon: 75.8 }) + '\r\n');
+    socket.write(buildPacket({ imei: IMEI, at: Date.now() - 3000, lat: 26.96, lon: 75.8, status: 'H', emergency: 1 }) + '\r\n'); // old panic: record only
+    socket.write(buildEpb({ imei: IMEI, at: Date.now() - 100, lat: 26.97, lon: 75.8 }) + '\r\n');
     socket.end(); // positions still flush when the unit hangs up
     await once(socket, 'close');
     await wait(100);
     assert.deepEqual(events.filter(e => e.msg === 'emergency').map(e => [e.imei, e.schoolId, e.vehicleId]), [[IMEI, 's1', 'v1']]);
     assert((await positions()).some(([, lat]) => lat === 26.97));
+  });
+
+  await t.test('a database failure closes the connection without crashing the gateway', async () => {
+    const broken = { findAis140: async () => { throw new Error('db down'); }, record: async () => { throw new Error('db down'); } };
+    const g = createGateway(broken, { onEvent: e => events.push(e) });
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const socket = connect(g.address().port, '127.0.0.1');
+    sockets.push(socket);
+    await once(socket, 'connect');
+    socket.write(buildPacket({ imei: IMEI, at: Date.now() - 1000, lat: 1, lon: 1 }) + '\r\n');
+    await once(socket, 'close');
+    assert(events.some(e => e.msg === 'lookup failed'));
+    await new Promise(resolve => g.close(resolve));
+  });
+
+  await t.test('silent connections are dropped at the bind deadline; per-address cap applies', async () => {
+    const g = createGateway(deviceStore(pool), { bindTimeoutMs: 100, maxPerAddress: 2, onEvent: e => events.push(e) });
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const open = () => { const s = connect(g.address().port, '127.0.0.1'); sockets.push(s); return s; };
+    const a = open();
+    const b = open();
+    await Promise.all([once(a, 'connect'), once(b, 'connect')]);
+    const c = open();
+    await once(c, 'close'); // third from the same address is refused
+    assert(events.some(e => e.msg === 'too many connections'));
+    a.write('$NRM,'); // a trickle that never identifies a unit
+    await Promise.all([once(a, 'close'), once(b, 'close')]);
+    await new Promise(resolve => g.close(resolve));
   });
 
   await t.test('source allowlist rejects other addresses', async () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checksumOk, parsePacket, parseTimestamp } from '../apps/api/src/gateway/ais140.ts';
 import { MAX_PACKET, PacketFramer } from '../apps/api/src/gateway/framing.ts';
-import { buildPacket } from '../scripts/ais140-sim.mjs';
+import { buildEpb, buildPacket } from '../scripts/ais140-sim.mjs';
 
 const IMEI = '861234567890123';
 const at = Date.UTC(2026, 11, 10, 7, 30, 15);
@@ -35,7 +35,8 @@ test('parses a live location packet in the default profile', () => {
 test('history, emergency, hemisphere and header kinds', () => {
   assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 1, lon: 1, status: 'H' })).live, false);
   assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 1, lon: 1, emergency: 1 })).emergency, true);
-  assert.equal(parsePacket(buildPacket({ header: 'EPB', imei: IMEI, at, lat: 1, lon: 1 })).emergency, true);
+  const epb = parsePacket(buildEpb({ imei: IMEI, at, lat: 26.9, lon: 75.8 }));
+  assert.deepEqual([epb.kind, epb.imei, epb.capturedAt, epb.latitude, epb.emergency, epb.live], ['location', IMEI, at, 26.9, true, true], 'EPB has its own layout');
   const sw = parsePacket(buildPacket({ imei: IMEI, at, lat: -33.9, lon: -70.6 }));
   assert.deepEqual([sw.latitude, sw.longitude], [-33.9, -70.6]);
   assert.equal(parsePacket('$LGN,TRQ,' + IMEI + ',1.0*').kind, 'login');

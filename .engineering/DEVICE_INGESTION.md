@@ -69,6 +69,8 @@ touched.
   2. Private APN or VPN from the SIM vendor.
   3. Anomaly checks (#106 speed sanity).
   Keep the gateway port out of public docs.
+- **Limits (defaults):** 50 connections per source address; 15 s to send a first valid location or be dropped; 5 min idle; 6 h max lifetime (units reconnect); 120 positions per minute per unit; reading pauses above 500 queued packets; unknown IMEIs are negatively cached for 60 s; the device is re-checked for revocation every 5 min. Each closed connection logs stored and dropped counts by reason.
+- **Before the first real unit:** capture real packets from that vendor and confirm the field order, UTC vs IST time, the EPB layout (the default EPB map is from the standard and unverified), and whether the unit expects a login ACK (not sent today). Wire the Fly TCP service, set the allowlist, and alert on drops and unknown IMEIs.
 - **Vendor profiles:** vendors differ in field order and header names. `DEFAULT_PROFILE` in
   `gateway/ais140.ts` follows the AIS-140 location table. For each new vendor, capture 20 real
   packets, add a profile with a test, and never edit the parser for one vendor.

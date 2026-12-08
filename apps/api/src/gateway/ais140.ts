@@ -8,9 +8,12 @@ export type Ais140Profile = {
   emergencyHeaders: string[];  // panic button packets
   loginHeaders: string[];
   healthHeaders: string[];
-  field: { header: number; packetStatus: number; imei: number; gpsFix: number; date: number; time: number;
-    lat: number; latDir: number; lon: number; lonDir: number; speed: number; emergency?: number };
+  field: FieldMap;
+  // Packets with their own layout (the emergency message differs from the location packet).
+  byHeader?: Record<string, Partial<FieldMap>>;
 };
+export type FieldMap = { header: number; packetStatus?: number; imei: number; gpsFix: number; date: number; time: number;
+  datetime?: number; lat: number; latDir: number; lon: number; lonDir: number; speed: number; emergency?: number };
 
 export const DEFAULT_PROFILE: Ais140Profile = {
   name: 'ais140-default',
@@ -20,6 +23,12 @@ export const DEFAULT_PROFILE: Ais140Profile = {
   healthHeaders: ['HLM', 'HBT'],
   // $Header,Vendor,Firmware,PacketType,AlertId,PacketStatus,IMEI,RegNo,GpsFix,Date,Time,Lat,LatDir,Lon,LonDir,Speed,...,EmergencyStatus
   field: { header: 0, packetStatus: 5, imei: 6, gpsFix: 8, date: 9, time: 10, lat: 11, latDir: 12, lon: 13, lonDir: 14, speed: 15, emergency: 26 },
+  // Emergency message: $EPB,EMR,IMEI,NM|SP,DDMMYYYYhhmmss,A|V,Lat,LatDir,Lon,LonDir,Alt,Speed,...
+  // Taken from the AIS-140 emergency message format as we understand it. UNVERIFIED against real
+  // units: confirm with a vendor packet capture before relying on panic alerts.
+  byHeader: {
+    EPB: { imei: 2, packetStatus: undefined, datetime: 4, gpsFix: 5, lat: 6, latDir: 7, lon: 8, lonDir: 9, speed: 11, emergency: undefined },
+  },
 };
 
 export type Parsed =
@@ -67,11 +76,12 @@ export function parsePacket(packet: string, profile: Ais140Profile = DEFAULT_PRO
   if (profile.loginHeaders.includes(header)) return { kind: 'login', imei: f.find(v => IMEI.test(v)) ?? null };
   if (profile.healthHeaders.includes(header)) return { kind: 'health', imei: f.find(v => IMEI.test(v)) ?? null };
   if (!profile.locationHeaders.includes(header)) return { kind: 'ignored', reason: `header ${header}` };
-  const p = profile.field;
+  const p: FieldMap = { ...profile.field, ...profile.byHeader?.[header] };
   const imei = imeiAt(p.imei);
   if (!imei) return { kind: 'ignored', reason: 'imei' };
   if (f[p.gpsFix] !== '1' && f[p.gpsFix]?.toUpperCase() !== 'A') return { kind: 'ignored', reason: 'no gps fix' };
-  const capturedAt = parseTimestamp(f[p.date] ?? '', f[p.time] ?? '');
+  const stamp = p.datetime !== undefined ? f[p.datetime] ?? '' : null;
+  const capturedAt = stamp !== null ? parseTimestamp(stamp.slice(0, 8), stamp.slice(8, 14)) : parseTimestamp(f[p.date] ?? '', f[p.time] ?? '');
   const latitude = coordinate(f[p.lat] ?? '', f[p.latDir] ?? '', 90, 'S');
   const longitude = coordinate(f[p.lon] ?? '', f[p.lonDir] ?? '', 180, 'W');
   if (capturedAt === null || latitude === null || longitude === null) return { kind: 'ignored', reason: 'position' };
@@ -80,7 +90,7 @@ export function parsePacket(packet: string, profile: Ais140Profile = DEFAULT_PRO
   return {
     kind: 'location', imei, capturedAt, latitude, longitude,
     speedKmh: Number.isFinite(speed) && f[p.speed] !== '' ? speed : null,
-    live: (f[p.packetStatus] ?? 'L').toUpperCase() !== 'H', // H = history (buffered) packet
+    live: p.packetStatus === undefined || (f[p.packetStatus] ?? 'L').toUpperCase() !== 'H', // H = history (buffered) packet
     emergency: profile.emergencyHeaders.includes(header) || (p.emergency !== undefined && f[p.emergency] === '1'),
   };
 }
