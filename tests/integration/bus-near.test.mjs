@@ -44,14 +44,16 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
 
   // Stale positions (received 2 minutes ago) produce no alert even though the bus is at the park.
   await fix(100, 140_000, 120); await fix(300, 130_000, 120); await fix(500, 120_000, 120);
-  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0 }, 'no alert from a stale position');
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'no alert from a stale position');
   assert.equal((await snapshot('kidPark')).eta, null, 'no ETA shown while stale');
 
   // Fresh fixes closing on the park (500 m out, about 10 m/s): ETA under 5 min and geofence.
   await fix(550, 20_000); await fix(600, 10_000); await fix(700, 0);
-  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 1 });
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 1, skipped: 0, failed: 0 });
   assert.deepEqual(await outbox(), [`bus_near:${tripId}:park`], 'only the park; the lake is 1.3 km and minutes further');
-  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0 }, 'deduped on the next tick');
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 1, failed: 0 }, 'no new position: skipped');
+  await fix(720, -5_000);
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'new position, alert deduped');
 
   // Guardian view: the child's stop and a fresh ETA; the other child sees their own stop.
   const park = await snapshot('kidPark');
@@ -67,8 +69,8 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   assert.deepEqual(sent.filter(m => m.data.kind === 'trip_started').map(m => m.to).sort(), ['tok-lake', 'tok-park'], 'trip start goes to both');
   const near = sent.filter(m => m.data.kind === 'bus_near');
   assert.deepEqual(near.map(m => m.to), ['tok-park'], 'bus near goes to the park guardian only');
-  assert.equal(near[0].title, 'Bus is almost at your stop');
-  assert.deepEqual(near[0].data, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park' });
+  assert.equal(near[0].title, 'Bus is almost at Park', 'names the stop, works for pickup and drop-off');
+  assert.deepEqual(near[0].data, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park', stopName: 'Park' });
   assert.ok(!JSON.stringify(near[0]).includes(String(LAT).slice(0, 5)), 'no coordinates in the push');
 
   // A stop with no riders on this trip never alerts: unassign the lake child, drive to the lake.
@@ -80,9 +82,26 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   // Another instance holding the lock skips the tick instead of double-evaluating.
   const other = await pool.connect();
   await other.query('SELECT pg_advisory_lock(7340010)');
-  assert.deepEqual(await evaluateTrips(pool), { trips: 0, alerts: 0 });
+  assert.deepEqual(await evaluateTrips(pool), { trips: 0, alerts: 0, skipped: 0, failed: 0 });
   await other.query('SELECT pg_advisory_unlock(7340010)');
   other.release();
+
+  // A failing trip is isolated: the others are still evaluated and the failure is reported.
+  const poison = randomUUID();
+  await trips.publish(disp, poison, 'crew', ['kidPark'], '2026-12-11', { locationSource: 'phone', vehicleId: null, routeId: 'r1' });
+  await trips.transition(crew, poison, { action: 'start' });
+  await setup.query('INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES (\'s1\', $1, 1, $2, $3, $4)', [poison, LAT, LNG, now]);
+  await setup.query(`CREATE FUNCTION fail_poison() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.trip_id = '${poison}' THEN RAISE EXCEPTION 'poison'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER poison BEFORE INSERT OR UPDATE ON trip_progress FOR EACH ROW EXECUTE FUNCTION fail_poison()`);
+  await fix(1950, -40_000);
+  const errors = [];
+  const isolated = await evaluateTrips(pool, error => errors.push(String(error)));
+  assert.equal(isolated.failed, 1);
+  assert.equal(isolated.trips, 2, 'both trips attempted');
+  assert.match(errors[0], /poison/);
+  const { rows: [progress] } = await setup.query('SELECT last_sample_ms FROM trip_progress WHERE trip_id = $1', [tripId]);
+  assert.equal(Number(progress.last_sample_ms), now + 40_000, 'the healthy trip was still evaluated');
 });
 
 test('bus-near: late alerts expire after 3 minutes instead of sending', async t => {

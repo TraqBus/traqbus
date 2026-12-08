@@ -11,11 +11,11 @@ const LOCK_KEY = 7_340_010;
 
 type TripRow = {
   school_id: string; id: string; route_id: string; location_source: 'phone' | 'device'; vehicle_id: string | null;
-  along_m: number | null; evaluated_ms: string | null;
+  along_m: number | null; elapsed_ms: string | null; last_sample_ms: string | null;
 };
 type SampleRow = { latitude: number; longitude: number; captured_at: string; age_ms: string };
 
-export type EvaluationResult = { trips: number; alerts: number };
+export type EvaluationResult = { trips: number; alerts: number; skipped: number; failed: number };
 
 async function samplesFor(client: PoolClient, trip: TripRow): Promise<{ samples: Sample[]; ageMs: number | null }> {
   // Same store and age rules as the guardian snapshot: phone age from server receive time;
@@ -40,20 +40,35 @@ async function samplesFor(client: PoolClient, trip: TripRow): Promise<{ samples:
   return { samples, ageMs: rows.length ? Number(rows[0].age_ms) : null };
 }
 
-export async function evaluateTrips(pool: Pool): Promise<EvaluationResult> {
+export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) => void = () => {}): Promise<EvaluationResult> {
   const client = await pool.connect();
-  const result: EvaluationResult = { trips: 0, alerts: 0 };
+  const result: EvaluationResult = { trips: 0, alerts: 0, skipped: 0, failed: 0 };
+  let healthy = true;
   try {
     const { rows: [{ locked }] } = await client.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [LOCK_KEY]);
     if (!locked) return result;
     try {
       const { rows: trips } = await client.query<TripRow>(
-        `SELECT t.school_id, t.id, t.route_id, t.location_source, t.vehicle_id, p.along_m,
-                (extract(epoch FROM p.evaluated_at) * 1000)::bigint AS evaluated_ms
+        `SELECT t.school_id, t.id, t.route_id, t.location_source, t.vehicle_id, p.along_m, p.last_sample_ms,
+                -- Elapsed time from the database clock alone, so app-server skew cannot loosen the cap.
+                (extract(epoch FROM (now() - p.evaluated_at)) * 1000)::bigint AS elapsed_ms
          FROM trips t LEFT JOIN trip_progress p ON (p.school_id, p.trip_id) = (t.school_id, t.id)
          WHERE t.status = 'active' AND t.route_id IS NOT NULL`);
       const stopCache = new Map<string, (Stop & { name: string })[]>();
       for (const trip of trips) {
+        // One bad trip is logged and skipped; it must not stall every other trip.
+        try {
+          result.alerts += await evaluateOne(trip);
+        } catch (error) {
+          result.failed++;
+          await client.query('ROLLBACK').catch(() => {});
+          onTripError(error);
+        }
+      }
+      return result;
+
+      async function evaluateOne(trip: TripRow): Promise<number> {
+        let alerts = 0;
         const key = trip.school_id + '/' + trip.route_id;
         if (!stopCache.has(key)) {
           const { rows } = await client.query<{ id: string; name: string; latitude: number; longitude: number }>(
@@ -64,42 +79,52 @@ export async function evaluateTrips(pool: Pool): Promise<EvaluationResult> {
         const stops = stopCache.get(key)!;
         const { samples, ageMs } = await samplesFor(client, trip);
         result.trips++;
-        if (stops.length === 0 || samples.length === 0 || ageMs === null) continue;
+        if (stops.length === 0 || samples.length === 0 || ageMs === null) return 0;
         const latest = samples[0];
-        const elapsed = trip.evaluated_ms === null ? Infinity : Date.now() - Number(trip.evaluated_ms);
+        if (trip.last_sample_ms !== null && Number(trip.last_sample_ms) === latest.at) { result.skipped++; return 0; }
+        const elapsed = trip.elapsed_ms === null ? Infinity : Number(trip.elapsed_ms);
         const { etas, along } = stopEtas(stops, latest, recentSpeed(samples), trip.along_m ?? undefined, elapsed);
-        // In the samples' own clock: the latest capture time plus its server-measured age.
-        const near = nearStopIds(stops, samples, etas, latest.at + ageMs);
+        // In the samples' own clock: the newest capture time plus the newest sample's server-measured
+        // age, so the freshness check sees exactly that age.
+        const newest = Math.max(...samples.map(s => s.at));
+        const near = nearStopIds(stops, samples, etas, newest + ageMs);
         await client.query('BEGIN');
         await client.query(
-          `INSERT INTO trip_progress (school_id, trip_id, along_m, evaluated_at, etas) VALUES ($1, $2, $3, now(), $4)
-           ON CONFLICT (school_id, trip_id) DO UPDATE SET along_m = EXCLUDED.along_m, evaluated_at = now(), etas = EXCLUDED.etas`,
+          `INSERT INTO trip_progress (school_id, trip_id, along_m, evaluated_at, etas, last_sample_ms) VALUES ($1, $2, $3, now(), $4, $5)
+           ON CONFLICT (school_id, trip_id) DO UPDATE
+             SET along_m = EXCLUDED.along_m, evaluated_at = now(), etas = EXCLUDED.etas, last_sample_ms = EXCLUDED.last_sample_ms`,
           [trip.school_id, trip.id, along ?? null,
-            JSON.stringify(Object.fromEntries(etas.map(e => [e.stopId, { etaSeconds: Math.round(e.etaSeconds), distanceM: Math.round(e.distanceM), basis: e.basis }])))]);
+            JSON.stringify(Object.fromEntries(etas.map(e => [e.stopId, { etaSeconds: Math.round(e.etaSeconds), distanceM: Math.round(e.distanceM), basis: e.basis }]))),
+            latest.at]);
         for (const stopId of near) {
           // Only stops with riders on this trip; the dedupe key makes each stop alert once.
           const { rowCount } = await client.query(
             `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload)
-             SELECT $1, $2, 'bus_near', $3, jsonb_build_object('stopId', $4::text)
+             SELECT $1, $2, 'bus_near', $3, jsonb_build_object('stopId', $4::text, 'stopName', $6::text)
              WHERE EXISTS (
                SELECT 1 FROM trip_students ts
                JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id
                WHERE ts.school_id = $1 AND ts.trip_id = $2 AND ss.route_id = $5 AND ss.stop_id = $4)
              ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
-            [trip.school_id, trip.id, `bus_near:${trip.id}:${stopId}`, stopId, trip.route_id]);
-          result.alerts += rowCount ?? 0;
+            [trip.school_id, trip.id, `bus_near:${trip.id}:${stopId}`, stopId, trip.route_id,
+              stops.find(s => s.id === stopId)?.name ?? null]);
+          alerts += rowCount ?? 0;
         }
         await client.query('COMMIT');
+        return alerts;
       }
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw error;
     } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => {});
+      // A connection that might still hold the lock is destroyed, not returned to the pool,
+      // or every later tick would silently skip.
+      try {
+        const { rows: [{ unlocked }] } = await client.query<{ unlocked: boolean }>('SELECT pg_advisory_unlock($1) AS unlocked', [LOCK_KEY]);
+        healthy = unlocked;
+      } catch {
+        healthy = false;
+      }
     }
   } finally {
-    client.release();
+    client.release(!healthy);
   }
 }
 
@@ -109,8 +134,8 @@ export function startEvaluator(pool: Pool, onResult: (r: EvaluationResult) => vo
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    evaluateTrips(pool)
-      .then(r => { if (r.alerts) onResult(r); })
+    evaluateTrips(pool, onError)
+      .then(r => { if (r.alerts || r.failed) onResult(r); })
       .catch(onError)
       .finally(() => { running = false; });
   }, intervalMs);

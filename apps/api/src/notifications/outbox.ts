@@ -11,11 +11,14 @@ export interface Notifier {
 export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near';
 
 // Copy carries no location and no child names; the app fetches details after sign-in.
-const COPY: Record<OutboxKind, { title: string; body: string }> = {
-  trip_started: { title: 'Bus has started', body: 'Tap to follow the bus live.' },
-  trip_ended: { title: 'Trip completed', body: 'The bus has finished this trip.' },
-  bus_near: { title: 'Bus is almost at your stop', body: 'Get ready: the bus is a few minutes away. Tap to follow live.' },
-};
+// bus_near names the stop (a guardian with children at two stops can tell them apart) and reads
+// the same for a morning pickup and an evening drop-off.
+function copyFor(kind: OutboxKind, data: Record<string, unknown>): { title: string; body: string } {
+  if (kind === 'trip_started') return { title: 'Bus has started', body: 'Tap to follow the bus live.' };
+  if (kind === 'trip_ended') return { title: 'Trip completed', body: 'The bus has finished this trip.' };
+  const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : 'your stop';
+  return { title: `Bus is almost at ${stop}`, body: 'About 5 minutes away. Tap to follow live.' };
+}
 export const CHUNK = 100;
 export const MAX_ATTEMPTS = 6;
 export const LEASE_SECONDS = 60;
@@ -31,8 +34,8 @@ async function fanOut(pool: Pool): Promise<number> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; stop_id: string | null }>(
-      `SELECT id, school_id, trip_id, kind, payload ->> 'stopId' AS stop_id FROM notification_outbox
+    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; stop_id: string | null; stop_name: string | null }>(
+      `SELECT id, school_id, trip_id, kind, payload ->> 'stopId' AS stop_id, payload ->> 'stopName' AS stop_name FROM notification_outbox
        WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
     );
     for (const row of rows) {
@@ -42,7 +45,7 @@ async function fanOut(pool: Pool): Promise<number> {
         `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
          SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $5::text,
                   'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id)))
-                  || CASE WHEN $6::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('stopId', $6::text) END
+                  || CASE WHEN $6::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('stopId', $6::text, 'stopName', $7::text) END
          FROM trip_students ts
          JOIN trips t ON t.school_id = ts.school_id AND t.id = ts.trip_id
          LEFT JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id AND ss.route_id = t.route_id
@@ -53,7 +56,7 @@ async function fanOut(pool: Pool): Promise<number> {
          WHERE ts.school_id = $2 AND ts.trip_id = $3 AND ($4::text <> 'bus_near' OR ss.stop_id = $6::text)
          GROUP BY p.token, p.user_id
          ON CONFLICT (outbox_id, token) DO NOTHING`,
-        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), row.kind === 'bus_near' ? row.stop_id : null],
+        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), row.kind === 'bus_near' ? row.stop_id : null, row.stop_name],
       );
       await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
     }
@@ -110,7 +113,7 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
 
   let tickets: PushResult[];
   try {
-    tickets = await notifier.send(claimed.map(d => ({ to: d.token, ...COPY[d.kind], data: d.data })));
+    tickets = await notifier.send(claimed.map(d => ({ to: d.token, ...copyFor(d.kind, d.data), data: d.data })));
   } catch (error) {
     await retry(claimed.map(d => d.id), claimed.map(d => d.attempts), String(error));
     return result;

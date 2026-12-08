@@ -38,6 +38,11 @@ student roster and live positions from phone or device, but no notion of a route
   enqueues `bus_near` in the existing outbox. The dedupe key is `bus_near:{trip}:{stop}`, and
   the audience is the guardians of students on that trip whose stop on the trip's own route is that stop (joined through trips.route_id, never any route the student rides). The location hot path is
   untouched.
+- **One push per stop per trip.** A delay after the alert sends no second push; the live ETA
+  in the app covers it. The push names the stop ("Bus is almost at Park Gate") and reads the
+  same for a morning pickup and an evening drop-off, so a guardian with children at two stops
+  can tell the alerts apart. Children marked absent are still alerted until boarding (#115)
+  exists.
 - **Deletion is explicit.** Removing a stop with assigned students is refused (409 naming them)
   unless the same edit moves them to a kept stop. A route used by any trip is archived, not
   deleted, so trip history keeps it; saving it again restores it. Nothing is unassigned silently.

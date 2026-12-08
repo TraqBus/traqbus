@@ -15,3 +15,5 @@ CREATE TABLE trip_progress (
   PRIMARY KEY (school_id, trip_id),
   FOREIGN KEY (school_id, trip_id) REFERENCES trips (school_id, id)
 );
+-- Newest sample time seen, so an unchanged trip is skipped instead of re-evaluated every tick.
+ALTER TABLE trip_progress ADD COLUMN last_sample_ms bigint;
