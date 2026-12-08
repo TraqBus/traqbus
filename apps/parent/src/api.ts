@@ -19,3 +19,8 @@ const as = (id: Identity): Session => ({ ...id, role: 'guardian' });
 export const listStudents = (id: Identity) => client.listStudents(as(id));
 export const listTrips = (id: Identity, serviceDate: string) => client.listTrips(as(id), serviceDate);
 export const getSnapshot = (id: Identity, tripId: string, studentId: string) => client.getSnapshot(as(id), tripId, studentId);
+
+export type { Membership } from '../../../packages/api-client/src/index.ts';
+// This app's memberships for the signed-in user (production identity; /v1/me ignores school).
+export const loadMemberships = async () =>
+  (await client.memberships({ school: '', user: '', role: 'guardian' })).filter(m => m.role === 'guardian');

@@ -23,3 +23,8 @@ export const recordFix = (id: Identity, tripId: string, captureSession: string, 
   client.recordFix(as(id), tripId, captureSession, fix);
 export const endTrip = (id: Identity, tripId: string, captureSession: string, finalSequence: number) =>
   client.endTrip(as(id), tripId, captureSession, finalSequence);
+
+export type { Membership } from '../../../packages/api-client/src/index.ts';
+// This app's memberships for the signed-in user (production identity; /v1/me ignores school).
+export const loadMemberships = async () =>
+  (await client.memberships({ school: '', user: '', role: 'crew' })).filter(m => m.role === 'crew');
