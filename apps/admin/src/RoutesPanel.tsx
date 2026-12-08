@@ -89,6 +89,7 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   }
 
   async function copyReturn(route: Route) {
+    if (busy) return;
     const copy = reversedCopy(route);
     if (!open(copy)) return;
     const checked = toStops(copy);
@@ -213,16 +214,18 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
   const [saving, setSaving] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [bulkStop, setBulkStop] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const toMap = (list: StopAssignment[]) => Object.fromEntries(list.map(a => [a.studentId, a.stopId]));
   useEffect(() => {
     let live = true;
-    setAssigned(null);
+    setAssigned(null); setLoadFailed(false);
     listAssignments(identity, route.id).then(
       list => { if (live) setAssigned(toMap(list)); },
-      e => { if (live) { setAssigned({}); setError(`Could not load students on this route: ${errorText(e)}`); } },
+      e => { if (live) { setLoadFailed(true); setError(`Could not load students on this route: ${errorText(e)}`); } },
     );
     return () => { live = false; };
-  }, [route.id, route.version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [route.id, route.version, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sorted = useMemo(() => [...students].sort((a, b) => a.rosterNumber.localeCompare(b.rosterNumber, undefined, { numeric: true })), [students]);
   const needle = filter.trim().toLowerCase();
@@ -268,7 +271,7 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
     <section aria-label={`Students on ${route.name}`} style={{ marginTop: 16 }}>
       <h3>Students on {route.name} ({count} assigned)</h3>
       <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error}</p>
-      {!assigned ? <p>Loading…</p> : students.length === 0 ? <p>No students in this school yet.</p> : (
+      {loadFailed ? <p><button type="button" onClick={() => { setError(''); setAttempt(a => a + 1); }}>Retry</button></p> : !assigned ? <p>Loading…</p> : students.length === 0 ? <p>No students in this school yet.</p> : (
         <>
           <p>
             <label>Find by roll number <input value={filter} onChange={e => setFilter(e.target.value)} /></label>{' '}
