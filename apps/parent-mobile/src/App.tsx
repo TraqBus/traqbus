@@ -8,6 +8,55 @@ import { api, guardianSession, MAP_STYLE } from './api.ts';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
 import { ageText, effectiveFreshness, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
+import { leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+
+// How early the bus-near alert comes. Chips save immediately; failure keeps the old choice.
+function AlertLead({ school, user }: { school: string; user: string }) {
+  const [prefs, setPrefs] = useState<{ leadMinutes: number; options: number[] } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setLoadFailed(false);
+    api.getAlertPreferences(guardianSession(school, user)).then(p => { if (live) setPrefs(p); }, () => { if (live) setLoadFailed(true); });
+    return () => { live = false; };
+  }, [school, user, attempt]);
+  if (loadFailed) {
+    return (
+      <View style={styles.row}>
+        <Text accessibilityLiveRegion="polite" style={styles.muted}>Alert timing is unavailable right now.</Text>
+        <Pressable accessibilityRole="button" onPress={() => setAttempt(a => a + 1)} style={styles.chip}><Text style={styles.chipText}>Retry</Text></Pressable>
+      </View>
+    );
+  }
+  if (!prefs) return null;
+  const choose = async (leadMinutes: number) => {
+    setSaving(true); setFailed(false); setSaved(false);
+    try { setPrefs(await api.setAlertPreferences(guardianSession(school, user), leadMinutes)); setSaved(true); } catch { setFailed(true); } finally { setSaving(false); }
+  };
+  return (
+    <View style={{ gap: space(1) }}>
+      <Text style={styles.muted}>Alert me this long before the bus reaches the stop</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Alert timing" style={styles.chips}>
+        {prefs.options.map(m => {
+          const on = m === prefs.leadMinutes;
+          return (
+            <Pressable key={m} disabled={saving} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: saving }}
+              accessibilityLabel={leadLabel(m) + ' before the bus reaches the stop'} onPress={() => void choose(m)}
+              style={[styles.chip, on && styles.chipOn]}>
+              <Text style={[styles.chipText, on && styles.chipTextOn]}>{leadLabel(m)}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Try again.</Text>}
+      {saved && <Text accessibilityLiveRegion="polite" style={styles.muted}>Saved</Text>}
+    </View>
+  );
+}
 
 const today = () => new Date().toLocaleDateString('en-CA');
 const TONE = { live: color.accent, warn: color.warn, idle: color.muted } as const;
@@ -129,6 +178,10 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
             <Text accessibilityLiveRegion="polite" style={[styles.status, { color: tone }]}>{f.label}</Text>
           </View>
         )}
+        {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{(_, now) => {
+          const line = stopLine(snapshot, fetchedAt, now);
+          return line ? <Text accessibilityLiveRegion="polite" style={styles.stop}>{line}</Text> : null;
+        }}</Age>}
         {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{age => <Text style={styles.muted}>{age ?? (snapshot.status === 'completed' ? 'Your child\'s bus has finished this trip.' : 'We will notify you when the bus starts.')}</Text>}</Age>}
         {freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>The bus has not sent its location recently. It may be in a low-signal area.</Text>}
         {point && <Text style={styles.source}>Source: {point.source === 'device' ? 'bus GPS unit' : 'crew phone'}</Text>}
@@ -196,6 +249,7 @@ export default function App() {
         )}
         {push === 'denied' && <Text style={styles.notice}>Notifications are off. Turn them on in Settings to hear when the bus starts.</Text>}
         {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        <AlertLead school={school} user={user} />
         <Text style={styles.title}>Your children</Text>
         {students === null && loading && <ActivityIndicator color={color.accent} />}
         {students?.length === 0 && <Text style={styles.muted}>No children are linked to this account yet. Ask the school office to add you.</Text>}
@@ -243,6 +297,12 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   status: { fontSize: type.title, fontWeight: '800' },
   source: { color: color.muted, fontSize: 12, marginTop: space(1) },
+  stop: { color: color.text, fontSize: type.body, fontWeight: '700', marginTop: space(0.5) },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space(1) },
+  chip: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space(2), borderRadius: radius.pill, borderWidth: 1, borderColor: color.line, backgroundColor: color.surface },
+  chipOn: { backgroundColor: color.accent, borderColor: color.accent },
+  chipText: { color: color.text, fontSize: type.small, fontWeight: '600' },
+  chipTextOn: { color: color.accentText },
   markerWrap: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
   markerRing: { position: 'absolute', width: 36, height: 36, borderRadius: 18 },
   markerDot: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: color.bg },

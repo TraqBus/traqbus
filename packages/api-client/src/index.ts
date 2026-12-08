@@ -12,14 +12,22 @@ export type Student = { studentId: string; rosterNumber: string };
 export type TripRow = { tripId: string; status: TripStatus; studentIds: string[] };
 export type Plan = {
   tripId: string; serviceDate: string; crewId: string; studentIds: string[];
-  locationSource?: LocationSource; vehicleId?: string;
+  locationSource?: LocationSource; vehicleId?: string; routeId?: string;
 };
 export type PublishResult = { status: number; body: { tripId?: string; status?: TripStatus; error?: string } };
 export type LatestFix = {
   sequence?: number; latitude: number; longitude: number; capturedAt: number;
   receiveAgeMs: number; source: LocationSource;
 };
-export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null };
+export type StopRef = { id: string; name: string };
+export type StopEta = { etaSeconds: number; basis: 'route' | 'direct' };
+// stop and eta: the child's stop on the trip's route and the server's estimate (ADR 0010).
+export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null; stop?: StopRef | null; eta?: StopEta | null };
+export type AlertPreferences = { leadMinutes: number; options: number[]; default: number };
+export type RouteStop = { id: string; name: string; lat: number; lng: number };
+export type Route = { id: string; name: string; version: number; stops: RouteStop[] };
+export type StopAssignment = { studentId: string; stopId: string };
+export type RouteEdit = { name: string; stops: RouteStop[]; version?: number; reassign?: Record<string, string>; restore?: boolean };
 export type Fix = { sequence: number; latitude: number; longitude: number; capturedAt: number };
 export type StartResult = { status: TripStatus; captureSession: string };
 export type FixResult = { outcome: 'recorded' | 'duplicate' };
@@ -57,6 +65,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     return (await response.json()) as T;
   }
   const trip = (tripId: string) => `/v1/trips/${encodeURIComponent(tripId)}`;
+  const route = (routeId: string) => `/v1/routes/${encodeURIComponent(routeId)}`;
 
   return {
     // Schools and roles of the signed-in user (school and role headers are ignored here).
@@ -80,6 +89,19 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     registerPushToken: (s: Session, token: string, platform: 'ios' | 'android' | 'web') =>
       json<{ registered: boolean }>(s, '/v1/push-tokens', 'PUT', { token, platform }),
     removePushToken: (s: Session, token: string) => json<{ removed: boolean }>(s, '/v1/push-tokens', 'DELETE', { token }),
+    getAlertPreferences: (s: Session) => json<AlertPreferences>(s, '/v1/alert-preferences'),
+    setAlertPreferences: (s: Session, leadMinutes: number) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { leadMinutes }),
+    // Routes (dispatcher edits; crew reads). Edits send the loaded version; 409 means reload.
+    listRoutes: async (s: Session) => (await json<{ routes: Route[] }>(s, '/v1/routes')).routes,
+    putRoute: async (s: Session, routeId: string, edit: RouteEdit) =>
+      (await json<{ route: Route }>(s, `${route(routeId)}`, 'PUT', edit)).route,
+    deleteRoute: (s: Session, routeId: string) => json<{ deleted?: boolean; archived?: boolean }>(s, route(routeId), 'DELETE'),
+    listAssignments: async (s: Session, routeId: string) =>
+      (await json<{ assignments: StopAssignment[] }>(s, `${route(routeId)}/assignments`)).assignments,
+    assignStudent: (s: Session, routeId: string, studentId: string, stopId: string) =>
+      json<StopAssignment>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'PUT', { stopId }),
+    unassignStudent: (s: Session, routeId: string, studentId: string) =>
+      json<{ studentId: string; stopId: null }>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'DELETE'),
   };
 }
 

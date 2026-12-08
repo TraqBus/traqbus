@@ -3,17 +3,36 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
 
-const children = { ok: true, json: async () => ({ students: [{ studentId: 'student-a', rosterNumber: '042' }] }) };
+const ok = (body: unknown) => ({ ok: true, json: async () => body });
+const prefs = { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10 };
+
+// Answers by URL, so adding a request elsewhere on the page does not shift every response.
+function api(routes: Record<string, unknown>) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const mock = vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    const key = Object.keys(routes).find(prefix => url.startsWith(prefix));
+    if (!key) throw new Error('unexpected request ' + url);
+    const value = routes[key];
+    return typeof value === 'function' ? (value as (init?: RequestInit) => unknown)(init) : ok(value);
+  });
+  vi.stubGlobal('fetch', mock);
+  return calls;
+}
+
+const students = { students: [{ studentId: 'student-a', rosterNumber: '042' }] };
 
 describe('Parent viewer', () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it('lists the child, finds today\'s trip, and shows the live freshness', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(children)
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ trips: [{ tripId: 'trip-1', status: 'active', studentIds: ['student-a'] }] }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'active', freshness: 'fresh', latest: { sequence: 3, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 } }) });
-    vi.stubGlobal('fetch', fetchMock);
+  it('lists the child, finds today\'s trip, and shows the live freshness and stop ETA', async () => {
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'active', studentIds: ['student-a'] }] },
+      '/v1/trips/trip-1': { status: 'active', freshness: 'fresh', latest: { sequence: 3, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 },
+        stop: { id: 'p', name: 'Park Gate' }, eta: { etaSeconds: 480, basis: 'route' } },
+    });
     render(<App />);
 
     expect(await screen.findByRole('option', { name: /student-a/ })).toBeTruthy();
@@ -22,14 +41,16 @@ describe('Parent viewer', () => {
     expect(await screen.findByText('Live')).toBeTruthy();
     expect(await screen.findByText(/Trip is active/)).toBeTruthy();
     expect(await screen.findByText(/received 5s ago/)).toBeTruthy();
+    expect(await screen.findByText('About 8 min to Park Gate')).toBeTruthy();
   });
 
   it('shows a completed trip without a live "received ago" line', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(children)
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ trips: [{ tripId: 'trip-1', status: 'completed', studentIds: ['student-a'] }] }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'completed', freshness: 'completed', latest: { sequence: 9, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 } }) });
-    vi.stubGlobal('fetch', fetchMock);
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'completed', studentIds: ['student-a'] }] },
+      '/v1/trips/trip-1': { status: 'completed', freshness: 'completed', latest: { sequence: 9, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 } },
+    });
     render(<App />);
 
     await screen.findByRole('option', { name: /student-a/ });
@@ -40,16 +61,53 @@ describe('Parent viewer', () => {
   });
 
   it('shows "no trip" when the child has none that day', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(children)
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ trips: [] }) });
-    vi.stubGlobal('fetch', fetchMock);
+    api({ '/v1/students': students, '/v1/alert-preferences': prefs, '/v1/trips?': { trips: [] } });
     render(<App />);
 
     await screen.findByRole('option', { name: /student-a/ });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
 
     expect(await screen.findByText(/No trip for your child/)).toBeTruthy();
+  });
+
+  it('a stale position pauses the ETA instead of showing an old number', async () => {
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'active', studentIds: ['student-a'] }] },
+      '/v1/trips/trip-1': { status: 'active', freshness: 'stale', latest: null, stop: { id: 'p', name: 'Park Gate' }, eta: null },
+    });
+    render(<App />);
+    await screen.findByRole('option', { name: /student-a/ });
+    await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
+    expect(await screen.findByText("Your child's stop: Park Gate. ETA paused until the bus location updates.")).toBeTruthy();
+  });
+
+  it('lets the parent choose how early the alert comes, and saves it', async () => {
+    const calls = api({
+      '/v1/students': students,
+      '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, leadMinutes: 20 } : prefs),
+    });
+    render(<App />);
+    const select = await screen.findByRole('combobox', { name: /Alert me/ });
+    expect((select as HTMLSelectElement).value).toBe('10');
+    await userEvent.selectOptions(select, '20');
+    expect(await screen.findByText('Saved')).toBeTruthy();
+    const put = calls.find(c => c.init?.method === 'PUT');
+    expect(JSON.parse(String(put?.init?.body))).toEqual({ leadMinutes: 20 });
+  });
+
+  it('alert timing that fails to load says so and can be retried', async () => {
+    let fail = true;
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': () => (fail ? { ok: false, status: 503, json: async () => ({}) } : ok(prefs)),
+    });
+    render(<App />);
+    expect(await screen.findByText(/Alert timing is unavailable/)).toBeTruthy();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('combobox', { name: /Alert me/ })).toBeTruthy();
   });
 
   it('surfaces an error when loading children fails', async () => {
