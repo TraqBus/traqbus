@@ -27,7 +27,7 @@ function AlertLead({ school, user }: { school: string; user: string }) {
   if (loadFailed) {
     return (
       <View style={styles.row}>
-        <Text style={styles.muted}>Alert timing is unavailable right now.</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.muted}>Alert timing is unavailable right now.</Text>
         <Pressable accessibilityRole="button" onPress={() => setAttempt(a => a + 1)} style={styles.chip}><Text style={styles.chipText}>Retry</Text></Pressable>
       </View>
     );

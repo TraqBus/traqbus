@@ -1,7 +1,12 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
-import { leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { CLIENT_STALE_MS, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+
+// Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
+function shownFreshness(snapshot: Snapshot, fetchedAt: number, now: number): Freshness {
+  return snapshot.freshness === 'fresh' && now - fetchedAt > CLIENT_STALE_MS ? 'stale' : snapshot.freshness;
+}
 
 function StopLine({ text }: { text: string | null }) {
   return text ? <p style={{ margin: '6px 0 0', fontWeight: 600 }}>{text}</p> : null;
@@ -67,7 +72,7 @@ export function App() {
   const [serviceDate, setServiceDate] = useState('2026-11-28');
   const [children, setChildren] = useState<Student[] | null>(null);
   const [selected, setSelected] = useState('');
-  const [view, setView] = useState<{ snapshot: Snapshot; fetchedAt: number } | 'no-trip' | null>(null);
+  const [view, setView] = useState<{ snapshot: Snapshot; fetchedAt: number; tripId: string; studentId: string } | 'no-trip' | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [childrenLoading, setChildrenLoading] = useState(true);
@@ -78,6 +83,21 @@ export function App() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [view]);
+  // Refresh an active trip every 10 s; a failed refresh keeps the last answer, which then ages into
+  // 'paused' through the client staleness guard instead of being shown as live.
+  const activeTrip = view && view !== 'no-trip' && view.snapshot.status === 'active' ? view.tripId + '|' + view.studentId : null;
+  useEffect(() => {
+    if (!activeTrip) return;
+    const [tripId, studentId] = activeTrip.split('|');
+    let live = true;
+    const timer = setInterval(() => {
+      getSnapshot(identity, tripId, studentId).then(
+        snapshot => { if (live) setView({ snapshot, fetchedAt: Date.now(), tripId, studentId }); },
+        () => {},
+      );
+    }, 10_000);
+    return () => { live = false; clearInterval(timer); };
+  }, [activeTrip]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadChildren() {
     setError('');
@@ -105,7 +125,7 @@ export function App() {
       const trips = await listTrips(identity, serviceDate);
       const trip = trips.find(t => t.studentIds.includes(selected));
       if (!trip) { setView('no-trip'); return; }
-      setView({ snapshot: await getSnapshot(identity, trip.tripId, selected), fetchedAt: Date.now() });
+      setView({ snapshot: await getSnapshot(identity, trip.tripId, selected), fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected });
     } catch (viewError) {
       setError(String(viewError instanceof Error ? viewError.message : viewError));
     } finally {
@@ -147,8 +167,8 @@ export function App() {
         {view === 'no-trip' && <p>No trip for your child on {serviceDate}.</p>}
         {view && view !== 'no-trip' && (
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
-            <p style={{ margin: 0, fontWeight: 600, color: FRESHNESS[view.snapshot.freshness].color }}>
-              {FRESHNESS[view.snapshot.freshness].label}
+            <p style={{ margin: 0, fontWeight: 600, color: FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].color }}>
+              {FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label}
             </p>
             <p style={{ margin: '6px 0 0', color: '#6b7280' }}>Trip is {view.snapshot.status}.</p>
             <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt))} />

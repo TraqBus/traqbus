@@ -101,5 +101,5 @@ durability, backup power and extra inputs. Before buying, check:
 AIS-140 compliance is more than a GPS tracker. It needs a certified VLTD with a Type Approval
 Certificate, panic buttons, backup power, an embedded SIM, and reporting to the state's
 authorised backend. Whether it applies depends on the vehicle's legal classification and the
-state; several states mandate it for school buses, so ask the RTO. A vendor's generic 4G tracker does not make a bus AIS-140 compliant; ask for the TAC.
+state; some states may require it for school buses, so confirm with the RTO. A vendor's generic 4G tracker does not make a bus AIS-140 compliant; ask for the TAC.
 Vendor adapters and the open questions for Fleettrack are tracked in #149.
