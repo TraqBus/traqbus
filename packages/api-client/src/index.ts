@@ -30,9 +30,11 @@ export interface AuthAdapter {
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number) {
+  readonly body: unknown;
+  constructor(status: number, body: unknown = null) {
     super(`Request failed (${status})`);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -50,7 +52,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
   }
   async function json<T>(session: Session, path: string, method: 'GET' | 'POST' = 'GET', body?: unknown): Promise<T> {
     const response = await call(session, path, method, body);
-    if (!response.ok) throw new ApiError(response.status);
+    if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => null));
     return (await response.json()) as T;
   }
   const trip = (tripId: string) => `/v1/trips/${encodeURIComponent(tripId)}`;

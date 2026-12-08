@@ -63,14 +63,12 @@ describe('crew api client', () => {
     expect(init.headers['x-test-user']).toBeUndefined();
   });
 
-  it('prod build with no token yet sends no auth header (pre-flip default)', async () => {
+  it('prod build with no signed-in session fails fast with 401 and sends nothing', async () => {
     vi.stubEnv('DEV', false);
     setTokenSource(async () => null);
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'active', captureSession: 's' }) });
+    const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    await startTrip(id, 'trip-1');
-    const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
-    expect(init.headers.authorization).toBeUndefined();
-    expect(init.headers['x-test-user']).toBeUndefined();
+    await expect(startTrip(id, 'trip-1')).rejects.toThrow(/401/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

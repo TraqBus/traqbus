@@ -17,7 +17,7 @@ function stubFetch(status, body) {
 test('bearer adapter attaches token, school and role; sends nothing without a token', async () => {
   assert.deepEqual(await bearerAuth(async () => 'jwt').headers(session),
     { authorization: 'Bearer jwt', 'traqbus-school': 's1', 'traqbus-role': 'crew' });
-  assert.deepEqual(await bearerAuth(async () => null).headers(session), {});
+  await assert.rejects(bearerAuth(async () => null).headers(session), error => error instanceof ApiError && error.status === 401);
 });
 
 test('fixture adapter maps the session to dev headers', async () => {
@@ -35,8 +35,9 @@ test('client builds URLs, sets content-type only with a body, and throws ApiErro
   assert.equal(calls[0].url, 'https://api/v1/trips/trip%2F1/fixes');
   assert.equal(calls[0].init.headers['content-type'], 'application/json');
   assert.deepEqual(JSON.parse(calls[0].init.body), { captureSession: 'cs', sequence: 1, latitude: 1, longitude: 2, capturedAt: 3 });
-  stubFetch(409, {});
-  await assert.rejects(client.startTrip(session, 't'), error => error instanceof ApiError && error.status === 409);
+  stubFetch(409, { error: 'Trip already completed' });
+  await assert.rejects(client.startTrip(session, 't'),
+    error => error instanceof ApiError && error.status === 409 && error.body.error === 'Trip already completed');
 });
 
 test('publishTrip reports status instead of throwing', async () => {
