@@ -8,7 +8,7 @@ const demoHref = CONTACT ? `mailto:${CONTACT}?subject=Traqbus%20demo` : '#demo';
 const APPS = [
   { tag: 'Parents', title: 'The bus, live. Or an honest "delayed".', body: 'A live map during your child\'s trip, an alert when the bus starts, and a clear label the moment the signal drops. No stale point is ever shown as live.' },
   { tag: 'Crew', title: 'Start trip. Drive. End trip.', body: 'Tracking keeps running with the screen off. In a dead zone, positions queue on the phone and upload in order when the signal returns.' },
-  { tag: 'Schools', title: 'One view of every route.', body: 'Publish trips, assign crew and vehicles, and see which buses are live. Every change is recorded for the questions that come later.' },
+  { tag: 'Schools', title: 'One view of every route.', body: 'Publish trips, assign crew and vehicles, and see which buses are live. Trips, crew assignments and positions are time-stamped for the questions that come later.' },
 ];
 
 const PROOF = [

@@ -15,7 +15,7 @@ test('every section and the primary call to action are present', () => {
 test('no unverified or invented claims ship', () => {
   assert.doesNotMatch(text, /\[verify\]/i, 'FAQ draft markers');
   assert.doesNotMatch(text, /AIS-140 (certified|compliant) (app|platform)|makes your buses compliant/i, 'we do not certify compliance');
-  assert.doesNotMatch(text, /trusted by|\d+\+? schools|testimonial/i, 'no customers to cite yet');
+  assert.doesNotMatch(text, /every change is recorded|trusted by|\d+\+? schools|testimonial/i, 'no customers to cite yet');
   assert.doesNotMatch(html, /@traqbus\.|lorem ipsum/i, 'no made-up contact addresses');
 });
 

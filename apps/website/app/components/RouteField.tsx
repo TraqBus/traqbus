@@ -110,6 +110,8 @@ export function RouteField() {
 
     let last = performance.now();
     const loop = (now: number) => {
+      // Small screens draw at ~30 fps to save battery.
+      if (w < 700 && now - last < 32) { frame = requestAnimationFrame(loop); return; }
       const dt = Math.min(now - last, 64);
       last = now;
       if (visible) draw(dt);
