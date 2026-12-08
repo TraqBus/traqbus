@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { parse } from 'yaml';
+
+const text = readFileSync(new URL('../apps/api/openapi.yaml', import.meta.url), 'utf8');
+
+test('openapi.yaml parses, every $ref resolves, and every routed path is documented', () => {
+  const doc = parse(text);
+  assert.equal(doc.openapi, '3.1.1');
+  const refs = [...text.matchAll(/\$ref: '#\/([^']+)'/g)].map(m => m[1]);
+  const unresolved = refs.filter(ref => ref.split('/').reduce((node, key) => node?.[key], doc) === undefined);
+  assert.deepEqual([...new Set(unresolved)], []);
+  for (const path of ['/v1/trips', '/v1/students', '/v1/me', '/v1/push-tokens', '/v1/devices/{deviceId}/positions',
+    '/v1/routes', '/v1/routes/{routeId}', '/v1/routes/{routeId}/assignments', '/v1/routes/{routeId}/assignments/{studentId}']) {
+    assert.ok(doc.paths[path], 'documented: ' + path);
+  }
+  // Sections appear once (a bad text edit once pasted a second copy of components into paths).
+  assert.equal(text.match(/^components:/gm).length, 1);
+  assert.equal(text.match(/^ {4}Error400:/gm).length, 1);
+});

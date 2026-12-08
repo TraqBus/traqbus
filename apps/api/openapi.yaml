@@ -388,358 +388,7 @@ paths:
               type: object
               required: [token, platform]
               properties:
-                token: { type: string, pattern: '^[\x21-\x7e]{1,256}
-  securitySchemes:
-    BearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-    DeviceSecret:
-      type: http
-      scheme: bearer
-      description: Per-device secret issued once at provisioning (scripts/provision-device.mjs).
-  parameters:
-    School:
-      name: traqbus-school
-      in: header
-      required: true
-      schema:
-        type: string
-        minLength: 1
-      description: Selects the active school. The server confirms current school and role membership for the authenticated
-        account.
-    Trip:
-      name: tripId
-      in: path
-      required: true
-      schema:
-        $ref: '#/components/schemas/Uuid'
-    Student:
-      name: studentId
-      in: path
-      required: true
-      schema:
-        $ref: '#/components/schemas/Identifier'
-  schemas:
-    DevicePositions:
-      type: object
-      required: [positions]
-      properties:
-        positions:
-          type: array
-          minItems: 1
-          maxItems: 100
-          items:
-            type: object
-            required: [capturedAt, latitude, longitude]
-            properties:
-              capturedAt:
-                type: integer
-                minimum: 0
-                maximum: 9007199254740991
-                description: Device (GPS) time in Unix epoch milliseconds.
-              latitude:
-                type: number
-                minimum: -90
-                maximum: 90
-              longitude:
-                type: number
-                minimum: -180
-                maximum: 180
-    IngestReceipt:
-      type: object
-      required: [accepted, duplicates]
-      properties:
-        accepted:
-          type: integer
-          minimum: 0
-        duplicates:
-          type: integer
-          minimum: 0
-    Uuid:
-      type: string
-      format: uuid
-      pattern: ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$
-    Identifier:
-      type: string
-      pattern: ^[A-Za-z0-9_-]{1,100}$
-    PublishTrip:
-      type: object
-      required:
-      - tripId
-      - crewId
-      - studentIds
-      - serviceDate
-      properties:
-        tripId:
-          $ref: '#/components/schemas/Uuid'
-        crewId:
-          $ref: '#/components/schemas/Identifier'
-        studentIds:
-          type: array
-          minItems: 1
-          maxItems: 100
-          uniqueItems: true
-          items:
-            $ref: '#/components/schemas/Identifier'
-        serviceDate:
-          type: string
-          format: date
-          description: Calendar date in YYYY-MM-DD, with a year from 0001 to 9999.
-          pattern: ^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$
-        locationSource:
-          type: string
-          enum: [phone, device]
-          default: phone
-          description: Which store the guardian view reads. 'device' reads the trip vehicle's
-            hardware positions (AIS-140 VLTD or vendor feed) and requires vehicleId. A trip
-            reads exactly one source, so phone and device never compete for the bus position.
-        vehicleId:
-          $ref: '#/components/schemas/Identifier'
-    TripPublication:
-      type: object
-      required:
-      - tripId
-      - status
-      properties:
-        tripId:
-          $ref: '#/components/schemas/Uuid'
-        status:
-          type: string
-          enum:
-          - scheduled
-          - active
-          - completed
-    TripStart:
-      type: object
-      required:
-      - status
-      - captureSession
-      properties:
-        status:
-          type: string
-          enum:
-          - active
-        captureSession:
-          $ref: '#/components/schemas/Uuid'
-    ReportFix:
-      type: object
-      required:
-      - captureSession
-      - sequence
-      - latitude
-      - longitude
-      - capturedAt
-      properties:
-        captureSession:
-          $ref: '#/components/schemas/Uuid'
-        sequence:
-          type: integer
-          minimum: 1
-          maximum: 9007199254740991
-        latitude:
-          type: number
-          minimum: -90
-          maximum: 90
-        longitude:
-          type: number
-          minimum: -180
-          maximum: 180
-        capturedAt:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-          description: Device capture time in Unix epoch milliseconds.
-    FixReceipt:
-      type: object
-      required:
-      - outcome
-      properties:
-        outcome:
-          type: string
-          enum:
-          - recorded
-          - duplicate
-    EndTrip:
-      type: object
-      required:
-      - captureSession
-      - finalSequence
-      properties:
-        captureSession:
-          $ref: '#/components/schemas/Uuid'
-        finalSequence:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-    TripCompletion:
-      type: object
-      required:
-      - status
-      properties:
-        status:
-          type: string
-          enum:
-          - completed
-    LatestFix:
-      type: object
-      required:
-      - latitude
-      - longitude
-      - capturedAt
-      - receiveAgeMs
-      - source
-      properties:
-        source:
-          type: string
-          enum: [phone, device]
-        sequence:
-          description: Present for phone fixes only.
-          type: integer
-          minimum: 1
-          maximum: 9007199254740991
-        latitude:
-          type: number
-          minimum: -90
-          maximum: 90
-        longitude:
-          type: number
-          minimum: -180
-          maximum: 180
-        capturedAt:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-          description: Device capture time in Unix epoch milliseconds.
-        receiveAgeMs:
-          type: integer
-          minimum: 0
-          description: Milliseconds since the server received this fix. For device positions, the
-            larger of receive age and capture age, so a late-uploaded buffered reading is never fresh.
-    GuardianSnapshot:
-      oneOf:
-      - type: object
-        required:
-        - status
-        - freshness
-        - latest
-        properties:
-          status:
-            type: string
-            enum:
-            - scheduled
-          freshness:
-            type: string
-            enum:
-            - unavailable
-          latest:
-            type: 'null'
-      - type: object
-        required:
-        - status
-        - freshness
-        - latest
-        properties:
-          status:
-            type: string
-            enum:
-            - active
-          freshness:
-            type: string
-            enum:
-            - unavailable
-          latest:
-            type: 'null'
-      - type: object
-        required:
-        - status
-        - freshness
-        - latest
-        properties:
-          status:
-            type: string
-            enum:
-            - active
-          freshness:
-            type: string
-            enum:
-            - fresh
-            - stale
-          latest:
-            $ref: '#/components/schemas/LatestFix'
-      - type: object
-        required:
-        - status
-        - freshness
-        - latest
-        properties:
-          status:
-            type: string
-            enum:
-            - completed
-          freshness:
-            type: string
-            enum:
-            - completed
-          latest:
-            type: 'null'
-    Error:
-      type: object
-      required:
-      - error
-      properties:
-        error:
-          type: string
-  responses:
-    Error400:
-      description: Invalid request or JSON.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Error401:
-      description: Authentication or current school membership required.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Error403:
-      description: Role does not permit this action.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Error404:
-      description: Trip or student unavailable within the current scope.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Error409:
-      description: Conflicting retry, capture session mismatch, or invalid trip state.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Error413:
-      description: Request exceeds 16,384 bytes.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Error422:
-      description: Assigned crew or roster unavailable.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-    Error500:
-      description: Unexpected server error.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-, description: Expo push token or native FCM/APNs token. }
+                token: { type: string, pattern: '^[\x21-\x7e]{1,256}$', description: Expo push token or native FCM/APNs token. }
                 platform: { type: string, enum: [ios, android, web] }
       responses:
         '200':
@@ -771,6 +420,183 @@ paths:
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
+  /v1/routes:
+    get:
+      operationId: listRoutes
+      summary: Routes of the active school with ordered stops (dispatcher, crew)
+      parameters:
+      - $ref: '#/components/parameters/School'
+      responses:
+        '200':
+          description: Routes, stops in route order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [routes]
+                properties:
+                  routes: { type: array, items: { $ref: '#/components/schemas/Route' } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/routes/{routeId}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/RouteId'
+    put:
+      operationId: putRoute
+      summary: Create or replace a route and its ordered stops (dispatcher)
+      description: Saving an archived route needs restore true. With version, a stale edit is refused with 409. Removing a stop that has students assigned is refused with 409 listing them, unless reassign moves them to a kept stop in the same edit. Body limit 128 KB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, stops]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                stops: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/RouteStop' } }
+                reassign:
+                  type: object
+                  description: Map of removed stop id to a kept stop id; its students move in the same transaction.
+                  additionalProperties: { $ref: '#/components/schemas/Identifier' }
+                version:
+                  type: integer
+                  minimum: 0
+                  description: The version this edit is based on (0 to create). If it no longer matches, 409 and nothing changes (after a lost response, reload before retrying). Omit to overwrite unconditionally; the admin UI always sends it.
+                restore: { type: boolean, default: false, description: Required to save an archived route (restores it). }
+      responses:
+        '200':
+          description: The stored route.
+          content:
+            application/json:
+              schema: { type: object, required: [route], properties: { route: { $ref: '#/components/schemas/Route' } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/RouteConflict'
+    delete:
+      operationId: deleteRoute
+      summary: Delete an unused route, or archive one that trips used (dispatcher)
+      description: A route referenced by any trip is archived (hidden from lists and new trips, history kept). An unused route with assigned students is refused with 409 listing them.
+      responses:
+        '200':
+          description: Deleted or archived.
+          content:
+            application/json:
+              schema: { type: object, properties: { deleted: { type: boolean }, archived: { type: boolean } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/RouteConflict'
+  /v1/routes/{routeId}/assignments:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/RouteId'
+    get:
+      operationId: listStopAssignments
+      summary: Student stop assignments on a route (dispatcher only)
+      responses:
+        '200':
+          description: One stop per student.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignments]
+                properties:
+                  assignments: { type: array, items: { $ref: '#/components/schemas/StopAssignment' } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    put:
+      operationId: putStopAssignments
+      summary: Replace all student stop assignments on a route (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignments]
+              properties:
+                assignments: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/StopAssignment' } }
+      responses:
+        '200':
+          description: The stored assignments.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assignments]
+                properties:
+                  assignments: { type: array, items: { $ref: '#/components/schemas/StopAssignment' } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+  /v1/routes/{routeId}/assignments/{studentId}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/RouteId'
+    - $ref: '#/components/parameters/Student'
+    put:
+      operationId: putStopAssignment
+      summary: Set one student's stop on this route (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [stopId], properties: { stopId: { $ref: '#/components/schemas/Identifier' } } }
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StopAssignment' }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+    delete:
+      operationId: deleteStopAssignment
+      summary: Clear one student's stop on this route (dispatcher)
+      responses:
+        '200':
+          description: Cleared (idempotent); stopId is null.
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
 components:
   securitySchemes:
     BearerAuth:
@@ -791,6 +617,12 @@ components:
         minLength: 1
       description: Selects the active school. The server confirms current school and role membership for the authenticated
         account.
+    RouteId:
+      name: routeId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
     Trip:
       name: tripId
       in: path
@@ -879,6 +711,31 @@ components:
             reads exactly one source, so phone and device never compete for the bus position.
         vehicleId:
           $ref: '#/components/schemas/Identifier'
+        routeId:
+          $ref: '#/components/schemas/Identifier'
+          description: Optional route the trip follows; enables stop ETAs and bus-near alerts (ADR 0010).
+    Route:
+      type: object
+      required: [id, name, version, stops]
+      properties:
+        id: { $ref: '#/components/schemas/Identifier' }
+        name: { type: string }
+        version: { type: integer, minimum: 1, description: Increments on every save; send it back to detect concurrent edits. }
+        stops: { type: array, items: { $ref: '#/components/schemas/RouteStop' } }
+    RouteStop:
+      type: object
+      required: [id, name, lat, lng]
+      properties:
+        id: { $ref: '#/components/schemas/Identifier' }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+    StopAssignment:
+      type: object
+      required: [studentId, stopId]
+      properties:
+        studentId: { $ref: '#/components/schemas/Identifier' }
+        stopId: { $ref: '#/components/schemas/Identifier' }
     TripPublication:
       type: object
       required:
@@ -1116,6 +973,16 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    RouteConflict:
+      description: Refused; the students listed must be moved first, or a trip uses the route.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: { type: string }
+              students: { type: array, items: { $ref: '#/components/schemas/StopAssignment' } }
     Error500:
       description: Unexpected server error.
       content:

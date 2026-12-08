@@ -38,8 +38,11 @@ student roster and live positions from phone or device, but no notion of a route
   enqueues `bus_near` in the existing outbox. The dedupe key is `bus_near:{trip}:{stop}`, and
   the audience is the guardians of students on that trip whose stop on the trip's own route is that stop (joined through trips.route_id, never any route the student rides). The location hot path is
   untouched.
-- **Deletion is explicit.** A stop with assigned students, or a route used by a trip, cannot
-  be deleted; the API answers 409 naming what to move first. Nothing is unassigned silently.
+- **Deletion is explicit.** Removing a stop with assigned students is refused (409 naming them)
+  unless the same edit moves them to a kept stop. A route used by any trip is archived, not
+  deleted, so trip history keeps it; saving it again restores it. Nothing is unassigned silently.
+- **Dispatcher workflow.** Whole-list writes serve setup and import; single-student moves are
+  one call. Crew read routes and stops; the student-to-stop roster is dispatcher-only.
 - **Modularity.** `eta.ts` is pure (no I/O). Road-network ETA (OSRM or GraphHopper) or
   learned per-segment times from past trips can replace it later behind the same function.
 
