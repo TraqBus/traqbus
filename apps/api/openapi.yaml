@@ -465,7 +465,7 @@ paths:
                 version:
                   type: integer
                   minimum: 0
-                  description: The version this edit is based on (0 to create). If it no longer matches, 409 and nothing changes. Omit to overwrite unconditionally.
+                  description: The version this edit is based on (0 to create). If it no longer matches, 409 and nothing changes (after a lost response, reload before retrying). Omit to overwrite unconditionally; the admin UI always sends it.
                 restore: { type: boolean, default: false, description: Required to save an archived route (restores it). }
       responses:
         '200':

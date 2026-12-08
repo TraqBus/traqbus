@@ -1,3 +1,10 @@
+## 2026-12-08 late
+
+- Merged: #140 website (audit overclaim removed, visible without JS), #142 GET /v1/me (memberships), #143 Clerk gate for admin/crew/parent (@clerk/react v6, memberships from /v1/me, school picker with keyed remount, config/failed/no-school notices, retry). #141 closed as superseded.
+- Clerk activates only with VITE_CLERK_PUBLISHABLE_KEY; a prod build without it shows a config notice. API needs AUTH_MODE=oidc (see releases/staging.md).
+- Deferred: re-check memberships after a mid-session 401 (with #134). Crew web panel stops GPS on school switch (native app unaffected).
+- Next: #114 routes/stops/ETA, then #94, #115, #116, #117, #118, #120, #102.
+
 # Current state
 
 **2026-12-08 (evening): native apps, push, gateway, website.** Every PR got build, council review rounds, fixes, required CI (trip-domain, admin, parent, crew, crew-mobile, parent-mobile, website), then merge.
