@@ -3,6 +3,6 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { '/v1': process.env.VITE_DEV_API_TARGET ?? 'http://localhost:8080' } },
+  server: { fs: { allow: ['../..'] }, proxy: { '/v1': process.env.VITE_DEV_API_TARGET ?? 'http://localhost:8080' } },
   test: { environment: 'jsdom', globals: true, setupFiles: './src/setup-tests.ts' },
 });

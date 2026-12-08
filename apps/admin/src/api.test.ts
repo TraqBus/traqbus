@@ -48,14 +48,12 @@ describe('api client', () => {
     expect(init.headers['x-test-user']).toBeUndefined();
   });
 
-  it('prod build with no token yet sends no auth header (pre-flip default)', async () => {
+  it('prod build with no signed-in session fails fast with 401 and sends nothing', async () => {
     vi.stubEnv('DEV', false);
     setTokenSource(async () => null);
-    const fetchMock = vi.fn().mockResolvedValue({ status: 201, json: async () => ({}) });
+    const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    await publishTrip(id, { tripId: 't1', serviceDate: '2026-11-28', crewId: 'crew-a', studentIds: ['s1'] });
-    const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
-    expect(init.headers.authorization).toBeUndefined();
-    expect(init.headers['x-test-user']).toBeUndefined();
+    await expect(publishTrip(id, { tripId: 't1', serviceDate: '2026-11-28', crewId: 'crew-a', studentIds: ['s1'] })).rejects.toThrow(/401/);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

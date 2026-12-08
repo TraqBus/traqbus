@@ -1,0 +1,79 @@
+// One typed client for the Traqbus API, shared by the web panels and the native apps.
+// Identity is pluggable: an AuthAdapter turns a session into request headers. Swapping the
+// identity provider (Clerk today; Zitadel, Keycloak or Better Auth later) means writing one
+// new adapter. Nothing else changes.
+export type Role = 'dispatcher' | 'crew' | 'guardian';
+export type Session = { school: string; user: string; role: Role };
+export type TripStatus = 'scheduled' | 'active' | 'completed';
+export type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
+export type LocationSource = 'phone' | 'device';
+export type Student = { studentId: string; rosterNumber: string };
+export type TripRow = { tripId: string; status: TripStatus; studentIds: string[] };
+export type Plan = {
+  tripId: string; serviceDate: string; crewId: string; studentIds: string[];
+  locationSource?: LocationSource; vehicleId?: string;
+};
+export type PublishResult = { status: number; body: { tripId?: string; status?: TripStatus; error?: string } };
+export type LatestFix = {
+  sequence?: number; latitude: number; longitude: number; capturedAt: number;
+  receiveAgeMs: number; source: LocationSource;
+};
+export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null };
+export type Fix = { sequence: number; latitude: number; longitude: number; capturedAt: number };
+export type StartResult = { status: TripStatus; captureSession: string };
+export type FixResult = { outcome: 'recorded' | 'duplicate' };
+export type EndResult = { status: TripStatus };
+
+export interface AuthAdapter {
+  headers(session: Session): Promise<Record<string, string>>;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+  constructor(status: number, body: unknown = null) {
+    super(`Request failed (${status})`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+export type ClientOptions = { baseUrl?: string; auth: AuthAdapter };
+
+export function createClient({ baseUrl = '', auth }: ClientOptions) {
+  async function call(session: Session, path: string, method: 'GET' | 'POST', body?: unknown): Promise<Response> {
+    const headers = await auth.headers(session);
+    // Resolve fetch per call so tests and runtimes can substitute it.
+    return globalThis.fetch(baseUrl + path, {
+      method,
+      headers: body === undefined ? headers : { ...headers, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  }
+  async function json<T>(session: Session, path: string, method: 'GET' | 'POST' = 'GET', body?: unknown): Promise<T> {
+    const response = await call(session, path, method, body);
+    if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => null));
+    return (await response.json()) as T;
+  }
+  const trip = (tripId: string) => `/v1/trips/${encodeURIComponent(tripId)}`;
+
+  return {
+    listStudents: async (s: Session) => (await json<{ students: Student[] }>(s, '/v1/students')).students,
+    listTrips: async (s: Session, serviceDate: string) =>
+      (await json<{ trips: TripRow[] }>(s, `/v1/trips?serviceDate=${encodeURIComponent(serviceDate)}`)).trips,
+    getSnapshot: (s: Session, tripId: string, studentId: string) =>
+      json<Snapshot>(s, `${trip(tripId)}/students/${encodeURIComponent(studentId)}`),
+    // Publishing reports the status instead of throwing, so the admin UI can explain 409/422.
+    publishTrip: async (s: Session, plan: Plan): Promise<PublishResult> => {
+      const response = await call(s, '/v1/trips', 'POST', plan);
+      return { status: response.status, body: await response.json().catch(() => ({})) };
+    },
+    startTrip: (s: Session, tripId: string) => json<StartResult>(s, `${trip(tripId)}/start`, 'POST'),
+    recordFix: (s: Session, tripId: string, captureSession: string, fix: Fix) =>
+      json<FixResult>(s, `${trip(tripId)}/fixes`, 'POST', { captureSession, ...fix }),
+    endTrip: (s: Session, tripId: string, captureSession: string, finalSequence: number) =>
+      json<EndResult>(s, `${trip(tripId)}/end`, 'POST', { captureSession, finalSequence }),
+  };
+}
+
+export type Client = ReturnType<typeof createClient>;

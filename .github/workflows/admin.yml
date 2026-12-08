@@ -22,3 +22,5 @@ jobs:
     - run: npm run typecheck
     - run: npm test
     - run: npm run build
+    # Dev-only fixture auth must never reach a production bundle.
+    - run: "! grep -rl x-test-user dist"

@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
 // SPA and API same-origin behind one host, so no proxy/CORS is needed there.
 export default defineConfig({
   plugins: [react()],
-  server: {
+  server: { fs: { allow: ['../..'] },
     proxy: {
       '/v1': process.env.VITE_DEV_API_TARGET ?? 'http://localhost:8080',
     },
