@@ -55,3 +55,37 @@ test('capture latches a failed fix and resends it byte-identical', async () => {
   assert.equal(await capture.offer({ latitude: 9, longitude: 9, capturedAt: 9 }), 'sent');
   assert.deepEqual(sent, [{ sequence: 1, latitude: 1, longitude: 1, capturedAt: 1 }]);
 });
+
+import { DurableCapture, memoryFixStore } from '../packages/capture/src/durable.ts';
+
+test('durable capture: sequence assigned before send, in-order drain, survives restart', async () => {
+  const store = memoryFixStore();
+  let capture = new DurableCapture(store, 'cs1');
+  await capture.capture({ latitude: 1, longitude: 1, capturedAt: 1 });
+  await capture.capture({ latitude: 2, longitude: 2, capturedAt: 2 });
+  const attempts = [];
+  let online = false;
+  const post = async fix => { attempts.push(JSON.stringify(fix)); if (!online) throw new Error('offline'); };
+  assert.equal(await capture.drain(post), 'blocked');
+  assert.equal(await capture.pending(), 2);
+  // App killed and restarted: a new instance over the same store continues the sequence.
+  capture = new DurableCapture(store, 'cs1');
+  assert.equal((await capture.capture({ latitude: 3, longitude: 3, capturedAt: 3 })).sequence, 3);
+  online = true;
+  assert.equal(await capture.drain(post), 'drained');
+  assert.deepEqual(attempts.map(a => JSON.parse(a).sequence), [1, 1, 2, 3]);
+  assert.equal(attempts[0], attempts[1], 'retry is byte-identical');
+  assert.equal(await capture.finalSequence(post), 3);
+  assert.equal(await new DurableCapture(store, 'cs2').capture({ latitude: 0, longitude: 0, capturedAt: 0 }).then(f => f.sequence), 1, 'sessions are independent');
+});
+
+test('durable capture: concurrent drains never send a fix twice; end refuses while blocked', async () => {
+  const capture = new DurableCapture(memoryFixStore(), 'cs');
+  for (let i = 1; i <= 3; i++) await capture.capture({ latitude: i, longitude: i, capturedAt: i });
+  const sent = [];
+  const post = async fix => { await new Promise(r => setTimeout(r, 5)); sent.push(fix.sequence); };
+  await Promise.all([capture.drain(post), capture.drain(post), capture.drain(post)]);
+  assert.deepEqual(sent, [1, 2, 3]);
+  await capture.capture({ latitude: 4, longitude: 4, capturedAt: 4 });
+  await assert.rejects(capture.finalSequence(async () => { throw new Error('offline'); }), /waiting to upload/);
+});

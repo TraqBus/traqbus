@@ -1,0 +1,101 @@
+// Background tracking. Android runs this as a foreground service (persistent notification), so
+// tracking continues with the screen off or the app in the background, which the web app cannot do.
+import * as Location from 'expo-location';
+import * as TaskManager from 'expo-task-manager';
+import { ApiError } from '../../../packages/api-client/src/index.ts';
+import { DurableCapture } from '../../../packages/capture/src/durable.ts';
+import { api, crewSession } from './api.ts';
+import { toPoints, type RawLocation } from './points.ts';
+import { loadActiveTrip, saveActiveTrip, sqliteFixStore, type ActiveTrip } from './store.ts';
+
+export const LOCATION_TASK = 'traqbus-trip-location';
+
+// One capture per session for the whole JS process (task and UI share it), so its single
+// in-flight drain really is single. Every read-modify-write of the queue or the active trip
+// runs on one serial chain, so overlapping task runs cannot assign the same sequence.
+const captures = new Map<string, DurableCapture>();
+export function captureFor(trip: ActiveTrip): DurableCapture {
+  let c = captures.get(trip.captureSession);
+  if (!c) captures.set(trip.captureSession, (c = new DurableCapture(sqliteFixStore, trip.captureSession)));
+  return c;
+}
+let chain: Promise<unknown> = Promise.resolve();
+export function serial<T>(work: () => Promise<T>): Promise<T> {
+  const next = chain.then(work, work);
+  chain = next.catch(() => {});
+  return next;
+}
+
+// Upload everything queued, in order. Safe to call from the task and from the UI.
+export function flush(trip: ActiveTrip): Promise<'drained' | 'blocked'> {
+  return serial(async () => {
+    const session = crewSession(trip.school, trip.user);
+    let unauthorized = false;
+    const result = await captureFor(trip).drain(async fix => {
+      try {
+        await api.recordFix(session, trip.tripId, trip.captureSession, fix);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) unauthorized = true;
+        throw error;
+      }
+    });
+    // Re-read inside the chain: if the trip ended meanwhile, never write it back.
+    const current = await loadActiveTrip();
+    if (!current || current.captureSession !== trip.captureSession) return result;
+    await saveActiveTrip({ ...current, authRequired: unauthorized, ...(result === 'drained' ? { lastSentAt: Date.now() } : {}) });
+    return result;
+  });
+}
+
+TaskManager.defineTask<{ locations: RawLocation[] }>(LOCATION_TASK, async ({ data, error }) => {
+  if (error || !data) return;
+  const trip = await loadActiveTrip();
+  if (!trip) {
+    // No active trip (ended, or state cleared): stop rather than track silently.
+    await Location.stopLocationUpdatesAsync(LOCATION_TASK).catch(() => {});
+    return;
+  }
+  await serial(async () => {
+    const current = await loadActiveTrip();
+    if (!current || current.captureSession !== trip.captureSession) return; // ended meanwhile
+    const points = toPoints(data.locations, current.lastCapturedAt);
+    const capture = captureFor(current);
+    for (const point of points) await capture.capture(point);
+    if (points.length) await saveActiveTrip({ ...current, lastCapturedAt: points.at(-1)!.capturedAt });
+  });
+  await flush(trip).catch(() => 'blocked');
+});
+
+export type PermissionState = 'granted' | 'foreground-only' | 'denied';
+
+export async function ensurePermissions(): Promise<PermissionState> {
+  const fg = await Location.requestForegroundPermissionsAsync();
+  if (fg.status !== 'granted') return 'denied';
+  // Android 11+ grants background location only from Settings, after foreground is granted;
+  // the caller explains why before we get here.
+  const bg = await Location.requestBackgroundPermissionsAsync();
+  return bg.status === 'granted' ? 'granted' : 'foreground-only';
+}
+
+export async function startTracking(): Promise<void> {
+  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) return;
+  await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+    accuracy: Location.Accuracy.High,
+    // 10 s / 20 m is plenty for a bus and kinder to the battery over a 1-2 hour trip.
+    timeInterval: 10_000,
+    distanceInterval: 20,
+    deferredUpdatesInterval: 10_000,
+    pausesUpdatesAutomatically: false,
+    activityType: Location.ActivityType.AutomotiveNavigation,
+    showsBackgroundLocationIndicator: true,
+    foregroundService: {
+      notificationTitle: 'Trip in progress',
+      notificationBody: 'Sharing the bus location with parents until you end the trip.',
+      killServiceOnDestroy: false,
+    },
+  });
+}
+
+export async function stopTracking(): Promise<void> {
+  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+}
