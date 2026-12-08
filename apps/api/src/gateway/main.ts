@@ -1,0 +1,21 @@
+// AIS-140 TCP gateway process. Runs separately from the HTTP API so a flood of device
+// connections cannot starve parent and crew requests. Point the unit's second server
+// (IP:port) here; the state backend stays the first server.
+import pg from 'pg';
+import { deviceStore } from '../devices/ingest.ts';
+import { createGateway } from './server.ts';
+
+const log = (level: string, entry: Record<string, unknown>) => console.log(JSON.stringify({ level, time: new Date().toISOString(), ...entry }));
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error('Set DATABASE_URL');
+const port = Number(process.env.GATEWAY_PORT ?? 5023);
+const allow = process.env.GATEWAY_ALLOW_ADDRESSES?.split(',').map(s => s.trim()).filter(Boolean);
+const pool = new pg.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5) });
+const server = createGateway(deviceStore(pool), {
+  allowAddresses: allow?.length ? new Set(allow) : undefined,
+  onEvent: event => log(event.msg === 'emergency' ? 'warn' : 'info', event),
+});
+server.listen(port, () => log('info', { msg: 'gateway listening', port }));
+const stop = () => server.close(() => void pool.end().then(() => process.exit(0)));
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

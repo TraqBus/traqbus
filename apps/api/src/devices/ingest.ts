@@ -43,6 +43,16 @@ export function deviceStore(pool: Pool) {
       return matches && rows[0] ? { schoolId: rows[0].school_id, vehicleId: rows[0].vehicle_id } : undefined;
     },
 
+    // AIS-140 units have no secret: they identify by IMEI (the device id) over TCP. Only
+    // active devices provisioned as kind 'ais140' are accepted by the gateway.
+    async findAis140(imei: string): Promise<Device | undefined> {
+      const { rows } = await pool.query<{ school_id: string; vehicle_id: string }>(
+        "SELECT school_id, vehicle_id FROM tracking_devices WHERE id = $1 AND kind = 'ais140' AND revoked_at IS NULL",
+        [imei],
+      );
+      return rows[0] ? { schoolId: rows[0].school_id, vehicleId: rows[0].vehicle_id } : undefined;
+    },
+
     async record(deviceId: string, device: Device, positions: Position[]) {
       const { rowCount } = await pool.query(
         `INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude)
