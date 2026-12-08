@@ -1,4 +1,4 @@
-import { SchoolPicker, useMemberships } from './auth-gate.tsx';
+import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useState, type FormEvent } from 'react';
 import { listTrips, publishTrip, type Identity, type TripRow } from './api.ts';
 
@@ -12,8 +12,8 @@ export function App() {
   // Dev identity. The hosted build replaces this with a real Clerk session; the
   // whole bar below is gated on import.meta.env.DEV so it is stripped from prod.
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
-  const memberships = useMemberships();
-  const [identity, setIdentity] = useState<Identity>(memberships ? { school: memberships[0].schoolId, user: '', role: 'dispatcher' } : { school: 'school-a', user: 'dispatcher-a', role: 'dispatcher' });
+  const activeSchool = useActiveSchool();
+  const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '', role: 'dispatcher' } : { school: 'school-a', user: 'dispatcher-a', role: 'dispatcher' });
   const [serviceDate, setServiceDate] = useState('2026-11-28');
   const [crewId, setCrewId] = useState('crew-a');
   const [studentIds, setStudentIds] = useState('student-a');
@@ -57,7 +57,7 @@ export function App() {
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 720, margin: '0 auto', padding: 24 }}>
       <h1>Traqbus Admin</h1>
 
-      <SchoolPicker value={identity.school} onChange={school => setIdentity({ ...identity, school })} />
+      <SchoolPicker />
       {import.meta.env.DEV && (
         <section aria-label="Dev identity" style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 20 }}>
           <strong>Dev sign-in</strong> (fixture) —{' '}

@@ -42,6 +42,34 @@ describe('AuthGate', () => {
     expect(await screen.findByText('schools: school-a')).toBeTruthy();
     const source = setTokenSource.mock.calls[0][0] as () => Promise<string>;
     await expect(source()).resolves.toBe('session-jwt');
+    expect(loadMemberships).toHaveBeenCalledTimes(1);
+  });
+
+  it('switching school remounts the app so no previous-school state survives', async () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
+    loadMemberships.mockResolvedValueOnce([{ schoolId: 's1', role: 'x' }, { schoolId: 's2', role: 'x' }]);
+    const { AuthGate, SchoolPicker, useActiveSchool } = await import('./auth-gate.tsx');
+    const { useState } = await import('react');
+    const { fireEvent } = await import('@testing-library/react');
+    function Probe() {
+      const school = useActiveSchool();
+      const [seen] = useState(school); // state captured at mount
+      return <><SchoolPicker /><p>mounted for {seen}</p></>;
+    }
+    render(<AuthGate><Probe /></AuthGate>);
+    expect(await screen.findByText('mounted for s1')).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 's2' } });
+    expect(await screen.findByText('mounted for s2')).toBeTruthy();
+  });
+
+  it('a failed load offers a retry', async () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
+    loadMemberships.mockRejectedValueOnce(new Error('offline'));
+    const { AuthGate } = await import('./auth-gate.tsx');
+    const { fireEvent } = await import('@testing-library/react');
+    render(<AuthGate><p>app</p></AuthGate>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('app')).toBeTruthy();
   });
 
   it('an account with no school for this app sees an explanation, not an empty app', async () => {

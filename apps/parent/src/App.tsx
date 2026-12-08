@@ -1,4 +1,4 @@
-import { SchoolPicker, useMemberships } from './auth-gate.tsx';
+import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState } from 'react';
 import { getSnapshot, listStudents, listTrips, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
 
@@ -13,8 +13,8 @@ export function App() {
   // Dev identity (guardian). The hosted build replaces this with a Clerk session;
   // the bar is gated on import.meta.env.DEV so it never ships to production.
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
-  const memberships = useMemberships();
-  const [identity, setIdentity] = useState<Identity>(memberships ? { school: memberships[0].schoolId, user: '' } : { school: 'school-a', user: 'guardian-a1' });
+  const activeSchool = useActiveSchool();
+  const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '' } : { school: 'school-a', user: 'guardian-a1' });
   const [serviceDate, setServiceDate] = useState('2026-11-28');
   const [children, setChildren] = useState<Student[] | null>(null);
   const [selected, setSelected] = useState('');
@@ -61,7 +61,7 @@ export function App() {
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
       <h1>Your child's bus</h1>
 
-      <SchoolPicker value={identity.school} onChange={school => setIdentity({ ...identity, school })} />
+      <SchoolPicker />
       {import.meta.env.DEV && (
         <section aria-label="Dev identity" style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 16 }}>
           <strong>Dev sign-in</strong> (guardian) —{' '}

@@ -3,35 +3,57 @@
 // maps (issuer, subject) to our own user ids. In development with no publishable key the app
 // renders as before and api.ts uses fixture headers.
 import { ClerkFailed, ClerkProvider, RedirectToSignIn, Show, useAuth } from '@clerk/react';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadMemberships, setTokenSource, type Membership } from './api.ts';
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
 
-// The signed-in user's schools for this app's role. null in development (fixture identity).
-const MembershipsContext = createContext<Membership[] | null>(null);
-export const useMemberships = () => useContext(MembershipsContext);
+// The signed-in user's schools for this app's role and the acting school. null in development.
+type Schools = { memberships: Membership[]; school: string; setSchool: (school: string) => void };
+const SchoolsContext = createContext<Schools | null>(null);
+export const useMemberships = () => useContext(SchoolsContext)?.memberships ?? null;
+export const useActiveSchool = () => useContext(SchoolsContext)?.school ?? null;
 
-function Notice({ text }: { text: string }) {
-  return <main role="alert" style={{ fontFamily: 'system-ui, sans-serif', padding: 32, maxWidth: 520 }}><p>{text}</p></main>;
+function Notice({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <main role="alert" style={{ fontFamily: 'system-ui, sans-serif', padding: 32, maxWidth: 520 }}>
+      <p>{text}</p>
+      {onRetry && <button onClick={onRetry}>Try again</button>}
+    </main>
+  );
 }
 
 function TokenBridge({ children }: { children: ReactNode }) {
   const { getToken, isLoaded, userId } = useAuth();
   const [memberships, setMemberships] = useState<Membership[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [school, setSchool] = useState('');
+  // getToken may not be referentially stable; read it through a ref so the effect runs per user.
+  const tokenRef = useRef(getToken);
+  tokenRef.current = getToken;
   useEffect(() => {
     if (!isLoaded) return;
+    let live = true;
     // Clerk refreshes short-lived session tokens itself; ask for a fresh one per request.
-    setTokenSource(() => getToken());
+    setTokenSource(() => tokenRef.current());
     setMemberships(null);
     setFailed(false);
-    loadMemberships().then(setMemberships, () => setFailed(true));
-  }, [getToken, isLoaded, userId]);
-  if (failed) return <Notice text="We could not load your school. Check your connection and refresh." />;
+    loadMemberships().then(
+      list => { if (live) { setMemberships(list); setSchool(list[0]?.schoolId ?? ''); } },
+      () => { if (live) setFailed(true); },
+    );
+    return () => { live = false; };
+  }, [isLoaded, userId, attempt]);
+  if (failed) return <Notice text="We could not load your school. Check your connection." onRetry={() => setAttempt(n => n + 1)} />;
   if (!memberships) return null;
   if (memberships.length === 0) return <Notice text="Your account is not linked to a school for this app yet. Ask your school office for an invitation." />;
-  return <MembershipsContext.Provider value={memberships}>{children}</MembershipsContext.Provider>;
+  // Keyed on the school: switching remounts the app, so no data from the previous school stays on screen.
+  return (
+    <SchoolsContext.Provider value={{ memberships, school, setSchool }}>
+      <Fragment key={school}>{children}</Fragment>
+    </SchoolsContext.Provider>
+  );
 }
 
 export function AuthGate({ children }: { children: ReactNode }) {
@@ -50,13 +72,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
 }
 
 // Shown only when the user belongs to more than one school.
-export function SchoolPicker({ value, onChange }: { value: string; onChange: (school: string) => void }) {
-  const memberships = useMemberships();
-  if (!memberships || memberships.length < 2) return null;
+export function SchoolPicker() {
+  const schools = useContext(SchoolsContext);
+  if (!schools || schools.memberships.length < 2) return null;
   return (
     <label>School{' '}
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        {memberships.map(m => <option key={m.schoolId} value={m.schoolId}>{m.schoolId}</option>)}
+      <select value={schools.school} onChange={e => schools.setSchool(e.target.value)}>
+        {schools.memberships.map(m => <option key={m.schoolId} value={m.schoolId}>{m.schoolId}</option>)}
       </select>
     </label>
   );
