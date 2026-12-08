@@ -106,3 +106,29 @@ test('durable capture: concurrent drains never send a fix twice; end refuses whi
   await capture.capture({ latitude: 4, longitude: 4, capturedAt: 4 });
   await assert.rejects(capture.finalSequence(async () => { throw new Error('offline'); }), /waiting to upload/);
 });
+
+test('stopLine: ETA wording, local countdown, hedging, delayed and no-stop cases', async () => {
+  const { stopLine } = await import('../packages/api-client/src/present.ts');
+  const base = { status: 'active', freshness: 'fresh', latest: null, stop: { id: 'p', name: 'Park Gate' } };
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 0), 'About 8 min to Park Gate');
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 10_000), 'About 8 min to Park Gate', 'counts down between polls');
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 1620, basis: 'route' } }, 0, 0), 'Roughly 25 min to Park Gate');
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 20, basis: 'direct' } }, 0, 0), 'Arriving at Park Gate');
+  assert.equal(stopLine({ ...base, freshness: 'stale', eta: null }, 0, 0), 'Stop: Park Gate. Location delayed, ETA paused.');
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 25_000), 'Stop: Park Gate. Location delayed, ETA paused.', 'our own polling failing');
+  assert.equal(stopLine({ ...base, eta: null }, 0, 0), 'Stop: Park Gate');
+  assert.equal(stopLine({ ...base, status: 'scheduled', freshness: 'unavailable' }, 0, 0), 'Stop: Park Gate');
+  assert.equal(stopLine({ ...base, stop: null }, 0, 0), null);
+  assert.equal(stopLine({ status: 'active', freshness: 'fresh', latest: null }, 0, 0), null, 'older server without stop');
+});
+
+test('route and preference methods hit the right paths', async () => {
+  const calls = stubFetch(200, { routes: [], assignments: [], leadMinutes: 10, route: { id: 'r 1' } });
+  const c = createClient({ auth: fixtureAuth });
+  await c.listRoutes(session);
+  await c.putRoute(session, 'r 1', { name: 'A', stops: [], version: 2 });
+  await c.assignStudent(session, 'r 1', 'kid', 'park');
+  await c.setAlertPreferences(session, 15);
+  assert.deepEqual(calls.map(x => x.url), ['/v1/routes', '/v1/routes/r%201', '/v1/routes/r%201/assignments/kid', '/v1/alert-preferences']);
+  assert.deepEqual(calls.map(x => x.init.method), ['GET', 'PUT', 'PUT', 'PUT']);
+});

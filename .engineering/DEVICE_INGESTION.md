@@ -79,3 +79,26 @@ touched.
 - **Deploy:** run it as a separate Fly process group with a TCP service on the gateway port
   (Fly supports raw TCP). This is not wired into `fly.toml` yet. Do it when the first unit is
   installed.
+
+## Choosing hardware (optional per school)
+
+Hardware is optional. Each trip declares phone or device as its source, and phone GPS stays the
+default, so a school without trackers still gets live tracking, ETAs and alerts. Ordinary 4G
+trackers and AIS-140 VLTDs enter through the same device contract, so switching needs no backend
+change.
+
+A more expensive tracker does not mean more accurate positions. Mostly it buys connectivity,
+durability, backup power and extra inputs. Before buying, check:
+
+- Update interval: at most 30 s while moving (alerts need a position under 30 s old).
+- GPS accuracy, and GNSS constellations (GPS plus NavIC or BDS helps in dense areas).
+- Backup battery duration, and power-disconnection alerts.
+- Ignition detection, tamper detection, SOS or panic input.
+- Network fallback (4G with 2G fallback), offline storage and retransmission of buffered fixes.
+- An API or protocol we can ingest: raw coordinates with GPS time, plus ignition, battery and SOS events.
+
+AIS-140 compliance is more than a GPS tracker. It needs a certified VLTD with a Type Approval
+Certificate, panic buttons, backup power, an embedded SIM, and reporting to the state's
+authorised backend. Whether it applies depends on the vehicle's legal classification and the
+state. A vendor's generic 4G tracker does not make a bus AIS-140 compliant; ask for the TAC.
+Vendor adapters and the open questions for Fleettrack are tracked in #149.
