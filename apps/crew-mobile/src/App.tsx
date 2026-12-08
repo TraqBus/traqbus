@@ -72,7 +72,7 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
         const finalSequence = await serial(() => captureFor(trip).finalSequence(fix => api.recordFix(session, trip.tripId, trip.captureSession, fix).then(() => undefined)));
         await api.endTrip(session, trip.tripId, trip.captureSession, finalSequence);
         await stopTracking();
-        await saveActiveTrip(null);
+        await serial(() => saveActiveTrip(null));
         onEnded();
       } catch (error) {
         Alert.alert('Could not end the trip yet', error instanceof Error && /waiting to upload/.test(error.message)

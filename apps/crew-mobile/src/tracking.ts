@@ -39,7 +39,9 @@ export function flush(trip: ActiveTrip): Promise<'drained' | 'blocked'> {
         throw error;
       }
     });
-    const current = (await loadActiveTrip()) ?? trip;
+    // Re-read inside the chain: if the trip ended meanwhile, never write it back.
+    const current = await loadActiveTrip();
+    if (!current || current.captureSession !== trip.captureSession) return result;
     await saveActiveTrip({ ...current, authRequired: unauthorized, ...(result === 'drained' ? { lastSentAt: Date.now() } : {}) });
     return result;
   });
@@ -54,7 +56,8 @@ TaskManager.defineTask<{ locations: RawLocation[] }>(LOCATION_TASK, async ({ dat
     return;
   }
   await serial(async () => {
-    const current = (await loadActiveTrip()) ?? trip;
+    const current = await loadActiveTrip();
+    if (!current || current.captureSession !== trip.captureSession) return; // ended meanwhile
     const points = toPoints(data.locations, current.lastCapturedAt);
     const capture = captureFor(current);
     for (const point of points) await capture.capture(point);
