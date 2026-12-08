@@ -42,6 +42,11 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   const outbox = async () => (await setup.query("SELECT dedupe_key FROM notification_outbox WHERE kind = 'bus_near' ORDER BY id")).rows.map(r => r.dedupe_key);
   const snapshot = student => trips.guardianSnapshot({ userId: student === 'kidPark' ? 'gPark' : 'gLake', schoolId: 's1', role: 'guardian' }, tripId, student);
 
+  // An offline backlog flushed late: received just now, captured 10 minutes ago, closing on
+  // the park. It is history, not a bus about to arrive, so no alert.
+  await fix(100, 620_000); await fix(300, 610_000); await fix(500, 600_000);
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'no alert from a late-flushed backlog');
+
   // Stale positions (received 2 minutes ago) produce no alert even though the bus is at the park.
   await fix(100, 140_000, 120); await fix(300, 130_000, 120); await fix(500, 120_000, 120);
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'no alert from a stale position');
@@ -70,6 +75,7 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   const near = sent.filter(m => m.data.kind === 'bus_near');
   assert.deepEqual(near.map(m => m.to), ['tok-park'], 'bus near goes to the park guardian only');
   assert.equal(near[0].title, 'Bus is almost at Park', 'names the stop, works for pickup and drop-off');
+  assert.equal(near[0].body, 'A few minutes away. Tap to follow live.');
   assert.deepEqual(near[0].data, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park', stopName: 'Park' });
   assert.ok(!JSON.stringify(near[0]).includes(String(LAT).slice(0, 5)), 'no coordinates in the push');
 

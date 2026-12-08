@@ -6,6 +6,9 @@ import { nearStopIds, recentSpeed, stopEtas, type Sample, type Stop } from './et
 
 // Positions read per trip: enough for the 3-minute speed window at 10 s cadence.
 const SAMPLE_LIMIT = 30;
+// No alert from a position captured longer ago than this (an offline queue flushed late is
+// received fresh but describes the past). Generous enough for small phone clock skew.
+const ALERT_MAX_CAPTURE_AGE_MS = 120_000;
 // One evaluator across instances; others skip the tick.
 const LOCK_KEY = 7_340_010;
 
@@ -87,7 +90,8 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         // In the samples' own clock: the newest capture time plus the newest sample's server-measured
         // age, so the freshness check sees exactly that age.
         const newest = Math.max(...samples.map(s => s.at));
-        const near = nearStopIds(stops, samples, etas, newest + ageMs);
+        const captureAge = Date.now() - newest;
+        const near = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? nearStopIds(stops, samples, etas, newest + ageMs) : [];
         await client.query('BEGIN');
         await client.query(
           `INSERT INTO trip_progress (school_id, trip_id, along_m, evaluated_at, etas, last_sample_ms) VALUES ($1, $2, $3, now(), $4, $5)

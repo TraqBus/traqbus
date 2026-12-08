@@ -17,7 +17,7 @@ function copyFor(kind: OutboxKind, data: Record<string, unknown>): { title: stri
   if (kind === 'trip_started') return { title: 'Bus has started', body: 'Tap to follow the bus live.' };
   if (kind === 'trip_ended') return { title: 'Trip completed', body: 'The bus has finished this trip.' };
   const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : 'your stop';
-  return { title: `Bus is almost at ${stop}`, body: 'About 5 minutes away. Tap to follow live.' };
+  return { title: `Bus is almost at ${stop}`, body: 'A few minutes away. Tap to follow live.' };
 }
 export const CHUNK = 100;
 export const MAX_ATTEMPTS = 6;
