@@ -19,11 +19,12 @@ CREATE TABLE tracking_devices (
   kind text NOT NULL CHECK (kind IN ('ais140', 'vendor_feed', 'other')),
   secret_sha256 text NOT NULL CHECK (secret_sha256 ~ '^[0-9a-f]{64}$'),
   revoked_at timestamptz,
-  FOREIGN KEY (school_id, vehicle_id) REFERENCES vehicles(school_id, id)
+  FOREIGN KEY (school_id, vehicle_id) REFERENCES vehicles(school_id, id),
+  UNIQUE (id, school_id, vehicle_id)
 );
 
 CREATE TABLE vehicle_positions (
-  device_id text NOT NULL REFERENCES tracking_devices(id),
+  device_id text NOT NULL,
   school_id text NOT NULL,
   vehicle_id text NOT NULL,
   captured_at bigint NOT NULL CHECK (captured_at BETWEEN 0 AND 9007199254740991),
@@ -31,8 +32,10 @@ CREATE TABLE vehicle_positions (
   longitude double precision NOT NULL CHECK (longitude BETWEEN -180 AND 180),
   received_at timestamptz NOT NULL DEFAULT now(),
   -- Idempotent retries: a device resending the same reading is a no-op.
+  -- A second, different reading in the same millisecond is also dropped (documented).
   PRIMARY KEY (device_id, captured_at),
-  FOREIGN KEY (school_id, vehicle_id) REFERENCES vehicles(school_id, id)
+  -- A position can only ever belong to its own device's school and vehicle.
+  FOREIGN KEY (device_id, school_id, vehicle_id) REFERENCES tracking_devices(id, school_id, vehicle_id)
 );
 CREATE INDEX vehicle_positions_latest ON vehicle_positions (school_id, vehicle_id, captured_at DESC);
 

@@ -257,6 +257,8 @@ export function postgresTrips(pool: Pool) {
                             (extract(epoch FROM now()) * 1000)::bigint - captured_at)
             FROM vehicle_positions
             WHERE t.location_source = 'device' AND school_id = t.school_id AND vehicle_id = t.vehicle_id AND t.status = 'active'
+              AND captured_at <= (extract(epoch FROM now()) * 1000)::bigint + 60000
+              AND device_id IN (SELECT id FROM tracking_devices WHERE revoked_at IS NULL)
             ORDER BY captured_at DESC LIMIT 1)
          ) latest ON true
          WHERE t.school_id = $1 AND t.id = $2 AND roster.student_id = $3 AND link.guardian_id = $4`,

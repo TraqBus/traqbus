@@ -75,6 +75,7 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
     assert.equal((await push('dev1', 'secret-1', { positions: [] })).status, 400, 'empty batch');
     assert.equal((await push('dev1', 'secret-1', { positions: [{ ...at(0), latitude: 91 }] })).status, 400, 'bad latitude');
     assert.equal((await push('dev1', 'secret-1', { positions: [{ ...at(0), capturedAt: 1.5 }] })).status, 400, 'non-integer time');
+    assert.equal((await push('dev1', 'secret-1', { positions: [at(10 * 60_000)] })).status, 400, 'far-future time');
     const tooMany = Array.from({ length: 101 }, (_, i) => at(-i));
     assert.equal((await push('dev1', 'secret-1', { positions: tooMany })).status, 400, 'over 100 positions');
   });
@@ -121,6 +122,12 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
     const { body } = await call('g1', 'guardian', '/v1/trips/' + T_OLD + '/students/stu1');
     assert.equal(body.freshness, 'stale');
     assert.ok(body.latest.receiveAgeMs >= 10 * 60_000 - 5_000, 'age reflects capture time, not upload time');
+  });
+
+  await t.test('positions from a revoked device are no longer shown', async () => {
+    await setup.query("UPDATE tracking_devices SET revoked_at = now() WHERE id = 'dev3'");
+    const { body } = await call('g1', 'guardian', '/v1/trips/' + T_OLD + '/students/stu1');
+    assert.deepEqual(body, { status: 'active', freshness: 'unavailable', latest: null });
   });
 
   await t.test('a device trip ends with finalSequence 0 (no phone fixes)', async () => {

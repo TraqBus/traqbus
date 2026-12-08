@@ -13,15 +13,19 @@ export type Position = { capturedAt: number; latitude: number; longitude: number
 export type Device = { schoolId: string; vehicleId: string };
 
 export const MAX_BATCH = 100;
+// Readings more than this far in the future are rejected: a bad device clock (or a leaked
+// secret) must not pin a frozen position that always looks fresh.
+export const MAX_CLOCK_SKEW_MS = 60_000;
 
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-export function isValidPosition(value: unknown): value is Position {
+export function isValidPosition(value: unknown, now = Date.now()): value is Position {
   if (!value || typeof value !== 'object') return false;
   const { capturedAt, latitude, longitude } = value as Record<string, unknown>;
   return Number.isSafeInteger(capturedAt) && (capturedAt as number) >= 0 &&
+    (capturedAt as number) <= now + MAX_CLOCK_SKEW_MS &&
     typeof latitude === 'number' && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
     typeof longitude === 'number' && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
 }
@@ -68,7 +72,7 @@ export function deviceIngestHttp(store: DeviceStore, reportError: (error: unknow
       if (!device) return respond(401, { error: 'Device not recognised' });
       const { positions } = await readBody(request);
       if (!Array.isArray(positions) || positions.length === 0 || positions.length > MAX_BATCH ||
-        !positions.every(isValidPosition)) {
+        !positions.every(position => isValidPosition(position))) {
         throw new TripProblem(400, 'Invalid positions');
       }
       return respond(200, await store.record(match[1], device, positions));

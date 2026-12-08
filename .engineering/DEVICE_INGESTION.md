@@ -22,6 +22,9 @@ Authorization: Bearer <device secret>
 
 - Up to 100 positions per request. `capturedAt` is GPS time in epoch milliseconds.
 - The request is idempotent on `(deviceId, capturedAt)`. After a timeout, resend the same batch.
+- `capturedAt` more than 60 s in the future gets 400. A second, different reading in the
+  same millisecond is counted as a duplicate and dropped. Positions from a revoked device are
+  no longer shown.
 - The response is `{"accepted": n, "duplicates": m}`. An unknown, revoked or wrong-secret
   device gets the same 401.
 
