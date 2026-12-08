@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { DEFAULT_LEAD_MIN } from '../eta/eta.ts';
 
 // Delivery is behind an interface: Expo push today, direct FCM/APNs or SMS later.
 export type PushMessage = { to: string; title: string; body: string; data: Record<string, unknown> };
@@ -17,7 +18,10 @@ function copyFor(kind: OutboxKind, data: Record<string, unknown>): { title: stri
   if (kind === 'trip_started') return { title: 'Bus has started', body: 'Tap to follow the bus live.' };
   if (kind === 'trip_ended') return { title: 'Trip completed', body: 'The bus has finished this trip.' };
   const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : 'your stop';
-  return { title: `Bus is almost at ${stop}`, body: 'A few minutes away. Tap to follow live.' };
+  const minutes = typeof data.etaMinutes === 'number' ? data.etaMinutes : null;
+  return minutes === null
+    ? { title: `Bus is almost at ${stop}`, body: 'Tap to follow live.' }
+    : { title: `Bus is about ${minutes} min from ${stop}`, body: 'Tap to follow live.' };
 }
 export const CHUNK = 100;
 export const MAX_ATTEMPTS = 6;
@@ -34,8 +38,9 @@ async function fanOut(pool: Pool): Promise<number> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; stop_id: string | null; stop_name: string | null }>(
-      `SELECT id, school_id, trip_id, kind, payload ->> 'stopId' AS stop_id, payload ->> 'stopName' AS stop_name FROM notification_outbox
+    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; stop_id: string | null; stop_name: string | null; lead: number | null; eta_minutes: number | null }>(
+      `SELECT id, school_id, trip_id, kind, payload ->> 'stopId' AS stop_id, payload ->> 'stopName' AS stop_name,
+              (payload ->> 'leadMinutes')::int AS lead, (payload ->> 'etaMinutes')::int AS eta_minutes FROM notification_outbox
        WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
     );
     for (const row of rows) {
@@ -45,7 +50,7 @@ async function fanOut(pool: Pool): Promise<number> {
         `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
          SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $5::text,
                   'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id)))
-                  || CASE WHEN $6::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('stopId', $6::text, 'stopName', $7::text) END
+                  || CASE WHEN $6::text IS NULL THEN '{}'::jsonb ELSE jsonb_strip_nulls(jsonb_build_object('stopId', $6::text, 'stopName', $7::text, 'etaMinutes', $9::int)) END
          FROM trip_students ts
          JOIN trips t ON t.school_id = ts.school_id AND t.id = ts.trip_id
          LEFT JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id AND ss.route_id = t.route_id
@@ -53,10 +58,11 @@ async function fanOut(pool: Pool): Promise<number> {
          JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
            AND m.role = 'guardian' AND m.revoked_at IS NULL
          JOIN push_tokens p ON p.user_id = g.guardian_id
-         WHERE ts.school_id = $2 AND ts.trip_id = $3 AND ($4::text <> 'bus_near' OR ss.stop_id = $6::text)
+         LEFT JOIN guardian_alert_preferences pref ON pref.school_id = ts.school_id AND pref.guardian_id = g.guardian_id
+         WHERE ts.school_id = $2 AND ts.trip_id = $3 AND ($4::text <> 'bus_near' OR (ss.stop_id = $6::text AND ($8::int IS NULL OR coalesce(pref.lead_minutes, $10) = $8::int)))
          GROUP BY p.token, p.user_id
          ON CONFLICT (outbox_id, token) DO NOTHING`,
-        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), row.kind === 'bus_near' ? row.stop_id : null, row.stop_name],
+        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), row.kind === 'bus_near' ? row.stop_id : null, row.stop_name, row.lead, row.eta_minutes, DEFAULT_LEAD_MIN],
       );
       await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
     }

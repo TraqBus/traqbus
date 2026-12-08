@@ -597,6 +597,42 @@ paths:
           $ref: '#/components/responses/Error403'
         '404':
           $ref: '#/components/responses/Error404'
+  /v1/alert-preferences:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: getAlertPreferences
+      summary: The guardian's bus-near lead time for the active school (default when never set)
+      responses:
+        '200':
+          description: Effective lead time and the allowed options.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPreferences' }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    put:
+      operationId: putAlertPreferences
+      summary: Choose how early the bus-near alert comes (guardian)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [leadMinutes], properties: { leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] } } }
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AlertPreferences' }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
 components:
   securitySchemes:
     BearerAuth:
@@ -736,6 +772,13 @@ components:
       properties:
         studentId: { $ref: '#/components/schemas/Identifier' }
         stopId: { $ref: '#/components/schemas/Identifier' }
+    AlertPreferences:
+      type: object
+      required: [leadMinutes, options, default]
+      properties:
+        leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] }
+        options: { type: array, items: { type: integer } }
+        default: { type: integer }
     TripPublication:
       type: object
       required:

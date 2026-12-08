@@ -2,7 +2,7 @@
 // trip's declared location source, store them for the guardian snapshot, and enqueue one
 // bus_near alert per (trip, stop). The pure maths lives in eta.ts; this file is only I/O.
 import type { Pool, PoolClient } from 'pg';
-import { nearStopIds, recentSpeed, stopEtas, type Sample, type Stop } from './eta.ts';
+import { alertCandidates, DEFAULT_LEAD_MIN, isDue, recentSpeed, stopEtas, type Sample, type Stop } from './eta.ts';
 
 // Positions read per trip: enough for the 3-minute speed window at 10 s cadence.
 const SAMPLE_LIMIT = 30;
@@ -91,7 +91,21 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         // age, so the freshness check sees exactly that age.
         const newest = Math.max(...samples.map(s => s.at));
         const captureAge = Date.now() - newest;
-        const near = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? nearStopIds(stops, samples, etas, newest + ageMs) : [];
+        const candidates = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? alertCandidates(stops, samples, etas, newest + ageMs) : [];
+        // Lead times chosen by active guardians of riders at each candidate stop on this trip.
+        const leads = new Map<string, number[]>();
+        if (candidates.length > 0) {
+          const { rows } = await client.query<{ stop_id: string; lead: number }>(
+            `SELECT DISTINCT ss.stop_id, coalesce(p.lead_minutes, $4) AS lead
+             FROM trip_students ts
+             JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id AND ss.route_id = $3
+             JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
+             JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id AND m.role = 'guardian' AND m.revoked_at IS NULL
+             LEFT JOIN guardian_alert_preferences p ON p.school_id = g.school_id AND p.guardian_id = g.guardian_id
+             WHERE ts.school_id = $1 AND ts.trip_id = $2 AND ss.stop_id = ANY($5::text[])`,
+            [trip.school_id, trip.id, trip.route_id, DEFAULT_LEAD_MIN, candidates.map(c => c.stopId)]);
+          for (const r of rows) leads.set(r.stop_id, [...(leads.get(r.stop_id) ?? []), r.lead]);
+        }
         await client.query('BEGIN');
         await client.query(
           `INSERT INTO trip_progress (school_id, trip_id, along_m, evaluated_at, etas, last_sample_ms) VALUES ($1, $2, $3, now(), $4, $5)
@@ -100,19 +114,19 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
           [trip.school_id, trip.id, along ?? null,
             JSON.stringify(Object.fromEntries(etas.map(e => [e.stopId, { etaSeconds: Math.round(e.etaSeconds), distanceM: Math.round(e.distanceM), basis: e.basis }]))),
             latest.at]);
-        for (const stopId of near) {
-          // Only stops with riders on this trip; the dedupe key makes each stop alert once.
-          const { rowCount } = await client.query(
-            `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload)
-             SELECT $1, $2, 'bus_near', $3, jsonb_build_object('stopId', $4::text, 'stopName', $6::text)
-             WHERE EXISTS (
-               SELECT 1 FROM trip_students ts
-               JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id
-               WHERE ts.school_id = $1 AND ts.trip_id = $2 AND ss.route_id = $5 AND ss.stop_id = $4)
-             ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
-            [trip.school_id, trip.id, `bus_near:${trip.id}:${stopId}`, stopId, trip.route_id,
-              stops.find(s => s.id === stopId)?.name ?? null]);
-          alerts += rowCount ?? 0;
+        for (const c of candidates) {
+          for (const lead of leads.get(c.stopId) ?? []) {
+            if (!isDue(c, lead)) continue;
+            // One alert per (trip, stop, lead time); the audience is narrowed to that lead in fan-out.
+            const etaMinutes = c.etaSeconds === null ? null : Math.max(1, Math.round(c.etaSeconds / 60));
+            const { rowCount } = await client.query(
+              `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload)
+               VALUES ($1, $2, 'bus_near', $3, jsonb_build_object('stopId', $4::text, 'stopName', $5::text, 'leadMinutes', $6::int, 'etaMinutes', $7::int))
+               ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
+              [trip.school_id, trip.id, `bus_near:${trip.id}:${c.stopId}:${lead}`, c.stopId,
+                stops.find(s => s.id === c.stopId)?.name ?? null, lead, etaMinutes]);
+            alerts += rowCount ?? 0;
+          }
         }
         await client.query('COMMIT');
         return alerts;

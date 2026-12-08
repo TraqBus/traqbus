@@ -1,7 +1,9 @@
 # ADR 0010 · Routes, stops, ETA and bus-near alerts
 
-**Status** Proposed; the thresholds below need Head of Engineering approval. They are constants in
-one module (`apps/api/src/eta/eta.ts`), so changing them is a one-line change.
+**Status** Approved by Head of Engineering (2026-12-09) with one change: each guardian chooses the
+alert lead time (5, 10, 15, 20 or 30 minutes, default 10) instead of a fixed 5 minutes. Stop name
+and ETA in the push title, 10 s evaluation and a 30 s device report cadence are approved.
+Constants live in `apps/api/src/eta/eta.ts`.
 
 ## Context
 
@@ -26,7 +28,8 @@ student roster and live positions from phone or device, but no notion of a route
     there is not enough history.
   - 30 s dwell per intermediate stop.
   - A stop counts as reached within 50 m of it along the path.
-  - Bus-near alert fires once per trip and stop when either the route ETA is at most 5 minutes,
+  - Bus-near alert fires once per trip, stop and chosen lead time when either the route ETA is
+    within that guardian's lead time (default 10 minutes; GET/PUT /v1/alert-preferences),
     or the bus is within 800 m of the stop in a straight line and has closed in by at least
     10 m on each of the last two steps (three fixes). No alert fires from a position older
     than 30 s. The geofence does not depend on snapping the bus to the path, so a
@@ -38,8 +41,9 @@ student roster and live positions from phone or device, but no notion of a route
   enqueues `bus_near` in the existing outbox. The dedupe key is `bus_near:{trip}:{stop}`, and
   the audience is the guardians of students on that trip whose stop on the trip's own route is that stop (joined through trips.route_id, never any route the student rides). The location hot path is
   untouched.
-- **One push per stop per trip.** A delay after the alert sends no second push; the live ETA
-  in the app covers it. The push names the stop ("Bus is almost at Park Gate") and reads the
+- **One push per stop per trip per lead time.** A delay after the alert sends no second push; the
+  live ETA in the app covers it. The push names the stop and the ETA ("Bus is about 10 min from
+  Park Gate"; "Bus is almost at Park Gate" when only the geofence fired) and reads the
   same for a morning pickup and an evening drop-off, so a guardian with children at two stops
   can tell the alerts apart. Children marked absent are still alerted until boarding (#115)
   exists.

@@ -52,10 +52,13 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'no alert from a stale position');
   assert.equal((await snapshot('kidPark')).eta, null, 'no ETA shown while stale');
 
+  // The lake guardian wants a 5 minute heads-up; the park guardian keeps the 10 minute default.
+  await setup.query("INSERT INTO guardian_alert_preferences (school_id, guardian_id, lead_minutes) VALUES ('s1','gLake',5)");
+
   // Fresh fixes closing on the park (500 m out, about 10 m/s): ETA under 5 min and geofence.
   await fix(550, 20_000); await fix(600, 10_000); await fix(700, 0);
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 1, skipped: 0, failed: 0 });
-  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park`], 'only the park; the lake is 1.3 km and minutes further');
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:10`], 'park within 10 min; the lake is about 7 min away, past its guardian 5 min choice');
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 1, failed: 0 }, 'no new position: skipped');
   await fix(720, -5_000);
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'new position, alert deduped');
@@ -74,16 +77,18 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   assert.deepEqual(sent.filter(m => m.data.kind === 'trip_started').map(m => m.to).sort(), ['tok-lake', 'tok-park'], 'trip start goes to both');
   const near = sent.filter(m => m.data.kind === 'bus_near');
   assert.deepEqual(near.map(m => m.to), ['tok-park'], 'bus near goes to the park guardian only');
-  assert.equal(near[0].title, 'Bus is almost at Park', 'names the stop, works for pickup and drop-off');
-  assert.equal(near[0].body, 'A few minutes away. Tap to follow live.');
-  assert.deepEqual(near[0].data, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park', stopName: 'Park' });
+  assert.match(near[0].title, /^Bus is about \d+ min from Park$/, 'names the stop and the ETA');
+  assert.equal(near[0].body, 'Tap to follow live.');
+  const { etaMinutes, ...rest } = near[0].data;
+  assert.deepEqual(rest, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park', stopName: 'Park' });
+  assert.ok(etaMinutes >= 1 && etaMinutes <= 2, 'about 90 s: ' + etaMinutes);
   assert.ok(!JSON.stringify(near[0]).includes(String(LAT).slice(0, 5)), 'no coordinates in the push');
 
   // A stop with no riders on this trip never alerts: unassign the lake child, drive to the lake.
   await setup.query("DELETE FROM student_stops WHERE student_id = 'kidLake'");
   await fix(1700, -10_000); await fix(1800, -20_000); await fix(1900, -30_000);
   await evaluateTrips(pool);
-  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park`], 'no lake alert without riders');
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:10`], 'no lake alert without riders');
 
   // Another instance holding the lock skips the tick instead of double-evaluating.
   const other = await pool.connect();
@@ -129,4 +134,23 @@ test('bus-near: late alerts expire after 3 minutes instead of sending', async t 
   const result = await dispatchDue(pool, { async send(m) { sent.push(...m); return m.map(() => ({ ok: true })); } });
   assert.equal(result.expired, 1);
   assert.deepEqual(sent, []);
+});
+
+test('alert preferences: guardians choose 5 to 30 minutes, default 10; other roles refused', async t => {
+  const { setup, pool } = await runtimeSchema(t);
+  await setup.query(`INSERT INTO schools VALUES ('s1');
+    INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','g','guardian'), ('s1','crew','crew')`);
+  const { alertPreferencesHttp } = await import('../../apps/api/src/notifications/preferences.ts');
+  const { fixtureAuthenticate } = await import('../../apps/api/src/auth.ts');
+  const handler = alertPreferencesHttp(pool, fixtureAuthenticate(pool), error => { throw error; });
+  const call = async (user, role, method, body) => {
+    const res = await handler(new Request('http://x/v1/alert-preferences', {
+      method, body: body && JSON.stringify(body), headers: { 'x-test-user': user, 'x-test-school': 's1', 'x-test-role': role } }));
+    return { status: res.status, body: await res.json() };
+  };
+  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10 });
+  assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 15 })).status, 200);
+  assert.equal((await call('g', 'guardian', 'GET')).body.leadMinutes, 15);
+  assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 7 })).status, 400, 'only listed options');
+  assert.equal((await call('crew', 'crew', 'GET')).status, 403);
 });

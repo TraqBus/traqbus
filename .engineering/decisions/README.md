@@ -13,4 +13,4 @@ Append each new decision here with its status. An accepted ADR records who appro
 - [ADR 0006 · Hosting and runtime](0006-hosting.md) · approved; long-lived Node process on Fly.io, Neon DB, non-owner runtime role.
 - [ADR 0008 · Crew location capture scope](0008-crew-capture-scope.md) · council recommends, approval pending; web crew is foreground-only (wake lock + caveat), durable background capture deferred to the native shell.
 - [ADR 0009 · Hardware location ingestion](0009-hardware-ingestion.md) · council recommends, approval pending; AIS-140/vendor devices push to a separate per-vehicle store with device-secret auth; each trip declares phone or device source.
-- [ADR 0010 · Routes, stops, ETA and bus-near alerts](0010-routes-eta.md) · proposed; straight-line stop path with detour factor, alert at 5 min or 1 km; thresholds need HoE approval.
+- [ADR 0010 · Routes, stops, ETA and bus-near alerts](0010-routes-eta.md) · approved 2026-12-09; straight-line stop path with detour factor, guardian-chosen alert lead (default 10 min) or 800 m closing geofence.
