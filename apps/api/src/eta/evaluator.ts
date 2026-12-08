@@ -126,7 +126,12 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         // Per guardian: one 'lead' alert at their chosen time, and for long leads one 'final'
         // alert at FOLLOW_UP_LEAD_MIN, since a 20 to 30 minute estimate drifts.
         const alertKey = (r: { stop_id: string; guardian_id: string }, phase: string) => `bus_near:${trip.id}:${r.stop_id}:${r.guardian_id}:${phase}`;
-        const insert = async (rows: { key: string; payload: object }[]) => {
+        // Keys already decided for this trip, so a tick does not re-insert (and burn ids) every 10 s.
+        const existing = new Set(recipients.length === 0 ? [] : (await client.query<{ dedupe_key: string }>(
+          "SELECT dedupe_key FROM notification_outbox WHERE school_id = $1 AND trip_id = $2 AND kind = 'bus_near'",
+          [trip.school_id, trip.id])).rows.map(r => r.dedupe_key));
+        const insert = async (all: { key: string; payload: object }[]) => {
+          const rows = all.filter(r => !existing.has(r.key));
           if (rows.length === 0) return;
           const { rowCount } = await client.query(
             `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload)
@@ -143,7 +148,7 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         // Follow-up for long leads, sent when the lead alert gave a long estimate (10 min or more), so
         // every 'roughly ... we will alert you again' is kept. A short or 'almost at' lead alert already
         // did the job, so the follow-up is recorded as covered and not sent.
-        const finals = due.filter(d => d.r.lead >= FOLLOW_UP_FROM_MIN && isDue(d.c, FOLLOW_UP_LEAD_MIN));
+        const finals = due.filter(d => d.r.lead >= FOLLOW_UP_FROM_MIN && isDue(d.c, FOLLOW_UP_LEAD_MIN) && !existing.has(alertKey(d.r, 'final')));
         if (finals.length > 0) {
           const { rows: old } = await client.query<{ dedupe_key: string }>(
             `SELECT dedupe_key FROM notification_outbox WHERE school_id = $1 AND dedupe_key = ANY($2::text[])

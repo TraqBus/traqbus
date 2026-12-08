@@ -53,7 +53,8 @@ student roster and live positions from phone or device, but no notion of a route
   because a 20 to 30 minute straight-line estimate drifts; it is sent whenever the first alert
   estimated 10 minutes or more (so every "roughly" promise is kept), otherwise recorded as covered. Estimates of 15 minutes or more are rounded to 5 and worded "roughly"; minutes are
   reduced by any delivery delay at send time; a geofence-only alert says "almost at". The
-  preference is per guardian per school; per stop or per child is deferred.
+  preference is per guardian per school; per stop or per child is deferred. A guardian who shortens
+  their lead after their alert went out gets no further alert for that stop on that trip.
 - **Deletion is explicit.** Removing a stop with assigned students is refused (409 naming them)
   unless the same edit moves them to a kept stop. A route used by any trip is archived, not
   deleted, so trip history keeps it; saving it again restores it. Nothing is unassigned silently.
