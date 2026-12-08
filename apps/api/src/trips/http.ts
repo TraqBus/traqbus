@@ -4,11 +4,11 @@ import { TripProblem, type TripStore } from './postgres.ts';
 
 type Authenticate = (request: Request) => Promise<SchoolActor | undefined>;
 
-function respond(status: number, body: unknown): Response {
+export function respond(status: number, body: unknown): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-async function readBody(request: Request): Promise<Record<string, unknown>> {
+export async function readBody(request: Request): Promise<Record<string, unknown>> {
   const reader = request.body?.getReader();
   if (!reader) throw new TripProblem(400, 'JSON body required');
   const decoder = new TextDecoder();
@@ -68,13 +68,16 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
 
       if (path === '/v1/trips' && request.method === 'POST') {
         needRole(actor, 'dispatcher');
-        const { tripId, crewId, studentIds, serviceDate } = await readBody(request);
+        const { tripId, crewId, studentIds, serviceDate, vehicleId = null, locationSource = 'phone' } = await readBody(request);
         if (!isUuid(tripId) || !isId(crewId) || !isServiceDate(serviceDate) || !Array.isArray(studentIds) ||
           studentIds.length === 0 || studentIds.length > 100 || !studentIds.every(isId) ||
-          new Set(studentIds).size !== studentIds.length) {
+          new Set(studentIds).size !== studentIds.length ||
+          (locationSource !== 'phone' && locationSource !== 'device') ||
+          (vehicleId !== null && !isId(vehicleId)) || (locationSource === 'device' && vehicleId === null)) {
           throw new TripProblem(400, 'Invalid trip plan');
         }
-        const result = await store.publish(actor, tripId.toLowerCase(), crewId, studentIds, serviceDate);
+        const result = await store.publish(actor, tripId.toLowerCase(), crewId, studentIds, serviceDate,
+          { locationSource, vehicleId: vehicleId as string | null });
         return respond(result.created ? 201 : 200, { tripId: result.tripId, status: result.status });
       }
 

@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { sameFix, type Fix, type SchoolActor } from './trip.ts';
 
 type Status = 'scheduled' | 'active' | 'completed';
+export type LocationSource = 'phone' | 'device';
 type TripRow = { status: Status; capture_session: string | null; final_sequence: string | null };
 type FixRow = {
   sequence: string;
@@ -127,21 +128,27 @@ export function postgresTrips(pool: Pool) {
       return rows;
     },
 
-    async publish(actor: SchoolActor, tripId: string, crewId: string, studentIds: string[], serviceDate: string) {
+    async publish(actor: SchoolActor, tripId: string, crewId: string, studentIds: string[], serviceDate: string,
+      source: { locationSource: LocationSource; vehicleId: string | null } = { locationSource: 'phone', vehicleId: null }) {
       requireRole(actor, 'dispatcher');
+      const { locationSource, vehicleId } = source;
       return transaction(async client => {
         const dispatcher = await client.query(
           "SELECT 1 FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = 'dispatcher' AND revoked_at IS NULL",
           [actor.schoolId, actor.userId],
         );
         if (dispatcher.rowCount !== 1) throw new TripProblem(403, 'Action not allowed');
+        if (vehicleId !== null) {
+          const vehicle = await client.query('SELECT 1 FROM vehicles WHERE school_id = $1 AND id = $2', [actor.schoolId, vehicleId]);
+          if (vehicle.rowCount !== 1) throw new TripProblem(422, 'Vehicle is unavailable');
+        }
         const { rowCount } = await client.query(
-          'INSERT INTO trips (school_id, id, crew_id, service_date) SELECT school_id, $2, user_id, $4 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
-          [actor.schoolId, tripId, crewId, serviceDate],
+          'INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id) SELECT school_id, $2, user_id, $4, $5, $6 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
+          [actor.schoolId, tripId, crewId, serviceDate, locationSource, vehicleId],
         );
         if (rowCount !== 1) {
-          const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[] }>(
-            `SELECT crew_id, to_char(service_date, 'YYYY-MM-DD') AS service_date, status,
+          const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[]; location_source: LocationSource; vehicle_id: string | null }>(
+            `SELECT crew_id, to_char(service_date, 'YYYY-MM-DD') AS service_date, status, location_source, vehicle_id,
                     ARRAY(SELECT student_id FROM trip_students WHERE school_id = $1 AND trip_id = $2) AS students
                FROM trips WHERE school_id = $1 AND id = $2`,
             [actor.schoolId, tripId],
@@ -150,7 +157,8 @@ export function postgresTrips(pool: Pool) {
           if (!existing) throw new TripProblem(422, 'Crew is unavailable');
           const matchingRoster = existing.students.length === studentIds.length &&
             studentIds.every(student => existing.students.includes(student));
-          if (existing.crew_id !== crewId || existing.service_date !== serviceDate || !matchingRoster) {
+          if (existing.crew_id !== crewId || existing.service_date !== serviceDate || !matchingRoster ||
+            existing.location_source !== locationSource || existing.vehicle_id !== vehicleId) {
             throw new TripProblem(409, 'Conflicting trip publication');
           }
           return { tripId, status: existing.status, created: false };
@@ -226,19 +234,30 @@ export function postgresTrips(pool: Pool) {
 
     async guardianSnapshot(actor: SchoolActor, tripId: string, studentId: string) {
       requireRole(actor, 'guardian');
-      const { rows } = await pool.query<{ status: Status; sequence: string | null; age_ms: string | null } & Omit<FixRow, 'sequence'>>(
-        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms
+      // The trip's declared location_source picks exactly one store, so a phone and a
+      // device never compete silently for the bus position.
+      const { rows } = await pool.query<{ status: Status; sequence: string | null; age_ms: string | null; source: LocationSource | null } & Omit<FixRow, 'sequence'>>(
+        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms, latest.source
          FROM trips t
          JOIN trip_students roster ON (roster.school_id, roster.trip_id) = (t.school_id, t.id)
          JOIN guardian_links link ON (link.school_id, link.student_id) = (roster.school_id, roster.student_id)
          JOIN school_members member ON (member.school_id, member.user_id, member.role) =
            (link.school_id, link.guardian_id, link.guardian_role) AND member.revoked_at IS NULL
          LEFT JOIN LATERAL (
-           SELECT sequence, latitude, longitude, captured_at,
-                  (greatest(0, extract(epoch FROM (now() - received_at)) * 1000))::bigint AS age_ms
-           FROM location_fixes
-           WHERE school_id = t.school_id AND trip_id = t.id AND t.status = 'active'
-           ORDER BY sequence DESC LIMIT 1
+           (SELECT sequence, latitude, longitude, captured_at, 'phone'::text AS source,
+                   (greatest(0, extract(epoch FROM (now() - received_at)) * 1000))::bigint AS age_ms
+            FROM location_fixes
+            WHERE t.location_source = 'phone' AND school_id = t.school_id AND trip_id = t.id AND t.status = 'active'
+            ORDER BY sequence DESC LIMIT 1)
+           UNION ALL
+           -- Device clocks are GPS-disciplined, so age is the older of receive age and
+           -- capture age: a late-uploaded buffered reading is never shown as fresh.
+           (SELECT NULL::bigint, latitude, longitude, captured_at, 'device',
+                   greatest(0, (extract(epoch FROM (now() - received_at)) * 1000)::bigint,
+                            (extract(epoch FROM now()) * 1000)::bigint - captured_at)
+            FROM vehicle_positions
+            WHERE t.location_source = 'device' AND school_id = t.school_id AND vehicle_id = t.vehicle_id AND t.status = 'active'
+            ORDER BY captured_at DESC LIMIT 1)
          ) latest ON true
          WHERE t.school_id = $1 AND t.id = $2 AND roster.student_id = $3 AND link.guardian_id = $4`,
         [actor.schoolId, tripId, studentId, actor.userId],
@@ -248,7 +267,11 @@ export function postgresTrips(pool: Pool) {
       const ageMs = row.age_ms === null ? null : Number(row.age_ms);
       // receiveAgeMs is the time since the server last heard from the bus (health).
       // Location age, if shown on a map, is the client's own captured_at delta.
-      const latest = row.sequence === null ? null : { ...toFix({ ...row, sequence: row.sequence }), receiveAgeMs: ageMs as number };
+      const latest = row.source === null ? null : {
+        ...(row.sequence === null ? {} : { sequence: Number(row.sequence) }),
+        latitude: row.latitude, longitude: row.longitude, capturedAt: Number(row.captured_at),
+        receiveAgeMs: ageMs as number, source: row.source,
+      };
       return { status: row.status, freshness: freshnessOf(row.status, ageMs), latest };
     },
   };

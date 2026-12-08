@@ -12,3 +12,4 @@ Append each new decision here with its status. An accepted ADR records who appro
 - [ADR 0005 · Identity provider](0005-identity-provider.md) · approved; managed OIDC (Clerk), backend resolves membership; fixture shim in dev only.
 - [ADR 0006 · Hosting and runtime](0006-hosting.md) · approved; long-lived Node process on Fly.io, Neon DB, non-owner runtime role.
 - [ADR 0008 · Crew location capture scope](0008-crew-capture-scope.md) · council recommends, approval pending; web crew is foreground-only (wake lock + caveat), durable background capture deferred to the native shell.
+- [ADR 0009 · Hardware location ingestion](0009-hardware-ingestion.md) · council recommends, approval pending; AIS-140/vendor devices push to a separate per-vehicle store with device-secret auth; each trip declares phone or device source.
