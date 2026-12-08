@@ -1,9 +1,5 @@
 name: Admin
-on:
-  push:
-    paths: ['apps/admin/**', '.github/workflows/admin.yml']
-  pull_request:
-    paths: ['apps/admin/**', '.github/workflows/admin.yml']
+on: [push, pull_request]
 permissions:
   contents: read
 concurrency:

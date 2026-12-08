@@ -1,9 +1,5 @@
 name: Crew
-on:
-  push:
-    paths: ['apps/crew/**', '.github/workflows/crew.yml']
-  pull_request:
-    paths: ['apps/crew/**', '.github/workflows/crew.yml']
+on: [push, pull_request]
 permissions:
   contents: read
 concurrency:

@@ -1,9 +1,5 @@
 name: Parent
-on:
-  push:
-    paths: ['apps/parent/**', '.github/workflows/parent.yml']
-  pull_request:
-    paths: ['apps/parent/**', '.github/workflows/parent.yml']
+on: [push, pull_request]
 permissions:
   contents: read
 concurrency:
