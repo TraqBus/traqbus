@@ -1,3 +1,4 @@
+import { SchoolPicker, useMemberships } from './auth-gate.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { endTrip, listTrips, recordFix, startTrip, type Identity, type TripRow } from './api.ts';
 import { Capture, type Point } from './capture.ts';
@@ -7,7 +8,9 @@ type Session = { tripId: string; captureSession: string };
 export function App() {
   // Dev identity (crew). The hosted build replaces this with a Clerk session; the bar
   // is gated on import.meta.env.DEV so it never ships to production.
-  const [identity, setIdentity] = useState<Identity>({ school: 'school-a', user: 'crew-a1' });
+  // Production: the school comes from the signed-in user's memberships; the user id from the token.
+  const memberships = useMemberships();
+  const [identity, setIdentity] = useState<Identity>(memberships ? { school: memberships[0].schoolId, user: '' } : { school: 'school-a', user: 'crew-a1' });
   const [serviceDate, setServiceDate] = useState('2026-11-28');
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [tripsLoading, setTripsLoading] = useState(true);
@@ -121,6 +124,7 @@ export function App() {
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
       <h1>Crew console</h1>
 
+      <SchoolPicker value={identity.school} onChange={school => setIdentity({ ...identity, school })} />
       {import.meta.env.DEV && (
         <section aria-label="Dev identity" style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 16 }}>
           <strong>Dev sign-in</strong> (crew) —{' '}
