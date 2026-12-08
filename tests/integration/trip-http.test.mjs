@@ -58,10 +58,11 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   for (const file of (await readdir(migrationsDir)).filter(name => name.endsWith('.sql')).sort()) {
     await setup.query(await readFile(new URL(file, migrationsDir), 'utf8'));
   }
-  await setup.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role};
-    GRANT SELECT ON ALL TABLES IN SCHEMA ${schema} TO ${role};
-    GRANT INSERT ON trips, trip_students, location_fixes TO ${role};
-    GRANT UPDATE ON trips TO ${role}`);
+  // Same ledger the migrate script creates, then the production grant file verbatim
+  // apart from the role and schema names.
+  await setup.query('CREATE TABLE IF NOT EXISTS schema_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+  const grants = await readFile(new URL('../../apps/api/runtime-grants.sql', import.meta.url), 'utf8');
+  await setup.query(grants.replaceAll('traqbus_runtime', role).replaceAll('SCHEMA public', `SCHEMA ${schema}`));
 
   const fixture = await loadTwoSchoolFixture();
   await seedTwoSchools(setup, fixture);

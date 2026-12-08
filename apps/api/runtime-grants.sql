@@ -1,0 +1,13 @@
+-- Least-privilege grants for the API runtime role. The single source of truth: staging and
+-- production apply this file as the schema owner after migrating, and the integration
+-- tests run the API under exactly these grants. Replace traqbus_runtime with the role name.
+-- Add a line here in the same PR as any migration that adds a table the API touches.
+GRANT USAGE ON SCHEMA public TO traqbus_runtime;
+GRANT SELECT ON schools, school_members, students, guardian_links, identities, schema_migrations TO traqbus_runtime;
+GRANT SELECT, INSERT ON trips, trip_students, location_fixes TO traqbus_runtime;
+GRANT UPDATE (status, capture_session, final_sequence) ON trips TO traqbus_runtime;
+GRANT SELECT ON vehicles, tracking_devices TO traqbus_runtime;
+GRANT SELECT, INSERT ON vehicle_positions TO traqbus_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON push_tokens TO traqbus_runtime;
+GRANT SELECT, INSERT, UPDATE ON notification_outbox TO traqbus_runtime;
+GRANT USAGE ON SEQUENCE notification_outbox_id_seq TO traqbus_runtime;

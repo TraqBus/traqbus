@@ -8,13 +8,10 @@ The `Tests` workflow runs typecheck, unit tests and PostgreSQL 18 integration te
 2. Use a staging-only Neon branch and database. Set the GitHub environment secret `STAGING_MIGRATION_DATABASE_URL` to a direct connection as the role that owns the schema and tables. Create a separate runtime login over TLS with `CREATE ROLE traqbus_runtime LOGIN PASSWORD '<generated password>'`. Supply the generated password through a secret-aware SQL client without saving or echoing it. Neon needs the unencrypted password as SQL input and hashes it on the server. Neon roles created through the Console or API are members of `neon_superuser` and have broader grants. Keep the runtime role out of that group and any owner role. Set Fly's `DATABASE_URL` secret to this login on the same branch, database and schema.
 3. Bootstrap the schema with `npm run migrate` using the owner URL in `DATABASE_URL`. If this database already has manually applied migrations, verify the actual schema before baselining through the last migration already applied. For example, `npm run migrate -- --baseline --through=002_fix_received_at.sql` records 001 and 002 when both are verified. Then run `npm run migrate` normally. Apply the following grants as the owner, using the actual runtime role and schema.
 
-   ```sql
-   GRANT USAGE ON SCHEMA public TO traqbus_runtime;
-   GRANT SELECT ON public.school_members, public.students, public.guardian_links,
-     public.trips, public.trip_students, public.location_fixes, public.schema_migrations
-     TO traqbus_runtime;
-   GRANT INSERT ON public.trips, public.trip_students, public.location_fixes TO traqbus_runtime;
-   GRANT UPDATE (status, capture_session, final_sequence) ON public.trips TO traqbus_runtime;
+   The grants live in `apps/api/runtime-grants.sql` (the integration tests run under the same file). Re-apply it after every migration that adds a table:
+
+   ```sh
+   psql "$STAGING_MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/runtime-grants.sql
    ```
 
    Connect with the runtime URL and check that the first two values are false and the last is true.

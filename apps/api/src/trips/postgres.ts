@@ -42,6 +42,14 @@ export class TripProblem extends Error {
 }
 
 export function postgresTrips(pool: Pool) {
+  // Notification events commit or roll back with the trip change (transactional outbox).
+  async function enqueue(client: PoolClient, schoolId: string, tripId: string, kind: 'trip_started' | 'trip_ended') {
+    await client.query(
+      'INSERT INTO notification_outbox (school_id, trip_id, kind) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [schoolId, tripId, kind],
+    );
+  }
+
   async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await pool.connect();
     let rollbackFailure: Error | undefined;
@@ -185,6 +193,7 @@ export function postgresTrips(pool: Pool) {
               "UPDATE trips SET status = 'active', capture_session = $3 WHERE school_id = $1 AND id = $2",
               [actor.schoolId, tripId, captureSession],
             );
+            await enqueue(client, actor.schoolId, tripId, 'trip_started');
           }
           return { status: 'active', captureSession };
         }
@@ -206,6 +215,7 @@ export function postgresTrips(pool: Pool) {
           "UPDATE trips SET status = 'completed', final_sequence = $3 WHERE school_id = $1 AND id = $2",
           [actor.schoolId, tripId, command.finalSequence],
         );
+        await enqueue(client, actor.schoolId, tripId, 'trip_ended');
         return { status: 'completed' };
       });
     },
