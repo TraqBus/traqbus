@@ -14,7 +14,10 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
   await setup.query(`INSERT INTO schools VALUES ('s1');
     INSERT INTO school_members (school_id, user_id, role) VALUES
       ('s1','acct-1','dispatcher'), ('s1','acct-2','crew'), ('s1','acct-3','guardian'), ('s1','acct-3','crew');
-    UPDATE school_members SET revoked_at = now() WHERE user_id = 'acct-2'`);
+    UPDATE school_members SET revoked_at = now() WHERE user_id = 'acct-2';
+    INSERT INTO identities (issuer, subject, user_id) VALUES
+      ('https://idp.test','acct-1','acct-1'), ('https://idp.test','user_2abcClerk','acct-3'),
+      ('https://other-idp.test','acct-1','acct-1')`);
   const pool = new pg.Pool({ connectionString: schemaUrl(connectionString, schema) });
   t.after(() => pool.end());
   const req = headers => new Request('http://x/v1/trips', { headers });
@@ -56,6 +59,10 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
   assert.equal(await auth(bearer(await sign({}))), undefined, 'missing sub');
   assert.equal(await auth(req({ authorization: `Bearer ${token}`, 'traqbus-role': 'dispatcher' })), undefined, 'missing school');
   assert.equal(await auth(req({ 'traqbus-school': 's1', 'traqbus-role': 'dispatcher' })), undefined, 'missing token');
+  // Identity mapping: the provider subject resolves to our internal id; unmapped subjects fail.
+  assert.deepEqual(await auth(bearer(await sign({ sub: 'user_2abcClerk' }), 's1', 'guardian')),
+    { userId: 'acct-3', schoolId: 's1', role: 'guardian' }, 'provider subject maps to the internal user id');
+  assert.equal(await auth(bearer(await sign({ sub: 'acct-3' }), 's1', 'guardian')), undefined, 'an unmapped subject is not a user id');
 });
 
 test('oidcAuthenticate verifies azp when authorizedParties is set (Clerk no-aud path)', async t => {
@@ -64,7 +71,8 @@ test('oidcAuthenticate verifies azp when authorizedParties is set (Clerk no-aud 
   const { setup, schema, cleanup } = await setupSchema(connectionString);
   t.after(cleanup);
   await setup.query(`INSERT INTO schools VALUES ('s1');
-    INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','acct-1','dispatcher')`);
+    INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','acct-1','dispatcher');
+    INSERT INTO identities (issuer, subject, user_id) VALUES ('https://idp.test','acct-1','acct-1')`);
   const pool = new pg.Pool({ connectionString: schemaUrl(connectionString, schema) });
   t.after(() => pool.end());
   const a = await generateKeyPair('RS256');

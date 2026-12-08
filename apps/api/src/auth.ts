@@ -32,6 +32,18 @@ async function resolveActor(pool: Pool, { userId, schoolId, role }: Identity): P
   return rows[0] ? { userId, schoolId, role } : undefined;
 }
 
+// Map a verified (issuer, subject) to our internal user id and confirm membership in one
+// query. An unmapped subject is unauthenticated, never auto-provisioned.
+async function resolveIdentity(pool: Pool, issuer: string, subject: string, schoolId: string, role: SchoolActor['role']): Promise<SchoolActor | undefined> {
+  const { rows } = await pool.query<{ user_id: string }>(
+    `SELECT i.user_id FROM identities i
+     JOIN school_members m ON m.user_id = i.user_id
+     WHERE i.issuer = $1 AND i.subject = $2 AND m.school_id = $3 AND m.role = $4 AND m.revoked_at IS NULL`,
+    [issuer, subject, schoolId, role],
+  );
+  return rows[0] ? { userId: rows[0].user_id, schoolId, role } : undefined;
+}
+
 export type OidcConfig = {
   issuer: string;
   jwksUri: string;
@@ -42,7 +54,7 @@ export type OidcConfig = {
 };
 
 // Production identity: validate the OIDC token (issuer, RS256 signature, expiry,
-// and audience or azp), take the account from the validated subject, the active
+// and audience or azp), map the validated subject to our own user id, the active
 // school and role from headers. Membership is confirmed against the database.
 export function oidcAuthenticate(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGetKey): Authenticate {
   const keys = jwks ?? createRemoteJWKSet(new URL(config.jwksUri));
@@ -64,7 +76,8 @@ export function oidcAuthenticate(pool: Pool, config: OidcConfig, jwks?: JWTVerif
     }
     if (parties && !(typeof payload.azp === 'string' && parties.has(payload.azp))) return undefined;
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) return undefined;
-    return resolveActor(pool, { userId: payload.sub, schoolId, role: acting });
+    // jwtVerify already pinned payload.iss to config.issuer.
+    return resolveIdentity(pool, config.issuer, payload.sub, schoolId, acting);
   };
 }
 
