@@ -70,6 +70,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
   return {
     // Schools and roles of the signed-in user (school and role headers are ignored here).
     memberships: async (s: Session) => (await json<{ memberships: Membership[] }>(s, '/v1/me')).memberships,
+    // Dispatcher roster; truncated is true when the school has more than the 5000 returned.
+    listRoster: (s: Session) => json<{ students: Student[]; truncated?: boolean }>(s, '/v1/students'),
     listStudents: async (s: Session) => (await json<{ students: Student[] }>(s, '/v1/students')).students,
     listTrips: async (s: Session, serviceDate: string) =>
       (await json<{ trips: TripRow[] }>(s, `/v1/trips?serviceDate=${encodeURIComponent(serviceDate)}`)).trips,

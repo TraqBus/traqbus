@@ -127,7 +127,7 @@ paths:
           enum:
           - guardian
           - dispatcher
-        description: A guardian gets their linked students; a dispatcher gets the school roster (up to 5000). Crew is refused.
+        description: A guardian gets their linked students; a dispatcher gets the school roster, at most 5000, with truncated true when there are more. Crew is refused.
       responses:
         '200':
           description: The guardian's linked students in the active school.
@@ -150,6 +150,9 @@ paths:
                           type: string
                         rosterNumber:
                           type: string
+                  truncated:
+                    type: boolean
+                    description: Present and true only when a dispatcher's school has more than 5000 students.
         '401':
           $ref: '#/components/responses/Error401'
         '403':

@@ -72,14 +72,14 @@ describe('Admin app', () => {
     const editor = screen.getByRole('form', { name: 'Route editor' });
     await userEvent.type(within(editor).getByLabelText('Route name'), 'Morning B');
     await userEvent.click(within(editor).getByRole('button', { name: 'Add stop' }));
-    await userEvent.type(within(editor).getByLabelText('Stop name'), 'Park Gate');
-    await userEvent.type(within(editor).getByLabelText('Location'), 'near the park');
+    await userEvent.type(within(editor).getByLabelText('Stop 1 name'), 'Park Gate');
+    await userEvent.type(within(editor).getByLabelText('Stop 1 location'), 'near the park');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save route' }));
     expect(await screen.findByText(/needs a location like/)).toBeTruthy();
     expect(calls.some(c => c.method === 'PUT')).toBe(false);
 
-    await userEvent.clear(within(editor).getByLabelText('Location'));
-    await userEvent.type(within(editor).getByLabelText('Location'), '28.6139, 77.2090');
+    await userEvent.clear(within(editor).getByLabelText('Stop 1 location'));
+    await userEvent.type(within(editor).getByLabelText('Stop 1 location'), '28.6139, 77.2090');
     await userEvent.click(within(editor).getByRole('button', { name: 'Save route' }));
     expect(await screen.findByText('Saved Morning B.')).toBeTruthy();
     const put = calls.find(c => c.method === 'PUT');
@@ -106,9 +106,9 @@ describe('Admin app', () => {
         : { body: { route: { ...morning, version: 4, stops: [school] } } }) });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Park Gate' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove stop 1 (Park Gate)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save route' }));
-    const target = await screen.findByRole('combobox', { name: /kid move to/ });
+    const target = await screen.findByRole('combobox', { name: /roll 7 move to/ });
     expect((screen.getByRole('button', { name: 'Save route' }) as HTMLButtonElement).disabled).toBe(true);
     await userEvent.selectOptions(target, 's');
     await userEvent.click(screen.getByRole('button', { name: 'Save route' }));
@@ -122,7 +122,7 @@ describe('Admin app', () => {
       'PUT /v1/routes/id-1': (init?: RequestInit) => ({ body: { route: { ...JSON.parse(String(init?.body)), id: 'id-1', version: 1 } } }) });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Copy Morning A as the return route' }));
-    expect(await screen.findByText('Saved Morning A (return).')).toBeTruthy();
+    expect(await screen.findByText(/Created Morning A \(return\) with 1 students at the same stops/)).toBeTruthy();
     const puts = calls.filter(c => c.method === 'PUT');
     expect(puts[0].body).toMatchObject({ name: 'Morning A (return)', stops: [{ id: 's' }, { id: 'p' }] });
     expect(puts[0].body).not.toHaveProperty('version');
@@ -134,7 +134,59 @@ describe('Admin app', () => {
       'PUT /v1/routes/r1/assignments/kid': { studentId: 'kid', stopId: 's' } });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Stop for kid' }), 's');
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Stop for roll 7' }), 's');
     expect(calls.find(c => c.method === 'PUT')).toMatchObject({ url: '/v1/routes/r1/assignments/kid', body: { stopId: 's' } });
+  });
+  it('a route archived by someone else closes the editor on reload instead of failing forever', async () => {
+    let gone = false;
+    api({ ...base, '/v1/routes': () => ({ body: { routes: gone ? [] : [morning] } }), '/v1/routes/r1/assignments': { assignments: [] },
+      'PUT /v1/routes/r1': () => { gone = true; return { status: 409, body: { error: 'Route is archived; send restore: true to bring it back' } }; } });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save route' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload the latest version' }));
+    expect(await screen.findByText('This route was deleted or archived by someone else.')).toBeTruthy();
+    expect(screen.queryByRole('form', { name: 'Route editor' })).toBeNull();
+  });
+
+  it('delete reports archived, and names blocking students by roll number', async () => {
+    vi.stubGlobal('confirm', () => true);
+    let call = 0;
+    api({ ...base, '/v1/routes': { routes: [morning] },
+      'DELETE /v1/routes/r1': () => (++call === 1 ? { status: 409, body: { error: 'Unassign these students before deleting the route', students: [{ studentId: 'kid', stopId: 'p' }] } } : { body: { archived: true } }) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete Morning A' }));
+    expect(await screen.findByText('Move these students off Morning A first: roll 7.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Morning A' }));
+    expect(await screen.findByText('Morning A is archived (it has trip history).')).toBeTruthy();
+  });
+
+  it('a return copy whose students fail to copy says the route exists and students were not copied', async () => {
+    api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'kid', stopId: 'p' }] },
+      'PUT /v1/routes/id-1/assignments': () => ({ status: 500, body: { error: 'Unexpected error' } }),
+      'PUT /v1/routes/id-1': (init?: RequestInit) => ({ body: { route: { ...JSON.parse(String(init?.body)), id: 'id-1', version: 1 } } }) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy Morning A as the return route' }));
+    expect(await screen.findByText(/was created, but students were not copied/)).toBeTruthy();
+  });
+
+  it('bulk sets the filtered students, merging with the latest server assignments', async () => {
+    vi.stubGlobal('confirm', () => true);
+    const calls = api({ '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }, { studentId: 'k2', rosterNumber: '12' }, { studentId: 'k3', rosterNumber: '30' }] },
+      '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'k3', stopId: 'p' }] },
+      'PUT /v1/routes/r1/assignments': (init?: RequestInit) => ({ body: JSON.parse(String(init?.body)) }) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
+    await userEvent.type(await screen.findByLabelText('Find by roll number'), '1');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Set all 1 shown to/ }), 's');
+    await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await screen.findByText(/2 assigned/);
+    expect(calls.find(c => c.method === 'PUT')?.body).toEqual({ assignments: [{ studentId: 'k3', stopId: 'p' }, { studentId: 'k2', stopId: 's' }] });
+  });
+
+  it('says when the roster could not load', async () => {
+    api({ '/v1/students': () => ({ status: 500, body: {} }), '/v1/routes': { routes: [] } });
+    render(<App />);
+    expect(await screen.findByText(/Could not load the student list/)).toBeTruthy();
   });
 });

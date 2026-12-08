@@ -1,6 +1,6 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState, type FormEvent } from 'react';
-import { listStudents, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow } from './api.ts';
+import { listRoster, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow } from './api.ts';
 import { RoutesPanel } from './RoutesPanel.tsx';
 
 const STATUS_LABEL: Record<TripRow['status'], string> = {
@@ -26,9 +26,13 @@ export function App() {
   const [routes, setRoutes] = useState<Route[]>([]);
   const [routeId, setRouteId] = useState('');
   const [roster, setRoster] = useState<Student[]>([]);
+  const [rosterNote, setRosterNote] = useState('');
   useEffect(() => {
     let live = true;
-    listStudents(identity).then(s => { if (live) setRoster(s); }, () => { if (live) setRoster([]); });
+    listRoster(identity).then(
+      r => { if (live) { setRoster(r.students); setRosterNote(r.truncated ? 'Only the first 5000 students are shown.' : ''); } },
+      () => { if (live) { setRoster([]); setRosterNote('Could not load the student list; assignments are unavailable.'); } },
+    );
     return () => { live = false; };
   }, [identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -122,6 +126,7 @@ export function App() {
         )}
       </section>
 
+      {rosterNote && <p role="status" style={{ marginTop: 32, color: '#92400e' }}>{rosterNote}</p>}
       <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
     </main>
   );

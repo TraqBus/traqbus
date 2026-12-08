@@ -127,7 +127,7 @@ export function postgresTrips(pool: Pool) {
     async listStudentsForSchool(actor: SchoolActor) {
       requireRole(actor, 'dispatcher');
       const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(
-        'SELECT id AS "studentId", roster_number AS "rosterNumber" FROM students WHERE school_id = $1 ORDER BY roster_number COLLATE "C", id COLLATE "C" LIMIT 5000',
+        'SELECT id AS "studentId", roster_number AS "rosterNumber" FROM students WHERE school_id = $1 ORDER BY roster_number COLLATE "C", id COLLATE "C" LIMIT 5001',
         [actor.schoolId],
       );
       return rows;

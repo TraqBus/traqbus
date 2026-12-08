@@ -18,7 +18,7 @@ export type Identity = Session;
 
 export const publishTrip = (id: Identity, plan: Plan) => client.publishTrip(id, plan);
 export const listTrips = (id: Identity, serviceDate: string) => client.listTrips(id, serviceDate);
-export const listStudents = (id: Identity) => client.listStudents(id);
+export const listRoster = (id: Identity) => client.listRoster(id);
 export const listRoutes = (id: Identity) => client.listRoutes(id);
 export const putRoute = (id: Identity, routeId: string, edit: RouteEdit) => client.putRoute(id, routeId, edit);
 export const deleteRoute = (id: Identity, routeId: string) => client.deleteRoute(id, routeId);
