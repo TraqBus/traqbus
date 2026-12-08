@@ -11,6 +11,10 @@ export type Ais140Profile = {
   field: FieldMap;
   // Packets with their own layout (the emergency message differs from the location packet).
   byHeader?: Record<string, Partial<FieldMap>>;
+  // Replies some units expect before they keep sending (community reports, not the standard).
+  // Templates with {imei}; sent only to registered units. Unset = send nothing. Set per vendor
+  // from its protocol sheet or a packet capture, never guessed.
+  ack?: Partial<Record<'login' | 'health' | 'location' | 'emergency', string>>;
 };
 export type FieldMap = { header: number; packetStatus?: number; imei: number; gpsFix: number; date: number; time: number;
   datetime?: number; lat: number; latDir: number; lon: number; lonDir: number; speed: number; emergency?: number };
@@ -32,8 +36,8 @@ export const DEFAULT_PROFILE: Ais140Profile = {
 };
 
 export type Parsed =
-  | { kind: 'location'; imei: string; capturedAt: number; latitude: number; longitude: number; speedKmh: number | null; live: boolean; emergency: boolean }
-  | { kind: 'login' | 'health'; imei: string | null }
+  | { kind: 'location'; imei: string; capturedAt: number; latitude: number; longitude: number; speedKmh: number | null; live: boolean; emergency: boolean; fields: string[] }
+  | { kind: 'login' | 'health'; imei: string | null; fields: string[] }
   | { kind: 'ignored'; reason: string };
 
 const IMEI = /^\d{15}$/;
@@ -73,8 +77,9 @@ export function parsePacket(packet: string, profile: Ais140Profile = DEFAULT_PRO
   const f = body.split(',').map(s => s.trim());
   const header = (f[profile.field.header] ?? '').toUpperCase();
   const imeiAt = (i: number) => (IMEI.test(f[i] ?? '') ? f[i] : null);
-  if (profile.loginHeaders.includes(header)) return { kind: 'login', imei: f.find(v => IMEI.test(v)) ?? null };
-  if (profile.healthHeaders.includes(header)) return { kind: 'health', imei: f.find(v => IMEI.test(v)) ?? null };
+  const fields = f.slice(0, 64).map(v => v.slice(0, 64));
+  if (profile.loginHeaders.includes(header)) return { kind: 'login', imei: f.find(v => IMEI.test(v)) ?? null, fields };
+  if (profile.healthHeaders.includes(header)) return { kind: 'health', imei: f.find(v => IMEI.test(v)) ?? null, fields };
   if (!profile.locationHeaders.includes(header)) return { kind: 'ignored', reason: `header ${header}` };
   const p: FieldMap = { ...profile.field, ...profile.byHeader?.[header] };
   const imei = imeiAt(p.imei);
@@ -87,10 +92,12 @@ export function parsePacket(packet: string, profile: Ais140Profile = DEFAULT_PRO
   if (capturedAt === null || latitude === null || longitude === null) return { kind: 'ignored', reason: 'position' };
   if (latitude === 0 && longitude === 0) return { kind: 'ignored', reason: 'null island' };
   const speed = Number(f[p.speed]);
+  const speedOk = Number.isFinite(speed) && f[p.speed] !== '' && speed >= 0 && speed <= 400;
   return {
     kind: 'location', imei, capturedAt, latitude, longitude,
-    speedKmh: Number.isFinite(speed) && f[p.speed] !== '' ? speed : null,
+    speedKmh: speedOk ? speed : null,
     live: p.packetStatus === undefined || (f[p.packetStatus] ?? 'L').toUpperCase() !== 'H', // H = history (buffered) packet
     emergency: profile.emergencyHeaders.includes(header) || (p.emergency !== undefined && f[p.emergency] === '1'),
+    fields,
   };
 }

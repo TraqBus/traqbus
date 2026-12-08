@@ -9,7 +9,14 @@ import { TripProblem } from '../trips/postgres.ts';
 import { readBody, respond } from '../trips/http.ts';
 import { isId } from '../trips/validation.ts';
 
-export type Position = { capturedAt: number; latitude: number; longitude: number };
+// speedKmh and live are optional: adapters that know them pass them, the HTTPS path does not.
+export type Position = { capturedAt: number; latitude: number; longitude: number; speedKmh?: number | null; live?: boolean | null };
+export type DeviceEvent = {
+  kind: 'emergency' | 'health'; capturedAt: number | null; live: boolean;
+  latitude: number | null; longitude: number | null; fields: string[];
+};
+export type Capture = { remote: string; imei: string | null; packet: string; outcome: string };
+const CAPTURE_RETENTION = "interval '7 days'";
 export type Device = { schoolId: string; vehicleId: string };
 
 export const MAX_BATCH = 100;
@@ -31,6 +38,13 @@ export function isValidPosition(value: unknown, now = Date.now()): value is Posi
 }
 
 export function deviceStore(pool: Pool) {
+  // Last heard from, at most one write per device per 30 s.
+  const touch = async (deviceId: string) => {
+    await pool.query(
+      "UPDATE tracking_devices SET last_seen_at = now() WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < now() - interval '30 seconds')",
+      [deviceId],
+    );
+  };
   return {
     async authenticate(deviceId: string, secret: string): Promise<Device | undefined> {
       const { rows } = await pool.query<{ school_id: string; vehicle_id: string; secret_sha256: string }>(
@@ -55,15 +69,41 @@ export function deviceStore(pool: Pool) {
 
     async record(deviceId: string, device: Device, positions: Position[]) {
       const { rowCount } = await pool.query(
-        `INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude)
-         SELECT $1, $2, $3, p.captured_at, p.latitude, p.longitude
-         FROM unnest($4::bigint[], $5::float8[], $6::float8[]) AS p(captured_at, latitude, longitude)
+        `INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh, live)
+         SELECT $1, $2, $3, p.captured_at, p.latitude, p.longitude, p.speed_kmh, p.live
+         FROM unnest($4::bigint[], $5::float8[], $6::float8[], $7::real[], $8::boolean[]) AS p(captured_at, latitude, longitude, speed_kmh, live)
          ON CONFLICT (device_id, captured_at) DO NOTHING`,
         [deviceId, device.schoolId, device.vehicleId,
-          positions.map(p => p.capturedAt), positions.map(p => p.latitude), positions.map(p => p.longitude)],
+          positions.map(p => p.capturedAt), positions.map(p => p.latitude), positions.map(p => p.longitude),
+          positions.map(p => p.speedKmh ?? null), positions.map(p => p.live ?? null)],
       );
       const accepted = rowCount ?? 0;
+      await touch(deviceId);
       return { accepted, duplicates: positions.length - accepted };
+    },
+
+    touch,
+
+    // Panic and health packets. A replayed (buffered) emergency is stored once.
+    async recordEvent(deviceId: string, device: Device, event: DeviceEvent): Promise<boolean> {
+      const { rowCount } = await pool.query(
+        `INSERT INTO device_events (device_id, school_id, vehicle_id, kind, captured_at, live, latitude, longitude, fields)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ON CONFLICT (device_id, captured_at) WHERE kind = 'emergency' DO NOTHING`,
+        [deviceId, device.schoolId, device.vehicleId, event.kind, event.capturedAt, event.live, event.latitude, event.longitude, event.fields],
+      );
+      await touch(deviceId);
+      return (rowCount ?? 0) > 0;
+    },
+
+    async capture(entry: Capture) {
+      await pool.query('INSERT INTO gateway_captures (remote, imei, packet, outcome) VALUES ($1, $2, $3, $4)',
+        [entry.remote.slice(0, 100), entry.imei, entry.packet.slice(0, 2048), entry.outcome.slice(0, 100)]);
+    },
+
+    async purgeCaptures(): Promise<number> {
+      const { rowCount } = await pool.query(`DELETE FROM gateway_captures WHERE received_at < now() - ${CAPTURE_RETENTION}`);
+      return rowCount ?? 0;
     },
   };
 }

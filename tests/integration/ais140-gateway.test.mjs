@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import pg from 'pg';
 import { deviceStore } from '../../apps/api/src/devices/ingest.ts';
 import { createGateway } from '../../apps/api/src/gateway/server.ts';
+import { DEFAULT_PROFILE } from '../../apps/api/src/gateway/ais140.ts';
 import { buildEpb, buildPacket } from '../../scripts/ais140-sim.mjs';
 import { setupSchema, schemaUrl } from '../helpers/db.mjs';
 
@@ -88,7 +89,7 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     socket.write(buildEpb({ imei: IMEI, at: Date.now() - 100, lat: 26.97, lon: 75.8 }) + '\r\n');
     socket.end(); // positions still flush when the unit hangs up
     await once(socket, 'close');
-    await wait(100);
+    for (let i = 0; i < 40 && !events.some(e => e.msg === 'emergency'); i++) await wait(25);
     assert.deepEqual(events.filter(e => e.msg === 'emergency').map(e => [e.imei, e.schoolId, e.vehicleId]), [[IMEI, 's1', 'v1']]);
     assert((await positions()).some(([, lat]) => lat === 26.97));
   });
@@ -131,5 +132,67 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     await once(socket, 'close');
     await new Promise(resolve => locked.close(resolve));
     assert(events.some(e => e.msg === 'rejected address'));
+  });
+
+  await t.test('telemetry: speed and live flag, panic stored once, health kept raw, last seen, acks, capture', async st => {
+    const g = createGateway(deviceStore(pool), {
+      flushMs: 20, captureUntil: Date.now() + 60_000, onEvent: e => events.push(e),
+      profile: { ...DEFAULT_PROFILE, ack: { login: '$LGN,OK,{imei}*\r\n', emergency: '$EPB,ACK,{imei}*\r\n' } },
+    });
+    st.after(() => new Promise(resolve => { socket?.destroy(); g.close(resolve); }));
+    let socket;
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const at = Math.floor(Date.now() / 1000) * 1000 - 5_000;
+    socket = connect(g.address().port, '127.0.0.1');
+    sockets.push(socket);
+    await once(socket, 'connect');
+    const replies = [];
+    socket.setEncoding('latin1');
+    socket.on('data', d => replies.push(d));
+    socket.write('$LGN,TRQ,' + IMEI + ',1.0*\r\n'
+      + '$HLM,TRQ,1.0,' + IMEI + ',87,20,0.1,60,10,0000,00,1.2,3.4*\r\n'
+      + buildPacket({ imei: IMEI, at: at - 400_000, lat: 26.71, lon: 75.8, speed: 41.5 }) + '\r\n'
+      + buildEpb({ imei: IMEI, at: at - 300_000, lat: 26.72, lon: 75.8 }) + '\r\n'
+      + buildEpb({ imei: IMEI, at: at - 300_000, lat: 26.72, lon: 75.8 }) + '\r\n' // replayed: stored once
+      + '$XYZ,junk*\r\n');
+    await wait(300);
+    const q = async sql => (await setup.query(sql.replaceAll('S.', `"${schema}".`))).rows;
+    const [pos] = await q(`SELECT speed_kmh, live FROM S.vehicle_positions WHERE latitude = 26.71`);
+    assert.deepEqual(pos, { speed_kmh: 41.5, live: true });
+    const ev = await q(`SELECT kind, live, captured_at::bigint AS at, fields[1] AS head FROM S.device_events WHERE kind = 'health' OR captured_at = ${at - 300_000} ORDER BY id`);
+    assert.deepEqual(ev.map(e => [e.kind, e.head]), [['health', 'HLM'], ['emergency', 'EPB']], 'health kept raw; replayed panic stored once');
+    assert.equal(Number(ev[1].at), at - 300_000);
+    const [dev] = await q(`SELECT last_seen_at FROM S.tracking_devices WHERE id = '${IMEI}'`);
+    assert(dev.last_seen_at, 'last seen recorded');
+    assert.equal(replies.join(''), '$LGN,OK,' + IMEI + '*\r\n' + '$EPB,ACK,' + IMEI + '*\r\n$EPB,ACK,' + IMEI + '*\r\n', 'acks only where the profile defines them');
+    const caps = await q(`SELECT imei, outcome FROM S.gateway_captures ORDER BY id`);
+    assert.deepEqual(caps.map(c => c.outcome), ['login', 'health', 'location', 'location', 'location', 'ignored: header XYZ']);
+    assert.equal(caps.at(-1).imei, IMEI, 'unparsed packets are tagged with the bound unit');
+    socket.end();
+    await once(socket, 'close');
+  });
+
+  await t.test('capture also records packets from unknown units, and stops at its limit', async st => {
+    const seen = [];
+    const g = createGateway(deviceStore(pool), { captureUntil: Date.now() + 60_000, maxCaptures: 1, onEvent: e => seen.push(e) });
+    st.after(() => new Promise(resolve => g.close(resolve)));
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const before = Number((await setup.query(`SELECT count(*) FROM "${schema}".gateway_captures`)).rows[0].count);
+    const socket = connect(g.address().port, '127.0.0.1');
+    sockets.push(socket);
+    await once(socket, 'connect');
+    socket.write(buildPacket({ imei: '869999999999999', at: Date.now() - 1000, lat: 1, lon: 1 }) + '\r\n');
+    await once(socket, 'close');
+    const g2 = connect(g.address().port, '127.0.0.1');
+    sockets.push(g2);
+    await once(g2, 'connect');
+    g2.write(buildPacket({ imei: '869999999999998', at: Date.now() - 1000, lat: 1, lon: 1 }) + '\r\n');
+    await once(g2, 'close');
+    await wait(50);
+    const rows = (await setup.query(`SELECT imei, outcome FROM "${schema}".gateway_captures ORDER BY id OFFSET ${before}`)).rows;
+    assert.deepEqual(rows, [{ imei: '869999999999999', outcome: 'location' }]);
+    assert(seen.some(e => e.msg === 'capture stopped' && e.reason === 'limit'));
   });
 });

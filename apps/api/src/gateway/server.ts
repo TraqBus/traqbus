@@ -1,5 +1,5 @@
 import { createServer, type Server, type Socket } from 'node:net';
-import { isValidPosition, MAX_BATCH, type Device, type Position } from '../devices/ingest.ts';
+import { isValidPosition, MAX_BATCH, type Capture, type Device, type DeviceEvent, type Position } from '../devices/ingest.ts';
 import { DEFAULT_PROFILE, parsePacket, type Ais140Profile } from './ais140.ts';
 import { PacketFramer } from './framing.ts';
 
@@ -8,12 +8,18 @@ import { PacketFramer } from './framing.ts';
 export type GatewayStore = {
   findAis140(imei: string): Promise<Device | undefined>;
   record(deviceId: string, device: Device, positions: Position[]): Promise<{ accepted: number; duplicates: number }>;
+  // Optional, so a minimal store (tests, a position-only adapter) still works.
+  recordEvent?(deviceId: string, device: Device, event: DeviceEvent): Promise<boolean>;
+  touch?(deviceId: string): Promise<void>;
+  capture?(entry: Capture): Promise<void>;
 };
 export type GatewayEvent =
   | { msg: 'unknown device'; imei: string; remote: string }
   | { msg: 'device switched imei'; from: string; to: string }
   | { msg: 'device revoked'; imei: string }
   | { msg: 'emergency'; imei: string; schoolId: string; vehicleId: string; capturedAt: number }
+  | { msg: 'event store failed'; imei: string; kind: string; error: string }
+  | { msg: 'capture stopped'; captured: number; reason: string }
   | { msg: 'store failed'; imei: string; error: string }
   | { msg: 'lookup failed'; error: string }
   | { msg: 'rejected address'; remote: string }
@@ -33,6 +39,9 @@ export type GatewayOptions = {
   flushMs?: number;
   unknownCacheMs?: number;    // negative cache, so unknown IMEIs cannot hammer the database
   allowAddresses?: Set<string>;
+  captureUntil?: number;      // record raw packets until this time (ms); off when unset
+  maxCaptures?: number;       // per process, so a forgotten switch cannot fill the database
+  maxHealthPerMinute?: number;
   now?: () => number;
   onEvent?: (event: GatewayEvent) => void;
 };
@@ -41,7 +50,23 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
   const { profile = DEFAULT_PROFILE, maxConnections = 5000, maxPerAddress = 50, bindTimeoutMs = 60_000,
     idleMs = 5 * 60_000, maxLifetimeMs = 6 * 60 * 60_000, recheckMs = 5 * 60_000, maxPositionsPerMinute = 120, maxHistoryPerMinute = 3000,
     maxQueuedPackets = 500, flushMs = 1000, unknownCacheMs = 60_000, allowAddresses, now = Date.now,
-    onEvent = () => {} } = options;
+    captureUntil, maxCaptures = 20_000, maxHealthPerMinute = 30, onEvent = () => {} } = options;
+  let captured = 0;
+  let captureOn = captureUntil !== undefined && store.capture !== undefined;
+  // Capture never blocks or breaks ingest: failures and the cap just switch it off.
+  const capture = (entry: Capture) => {
+    if (!captureOn) return;
+    if (now() > (captureUntil ?? 0) || captured >= maxCaptures) {
+      captureOn = false;
+      onEvent({ msg: 'capture stopped', captured, reason: captured >= maxCaptures ? 'limit' : 'expired' });
+      return;
+    }
+    captured++;
+    store.capture!(entry).catch(error => {
+      captureOn = false;
+      onEvent({ msg: 'capture stopped', captured, reason: String(error) });
+    });
+  };
   const perAddress = new Map<string, number>();
   const unknown = new Map<string, number>(); // imei -> expiry
   const server = createServer(socket => handle(socket));
@@ -89,7 +114,20 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
     let stored = 0;
     let queued = 0;
     let paused = false;
-    let window = { start: now(), live: 0, history: 0 };
+    let window = { start: now(), live: 0, history: 0, health: 0 };
+    const ack = (kind: 'login' | 'health' | 'location' | 'emergency') => {
+      const template = profile.ack?.[kind];
+      if (template && bound && !closed) socket.write(template.split('{imei}').join(bound.imei));
+    };
+    const saveEvent = async (event: DeviceEvent): Promise<boolean> => {
+      if (!bound || !store.recordEvent) return false;
+      try {
+        return await store.recordEvent(bound.imei, bound.device, event);
+      } catch (error) {
+        onEvent({ msg: 'event store failed', imei: bound.imei, kind: event.kind, error: String(error) });
+        return false;
+      }
+    };
     let work: Promise<void> = Promise.resolve();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;   // the socket is gone (timers stop)
@@ -119,6 +157,8 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         queued--;
         if (rejected) continue;
         const parsed = parsePacket(packet, profile);
+        capture({ remote, imei: parsed.kind === 'ignored' ? bound?.imei ?? null : parsed.imei ?? bound?.imei ?? null, packet,
+          outcome: parsed.kind === 'ignored' ? `ignored: ${parsed.reason}` : parsed.kind });
         if (parsed.kind === 'ignored') { drop(parsed.reason); continue; }
         // A unit without a GPS fix still logs in and sends health packets: bind on those too,
         // so it is not disconnected in a loop while it waits for satellites.
@@ -127,6 +167,15 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
             const device = await lookup(parsed.imei);
             if (!device) { onEvent({ msg: 'unknown device', imei: parsed.imei, remote }); close(); continue; }
             bound = { imei: parsed.imei, device, checkedAt: now() };
+          }
+          if (!bound || (parsed.imei && parsed.imei !== bound.imei)) continue;
+          ack(parsed.kind);
+          if (parsed.kind === 'health') {
+            if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0 };
+            if (++window.health > maxHealthPerMinute) { drop('rate limit'); continue; }
+            await saveEvent({ kind: 'health', capturedAt: null, live: true, latitude: null, longitude: null, fields: parsed.fields });
+          } else if (store.touch) {
+            await store.touch(bound.imei).catch(() => {});
           }
           continue;
         }
@@ -150,11 +199,19 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         }
         const position = { capturedAt: parsed.capturedAt, latitude: parsed.latitude, longitude: parsed.longitude };
         if (!isValidPosition(position, now())) { drop('invalid position'); continue; }
-        if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0 };
+        if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0 };
         if (parsed.live ? ++window.live > maxPositionsPerMinute : ++window.history > maxHistoryPerMinute) { drop('rate limit'); continue; }
-        // Only a live panic is an alarm; a buffered (history) one is a record of the past.
-        if (parsed.emergency && parsed.live) onEvent({ msg: 'emergency', imei: bound.imei, ...bound.device, capturedAt: parsed.capturedAt });
-        pending.push(position);
+        // Every panic is recorded (a buffered one is still evidence); only a live one is an alarm,
+        // raised before the database write so a slow or failing database cannot delay it.
+        if (parsed.emergency) {
+          if (parsed.live) onEvent({ msg: 'emergency', imei: bound.imei, ...bound.device, capturedAt: parsed.capturedAt });
+          await saveEvent({ kind: 'emergency', capturedAt: parsed.capturedAt, live: parsed.live,
+            latitude: parsed.latitude, longitude: parsed.longitude, fields: parsed.fields });
+          ack('emergency');
+        } else {
+          ack('location');
+        }
+        pending.push({ ...position, speedKmh: parsed.speedKmh, live: parsed.live });
         if (pending.length >= MAX_BATCH) await flush();
       }
       if (paused && queued < maxQueuedPackets / 2 && !closed) { paused = false; socket.resume(); }

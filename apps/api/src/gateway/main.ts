@@ -13,7 +13,17 @@ const allow = process.env.GATEWAY_ALLOW_ADDRESSES?.split(',').map(s => s.trim())
 const pool = new pg.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5) });
 // An idle client error must not crash the process; queries report their own failures.
 pool.on('error', error => log('error', { msg: 'pool error', error: String(error) }));
-const server = createGateway(deviceStore(pool), {
+const store = deviceStore(pool);
+// Raw packet capture for a new vendor: set GATEWAY_CAPTURE_UNTIL to an ISO time a few hours ahead.
+const captureUntil = process.env.GATEWAY_CAPTURE_UNTIL ? Date.parse(process.env.GATEWAY_CAPTURE_UNTIL) : undefined;
+if (captureUntil !== undefined && Number.isNaN(captureUntil)) throw new Error('GATEWAY_CAPTURE_UNTIL must be an ISO time');
+if (captureUntil) log('warn', { msg: 'packet capture on', until: new Date(captureUntil).toISOString() });
+// Captures hold positions: keep them 7 days only.
+const purge = () => store.purgeCaptures().then(n => { if (n) log('info', { msg: 'captures purged', rows: n }); }, error => log('error', { msg: 'capture purge failed', error: String(error) }));
+void purge();
+setInterval(purge, 6 * 60 * 60_000).unref();
+const server = createGateway(store, {
+  captureUntil,
   allowAddresses: allow?.length ? new Set(allow) : undefined,
   onEvent: event => log(event.msg === 'emergency' ? 'warn' : 'info', event),
 });

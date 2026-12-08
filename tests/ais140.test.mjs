@@ -29,7 +29,11 @@ test('framer bounds memory for a packet that never ends', () => {
 
 test('parses a live location packet in the default profile', () => {
   const parsed = parsePacket(buildPacket({ imei: IMEI, at, lat: 26.912345, lon: 75.787321 }));
-  assert.deepEqual(parsed, { kind: 'location', imei: IMEI, capturedAt: at, latitude: 26.912345, longitude: 75.787321, speedKmh: 32.5, live: true, emergency: false });
+  const { fields, ...rest } = parsed;
+  assert.deepEqual(rest, { kind: 'location', imei: IMEI, capturedAt: at, latitude: 26.912345, longitude: 75.787321, speedKmh: 32.5, live: true, emergency: false });
+  assert.equal(fields[0], 'NRM', 'raw fields kept for event records');
+  assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 1, lon: 1, speed: 999 })).speedKmh, null, 'impossible speed dropped, position kept');
+  assert.deepEqual(parsePacket('$HLM,TRQ,' + IMEI + ',87*').fields, ['HLM', 'TRQ', IMEI, '87']);
 });
 
 test('history, emergency, hemisphere and header kinds', () => {
