@@ -1,0 +1,217 @@
+import { Camera, Map, Marker } from '@maplibre/maplibre-react-native';
+import * as Notifications from 'expo-notifications';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, AppState, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ApiError, type Snapshot, type Student } from '../../../packages/api-client/src/index.ts';
+import { api, guardianSession, MAP_STYLE } from './api.ts';
+import { registerForPush, unregisterPush, type PushState } from './push.ts';
+import { color, radius, space, type } from './theme.ts';
+import { ageText, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
+
+const today = () => new Date().toLocaleDateString('en-CA');
+const TONE = { live: color.accent, warn: color.warn, idle: color.muted } as const;
+type Route = { studentId: string; tripId?: string };
+
+function errorText(error: unknown): string {
+  if (error instanceof ApiError) return error.status === 401 ? 'Please sign in again.' : `Something went wrong (${error.status}).`;
+  return 'No connection. Retrying.';
+}
+
+function BusMarker({ tone }: { tone: string }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.timing(v, { toValue: 1, duration: 1800, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return (
+    <View style={styles.markerWrap}>
+      <Animated.View style={[styles.markerRing, { backgroundColor: tone, opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 2.4] }) }] }]} />
+      <View style={[styles.markerDot, { backgroundColor: tone }]}><Text style={styles.markerGlyph}>B</Text></View>
+    </View>
+  );
+}
+
+function TripScreen({ school, user, route, onBack }: { school: string; user: string; route: Route; onBack: () => void }) {
+  const session = guardianSession(school, user);
+  const [tripId, setTripId] = useState<string | null | undefined>(route.tripId);
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [fetchedAt, setFetchedAt] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (route.tripId) return;
+    api.listTrips(session, today()).then(trips => setTripId(pickTrip(trips, route.studentId)?.tripId ?? null), e => setError(errorText(e)));
+  }, [route.studentId, route.tripId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!tripId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = AppState.currentState === 'active';
+    let cancelled = false;
+    const tick = async () => {
+      if (cancelled || !active) return;
+      let next = 5000;
+      try {
+        const snap = await api.getSnapshot(session, tripId, route.studentId);
+        if (cancelled) return;
+        setSnapshot(snap);
+        setFetchedAt(Date.now());
+        setError(null);
+        next = pollInterval(snap);
+      } catch (e) {
+        setError(errorText(e));
+      }
+      if (next > 0) timer = setTimeout(tick, next);
+    };
+    void tick();
+    // No polling in the background; resume immediately when the parent comes back.
+    const sub = AppState.addEventListener('change', state => {
+      const wasActive = active;
+      active = state === 'active';
+      if (active && !wasActive) { clearTimeout(timer); void tick(); }
+    });
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    return () => { cancelled = true; clearTimeout(timer); clearInterval(clock); sub.remove(); };
+  }, [tripId, route.studentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const f = snapshot ? FRESHNESS[snapshot.freshness] : null;
+  const tone = f ? TONE[f.tone] : color.muted;
+  const point = snapshot?.latest && snapshot.freshness !== 'completed' ? snapshot.latest : null;
+  return (
+    <View style={styles.screen}>
+      {point ? (
+        <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} attribution>
+          <Camera center={[point.longitude, point.latitude]} zoom={15} duration={900} easing="ease" />
+          <Marker lngLat={[point.longitude, point.latitude]} anchor="center"><BusMarker tone={tone} /></Marker>
+        </Map>
+      ) : (
+        <View style={[StyleSheet.absoluteFill, styles.mapEmpty]}>
+          {tripId === undefined || (tripId && !snapshot) ? <ActivityIndicator color={color.accent} /> : (
+            <Text style={styles.emptyText}>{tripId === null ? 'No bus trip for your child today.' : f?.label}</Text>
+          )}
+        </View>
+      )}
+      <SafeAreaView pointerEvents="box-none" style={styles.overlay}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={styles.back}><Text style={styles.backText}>Back</Text></Pressable>
+      </SafeAreaView>
+      <View style={styles.sheet}>
+        <View style={styles.sheetHandle} />
+        {f && (
+          <View style={styles.row}>
+            <View style={[styles.dot, { backgroundColor: tone }]} />
+            <Text accessibilityLiveRegion="polite" style={[styles.status, { color: tone }]}>{f.label}</Text>
+          </View>
+        )}
+        {snapshot && <Text style={styles.muted}>{ageText(snapshot, fetchedAt, now) ?? (snapshot.status === 'completed' ? 'Your child\'s bus has finished this trip.' : 'We will notify you when the bus starts.')}</Text>}
+        {snapshot?.freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>The bus has not sent its location recently. It may be in a low-signal area.</Text>}
+        {point && <Text style={styles.source}>Source: {point.source === 'device' ? 'bus GPS unit' : 'crew phone'}</Text>}
+        {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      </View>
+    </View>
+  );
+}
+
+export default function App() {
+  const [school, setSchool] = useState('school-a');
+  const [user, setUser] = useState('guardian-a1');
+  const [students, setStudents] = useState<Student[] | null>(null);
+  const [route, setRoute] = useState<Route | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [push, setPush] = useState<PushState | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setStudents(await api.listStudents(guardianSession(school, user)));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [school, user]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    const session = guardianSession(school, user);
+    void registerForPush(session).then(setPush);
+    return () => { void unregisterPush(session); };
+  }, [school, user]);
+
+  // Tapping "Bus has started" opens that trip directly, including from a cold start.
+  useEffect(() => {
+    const open = (data: unknown) => { const r = routeFromNotification(data); if (r) setRoute(r); };
+    void Notifications.getLastNotificationResponseAsync().then(r => r && open(r.notification.request.content.data));
+    const sub = Notifications.addNotificationResponseReceivedListener(r => open(r.notification.request.content.data));
+    return () => sub.remove();
+  }, []);
+
+  if (route) return <><StatusBar style="light" /><TripScreen school={school} user={user} route={route} onBack={() => setRoute(null)} /></>;
+  return (
+    <SafeAreaView style={styles.screen}>
+      <StatusBar style="light" />
+      <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={color.accent} />}>
+        <Text style={styles.brand}>Traqbus</Text>
+        {__DEV__ && (
+          <View style={styles.devRow}>
+            <TextInput style={styles.input} value={school} onChangeText={setSchool} autoCapitalize="none" accessibilityLabel="School" />
+            <TextInput style={styles.input} value={user} onChangeText={setUser} autoCapitalize="none" accessibilityLabel="User" />
+          </View>
+        )}
+        {push === 'denied' && <Text style={styles.notice}>Notifications are off. Turn them on in Settings to hear when the bus starts.</Text>}
+        {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        <Text style={styles.title}>Your children</Text>
+        {students === null && loading && <ActivityIndicator color={color.accent} />}
+        {students?.length === 0 && <Text style={styles.muted}>No children are linked to this account yet. Ask the school office to add you.</Text>}
+        {students?.map(s => (
+          <Pressable key={s.studentId} accessibilityRole="button" accessibilityLabel={`Track bus for roll number ${s.rosterNumber}`}
+            onPress={() => setRoute({ studentId: s.studentId })}
+            style={({ pressed }) => [styles.card, { transform: [{ scale: pressed ? 0.98 : 1 }], opacity: pressed ? 0.85 : 1 }]}>
+            <View style={styles.avatar}><Text style={styles.avatarText}>{s.rosterNumber.slice(0, 2)}</Text></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>Roll no. {s.rosterNumber}</Text>
+              <Text style={styles.muted}>Tap to see the bus</Text>
+            </View>
+            <Text style={styles.chevron}>{'>'}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.bg },
+  list: { padding: space(3), gap: space(2) },
+  brand: { color: color.text, fontSize: type.hero, fontWeight: '800', letterSpacing: 0.3, marginTop: space(2) },
+  devRow: { flexDirection: 'row', gap: space(1) },
+  input: { flex: 1, backgroundColor: color.surface, color: color.text, borderRadius: radius.md, paddingHorizontal: space(2), height: 44, borderWidth: 1, borderColor: color.line },
+  title: { color: color.text, fontSize: type.title, fontWeight: '700', marginTop: space(1) },
+  card: { flexDirection: 'row', alignItems: 'center', gap: space(2), backgroundColor: color.surface, borderRadius: radius.lg, padding: space(2.5), borderWidth: 1, borderColor: color.line },
+  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: color.raised, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: color.accent, fontWeight: '800', fontSize: type.body },
+  cardTitle: { color: color.text, fontSize: type.body, fontWeight: '700' },
+  chevron: { color: color.muted, fontSize: type.title },
+  muted: { color: color.muted, fontSize: type.small, marginTop: 2 },
+  notice: { color: color.warn, fontSize: type.small },
+  error: { color: color.danger, fontSize: type.small, marginTop: space(1) },
+  mapEmpty: { alignItems: 'center', justifyContent: 'center', padding: space(4) },
+  emptyText: { color: color.muted, fontSize: type.body, textAlign: 'center' },
+  overlay: { position: 'absolute', top: 0, left: 0, right: 0 },
+  back: { margin: space(2), alignSelf: 'flex-start', backgroundColor: 'rgba(20,26,34,0.92)', borderRadius: radius.pill, paddingHorizontal: space(2.5), paddingVertical: space(1.5), borderWidth: 1, borderColor: color.line },
+  backText: { color: color.text, fontWeight: '700' },
+  sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,26,34,0.96)', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space(3), paddingBottom: space(5), borderTopWidth: 1, borderColor: color.line, gap: space(0.5) },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: color.line, marginBottom: space(1.5) },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space(1) },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  status: { fontSize: type.title, fontWeight: '800' },
+  source: { color: color.muted, fontSize: 12, marginTop: space(1) },
+  markerWrap: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
+  markerRing: { position: 'absolute', width: 36, height: 36, borderRadius: 18 },
+  markerDot: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: color.bg },
+  markerGlyph: { color: color.accentText, fontWeight: '900' },
+});

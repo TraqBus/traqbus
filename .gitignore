@@ -4,3 +4,4 @@ node_modules/
 !.env.example
 .expo/
 apps/crew-mobile/dist/
+apps/parent-mobile/dist/
