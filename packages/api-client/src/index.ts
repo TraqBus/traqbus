@@ -98,6 +98,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     deleteRoute: (s: Session, routeId: string) => json<{ deleted?: boolean; archived?: boolean }>(s, route(routeId), 'DELETE'),
     listAssignments: async (s: Session, routeId: string) =>
       (await json<{ assignments: StopAssignment[] }>(s, `${route(routeId)}/assignments`)).assignments,
+    putAssignments: async (s: Session, routeId: string, assignments: StopAssignment[]) =>
+      (await json<{ assignments: StopAssignment[] }>(s, `${route(routeId)}/assignments`, 'PUT', { assignments })).assignments,
     assignStudent: (s: Session, routeId: string, studentId: string, stopId: string) =>
       json<StopAssignment>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'PUT', { stopId }),
     unassignStudent: (s: Session, routeId: string, studentId: string) =>

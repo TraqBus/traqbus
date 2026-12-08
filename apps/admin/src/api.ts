@@ -18,6 +18,17 @@ export type Identity = Session;
 
 export const publishTrip = (id: Identity, plan: Plan) => client.publishTrip(id, plan);
 export const listTrips = (id: Identity, serviceDate: string) => client.listTrips(id, serviceDate);
+export const listStudents = (id: Identity) => client.listStudents(id);
+export const listRoutes = (id: Identity) => client.listRoutes(id);
+export const putRoute = (id: Identity, routeId: string, edit: RouteEdit) => client.putRoute(id, routeId, edit);
+export const deleteRoute = (id: Identity, routeId: string) => client.deleteRoute(id, routeId);
+export const listAssignments = (id: Identity, routeId: string) => client.listAssignments(id, routeId);
+export const putAssignments = (id: Identity, routeId: string, a: StopAssignment[]) => client.putAssignments(id, routeId, a);
+export const assignStudent = (id: Identity, routeId: string, studentId: string, stopId: string) => client.assignStudent(id, routeId, studentId, stopId);
+export const unassignStudent = (id: Identity, routeId: string, studentId: string) => client.unassignStudent(id, routeId, studentId);
+export { ApiError } from '../../../packages/api-client/src/index.ts';
+export type { Route, RouteEdit, RouteStop, StopAssignment, Student } from '../../../packages/api-client/src/index.ts';
+import type { RouteEdit, StopAssignment } from '../../../packages/api-client/src/index.ts';
 
 export type { Membership } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).

@@ -124,6 +124,14 @@ export function postgresTrips(pool: Pool) {
     // The students a guardian is currently linked to in their school, for child
     // selection. A removed link drops the student; membership is already confirmed
     // by authenticate.
+    async listStudentsForSchool(actor: SchoolActor) {
+      requireRole(actor, 'dispatcher');
+      const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(
+        'SELECT id AS "studentId", roster_number AS "rosterNumber" FROM students WHERE school_id = $1 ORDER BY roster_number COLLATE "C", id COLLATE "C" LIMIT 5000',
+        [actor.schoolId],
+      );
+      return rows;
+    },
     async listStudentsForGuardian(actor: SchoolActor) {
       requireRole(actor, 'guardian');
       const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(

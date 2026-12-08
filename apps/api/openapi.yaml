@@ -115,8 +115,8 @@ paths:
           $ref: '#/components/responses/Error500'
   /v1/students:
     get:
-      operationId: listGuardianStudents
-      summary: List the signed-in guardian's linked students
+      operationId: listStudents
+      summary: List students (a guardian's linked children, or the school roster for a dispatcher)
       parameters:
       - $ref: '#/components/parameters/School'
       - name: traqbus-role
@@ -126,7 +126,8 @@ paths:
           type: string
           enum:
           - guardian
-        description: Only a guardian may list their linked students.
+          - dispatcher
+        description: A guardian gets their linked students; a dispatcher gets the school roster (up to 5000). Crew is refused.
       responses:
         '200':
           description: The guardian's linked students in the active school.

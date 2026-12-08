@@ -1,6 +1,7 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
-import { useState, type FormEvent } from 'react';
-import { listTrips, publishTrip, type Identity, type TripRow } from './api.ts';
+import { useEffect, useState, type FormEvent } from 'react';
+import { listStudents, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow } from './api.ts';
+import { RoutesPanel } from './RoutesPanel.tsx';
 
 const STATUS_LABEL: Record<TripRow['status'], string> = {
   scheduled: 'Scheduled',
@@ -22,6 +23,14 @@ export function App() {
   const [error, setError] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [routes, setRoutes] = useState<Route[]>([]);
+  const [routeId, setRouteId] = useState('');
+  const [roster, setRoster] = useState<Student[]>([]);
+  useEffect(() => {
+    let live = true;
+    listStudents(identity).then(s => { if (live) setRoster(s); }, () => { if (live) setRoster([]); });
+    return () => { live = false; };
+  }, [identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onPublish(event: FormEvent) {
     event.preventDefault();
@@ -31,7 +40,7 @@ export function App() {
     setError('');
     try {
       const students = studentIds.split(',').map(s => s.trim()).filter(Boolean);
-      const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students });
+      const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students, ...(routeId ? { routeId } : {}) });
       if (result.status === 201) setMessage(`Published trip ${result.body.tripId} (confirmed).`);
       else if (result.status === 200) setMessage(`Identical trip already published (${result.body.tripId}).`);
       else setError(result.body.error ?? `Publish failed (${result.status}).`);
@@ -79,6 +88,12 @@ export function App() {
           <label>Service date <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} required /></label>{' '}
           <label>Crew <input value={crewId} onChange={e => setCrewId(e.target.value)} required /></label>{' '}
           <label>Students <input value={studentIds} onChange={e => setStudentIds(e.target.value)} required /></label>{' '}
+          <label>Route{' '}
+            <select value={routeId} onChange={e => setRouteId(e.target.value)}>
+              <option value="">No route (no stop ETAs)</option>
+              {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>{' '}
           <button type="submit" disabled={publishing}>{publishing ? 'Publishing…' : 'Publish'}</button>
         </form>
         <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{message}</p>
@@ -106,6 +121,8 @@ export function App() {
           </table>
         )}
       </section>
+
+      <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
     </main>
   );
 }

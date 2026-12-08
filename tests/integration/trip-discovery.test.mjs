@@ -72,7 +72,9 @@ test('dated-trip discovery: role scoping, aggregation, and revocation', async t 
   assert.deepEqual((await students('g2', 'guardian')).students,
     [{ studentId: 'stu3', rosterNumber: '3' }, { studentId: 'stuoff', rosterNumber: '9' }], 'includes all linked students, even off-roster');
   assert.deepEqual(await students('gnolink', 'guardian'), { status: 200, students: [] }, 'a guardian with no links gets an empty list');
-  assert.equal((await students('disp', 'dispatcher')).status, 403, 'dispatcher cannot list students');
+  const roster = await students('disp', 'dispatcher');
+  assert.equal(roster.status, 200, 'dispatcher lists the school roster');
+  assert.deepEqual(roster.students.map(s => s.studentId), ['stu1', 'stu2', 'stu3', 'stuoff'], 'whole school, roster order');
   assert.equal((await students('c1', 'crew')).status, 403, 'crew cannot list students');
 
   // A revoked member cannot authenticate (role resolves to no non-revoked row).
