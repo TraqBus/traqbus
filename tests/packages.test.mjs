@@ -51,6 +51,12 @@ test('push token registration uses PUT and DELETE on /v1/push-tokens', async () 
   assert.equal(calls[0].init.method, 'DELETE');
 });
 
+test('memberships reads /v1/me', async () => {
+  const calls = stubFetch(200, { memberships: [{ schoolId: 's1', role: 'crew' }] });
+  assert.deepEqual(await createClient({ auth: fixtureAuth }).memberships(session), [{ schoolId: 's1', role: 'crew' }]);
+  assert.equal(calls[0].url, '/v1/me');
+});
+
 test('publishTrip reports status instead of throwing', async () => {
   const client = createClient({ auth: fixtureAuth });
   stubFetch(422, { error: 'Vehicle is unavailable' });

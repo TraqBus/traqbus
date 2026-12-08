@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import pg from 'pg';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
-import { oidcAuthenticate, fixtureAuthenticate } from '../../apps/api/src/auth.ts';
+import { oidcAuthenticate, oidcIdentify, fixtureAuthenticate } from '../../apps/api/src/auth.ts';
 import { setupSchema, schemaUrl } from '../helpers/db.mjs';
 
 test('authenticate resolves the exact DB role and validates OIDC tokens', async t => {
@@ -69,7 +69,14 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
     { userId: 'acct-1', schoolId: 's1', role: 'dispatcher' }, 'second issuer resolves via its own mapping');
   assert.equal(await other(bearer(await sign({ sub: 'user_2abcClerk' }, { iss: 'https://other-idp.test' }), 's1', 'guardian')),
     undefined, 'first issuer mapping does not leak to the second');
+  // identify: who is calling, without a school header.
+  const identify = oidcIdentify(pool, { issuer, audience, jwksUri: 'unused' }, jwks);
+  const tokenOnly = async claims => req({ authorization: `Bearer ${await sign(claims)}` });
+  assert.equal(await identify(await tokenOnly({ sub: 'user_2abcClerk' })), 'acct-3', 'subject maps to the internal id');
+  assert.equal(await identify(await tokenOnly({ sub: 'acct-3' })), undefined, 'unmapped subject');
+  assert.equal(await identify(req({ authorization: 'Bearer not-a-jwt' })), undefined, 'bad token');
   await setup.query("UPDATE identities SET disabled_at = now() WHERE subject = 'user_2abcClerk'");
+  assert.equal(await identify(await tokenOnly({ sub: 'user_2abcClerk' })), undefined, 'disabled login');
   assert.equal(await auth(bearer(await sign({ sub: 'user_2abcClerk' }), 's1', 'guardian')), undefined, 'disabled login denied');
 });
 

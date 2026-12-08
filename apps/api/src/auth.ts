@@ -56,14 +56,13 @@ export type OidcConfig = {
 // Production identity: validate the OIDC token (issuer, RS256 signature, expiry,
 // and audience or azp), map the validated subject to our own user id, the active
 // school and role from headers. Membership is confirmed against the database.
-export function oidcAuthenticate(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGetKey): Authenticate {
+// Verify the bearer token and return its subject, or undefined. Shared by authenticate (school
+// actor) and identify (who is this, across schools).
+function subjectVerifier(config: OidcConfig, jwks?: JWTVerifyGetKey) {
   const keys = jwks ?? createRemoteJWKSet(new URL(config.jwksUri));
   const parties = config.authorizedParties && new Set(config.authorizedParties);
-  return async request => {
-    const token = bearer(request);
-    const schoolId = request.headers.get('traqbus-school');
-    const acting = role(request.headers.get('traqbus-role'));
-    if (!token || !schoolId || !acting) return undefined;
+  return async (token: string | undefined): Promise<string | undefined> => {
+    if (!token) return undefined;
     let payload;
     try {
       ({ payload } = await jwtVerify(token, keys, {
@@ -76,9 +75,49 @@ export function oidcAuthenticate(pool: Pool, config: OidcConfig, jwks?: JWTVerif
     }
     if (parties && !(typeof payload.azp === 'string' && parties.has(payload.azp))) return undefined;
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) return undefined;
-    // jwtVerify already pinned payload.iss to config.issuer.
-    return resolveIdentity(pool, config.issuer, payload.sub, schoolId, acting);
+    return payload.sub; // jwtVerify already pinned payload.iss to config.issuer
   };
+}
+
+export function oidcAuthenticate(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGetKey): Authenticate {
+  const verify = subjectVerifier(config, jwks);
+  return async request => {
+    const schoolId = request.headers.get('traqbus-school');
+    const acting = role(request.headers.get('traqbus-role'));
+    if (!schoolId || !acting) return undefined;
+    const subject = await verify(bearer(request));
+    return subject ? resolveIdentity(pool, config.issuer, subject, schoolId, acting) : undefined;
+  };
+}
+
+// Who is calling, independent of school: our internal user id, or undefined.
+export type Identify = (request: Request) => Promise<string | undefined>;
+
+export function oidcIdentify(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGetKey): Identify {
+  const verify = subjectVerifier(config, jwks);
+  return async request => {
+    const subject = await verify(bearer(request));
+    if (!subject) return undefined;
+    const { rows } = await pool.query<{ user_id: string }>(
+      'SELECT user_id FROM identities WHERE issuer = $1 AND subject = $2 AND disabled_at IS NULL',
+      [config.issuer, subject],
+    );
+    return rows[0]?.user_id;
+  };
+}
+
+// Dev/staging only, same rules as fixtureAuthenticate.
+export function fixtureIdentify(): Identify {
+  return async request => request.headers.get('x-test-user') || undefined;
+}
+
+// Active memberships for a user: the schools and roles the apps let them choose from.
+export async function membershipsFor(pool: Pool, userId: string): Promise<{ schoolId: string; role: SchoolActor['role'] }[]> {
+  const { rows } = await pool.query<{ school_id: string; role: SchoolActor['role'] }>(
+    'SELECT school_id, role FROM school_members WHERE user_id = $1 AND revoked_at IS NULL ORDER BY school_id COLLATE "C", role',
+    [userId],
+  );
+  return rows.map(r => ({ schoolId: r.school_id, role: r.role }));
 }
 
 // Dev/staging only. Trusts request headers for identity so client and backend
