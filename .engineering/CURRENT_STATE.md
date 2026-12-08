@@ -1,5 +1,25 @@
 # Current state
 
+**2026-12-08 (evening): native apps, push, gateway, website.** Every PR got build, council review rounds, fixes, required CI (trip-domain, admin, parent, crew, crew-mobile, parent-mobile, website), then merge.
+- #131: CI runs all checks on every PR. Branch protection needs GitHub Pro or a public repo (403), so the checks are not enforced by GitHub yet.
+- #132: packages/api-client (AuthAdapter: bearer or fixture) and packages/capture.
+- #133: identities table. The IdP subject maps to an internal user id, so an IdP switch is a row insert.
+- #135: push backend. Transactional outbox, per-device deliveries, leased claims, Expo notifier, PUT/DELETE /v1/push-tokens. apps/api/runtime-grants.sql is the single grant source.
+- #137: apps/crew-mobile (Expo SDK 58, Android). Background location foreground service, durable SQLite queue (packages/capture/durable.ts), serial chain, resume on launch.
+- #138: apps/parent-mobile (iOS + Android). MapLibre with OpenFreeMap tiles (HoE decision pending), honest freshness plus client-side staleness, push registration and tap routing.
+- #139: AIS-140 TCP gateway (apps/api/src/gateway, npm run gateway, scripts/ais140-sim.mjs). Hardened after 2 review rounds. The EPB layout is unverified until a vendor capture.
+- #140 (open): apps/website, a Next 16 static landing page.
+- Issues filed: #109 to #129 (pilot/later feature map), #134 (invite and claim flow), #136 (push receipts and pruning).
+
+Needs the user:
+- Clerk and Fly accounts (staging), an Expo account plus EAS projectId (real pushes and device builds), Google Play / Apple accounts.
+- Domain and contact email for the website.
+- The tile provider decision.
+- Confirm the app ids tech.traqbus.crew/parent.
+- GitHub Pro (or a public repo) for required checks.
+
+Next: #93 Clerk gate on web plus native token source, #114 routes/stops/ETA (bus-near alerts), #94 admin vehicles/devices UI, #115 boarding, #118 design polish of the web panels, #102 Playwright E2E.
+
 **2026-12-08: hardware ingestion + compliance positioning.** Merged:
 - #91: client Clerk bearer seam.
 - #92: hardware ingestion (ADR 0009). AIS-140/vendor devices push to /v1/devices/{id}/positions with a device secret, and each trip declares a phone or device source.
