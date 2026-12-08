@@ -5,3 +5,6 @@ node_modules/
 .expo/
 apps/crew-mobile/dist/
 apps/parent-mobile/dist/
+apps/website/.next/
+apps/website/out/
+apps/website/next-env.d.ts
