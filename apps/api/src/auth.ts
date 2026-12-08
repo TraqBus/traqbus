@@ -53,9 +53,6 @@ export type OidcConfig = {
   authorizedParties?: string[];
 };
 
-// Production identity: validate the OIDC token (issuer, RS256 signature, expiry,
-// and audience or azp), map the validated subject to our own user id, the active
-// school and role from headers. Membership is confirmed against the database.
 // Verify the bearer token and return its subject, or undefined. Shared by authenticate (school
 // actor) and identify (who is this, across schools).
 function subjectVerifier(config: OidcConfig, jwks?: JWTVerifyGetKey) {
@@ -79,6 +76,9 @@ function subjectVerifier(config: OidcConfig, jwks?: JWTVerifyGetKey) {
   };
 }
 
+// Production identity: validate the OIDC token (issuer, RS256 signature, expiry,
+// and audience or azp), map the validated subject to our own user id, the active
+// school and role from headers. Membership is confirmed against the database.
 export function oidcAuthenticate(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGetKey): Authenticate {
   const verify = subjectVerifier(config, jwks);
   return async request => {
