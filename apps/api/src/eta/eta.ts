@@ -16,7 +16,12 @@ export const MIN_SPEED_MPS = 10 / 3.6;
 export const MAX_SPEED_MPS = 50 / 3.6;
 export const DEFAULT_SPEED_MPS = 20 / 3.6;
 export const NEAR_ETA_S = 300;
-export const NEAR_DISTANCE_M = 1000;
+// Straight-line geofence, independent of path snapping, so a wrong snap cannot swallow an alert.
+export const NEAR_DIRECT_M = 800;
+// The bus must get at least this much closer between fixes; filters GPS jitter while parked.
+export const APPROACH_MIN_M = 10;
+// Slack on top of the fastest plausible travel when advancing progress between evaluations.
+export const ADVANCE_SLACK_M = 300;
 
 const R = 6_371_000;
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -109,4 +114,28 @@ export function stopEtas(stops: Stop[], position: LatLng, speedMps: number, reac
   return { etas, along };
 }
 
-export const isNear = (eta: StopEta) => eta.etaSeconds <= NEAR_ETA_S || eta.distanceM <= NEAR_DISTANCE_M;
+// Progress may only advance as far as the bus could plausibly travel since the last evaluation,
+// so one bad forward snap (parallel road, wrong leg of a loop) cannot mark later stops reached.
+export function advance(previous: number | undefined, along: number | undefined, elapsedMs: number): number | undefined {
+  if (along === undefined) return previous;
+  if (previous === undefined) return along;
+  if (along <= previous) return previous;
+  return Math.min(along, previous + MAX_SPEED_MPS * Math.max(0, elapsedMs) / 1000 + ADVANCE_SLACK_M);
+}
+
+// True when the last two samples show the bus within NEAR_DIRECT_M of the stop and closing in.
+// A stop already passed reads as moving away, so it never fires.
+export function approaching(stop: LatLng, samples: Sample[]): boolean {
+  if (samples.length < 2) return false;
+  const sorted = [...samples].sort((x, y) => x.at - y.at);
+  const now = haversine(sorted[sorted.length - 1], stop);
+  const before = haversine(sorted[sorted.length - 2], stop);
+  return now <= NEAR_DIRECT_M && now < before - APPROACH_MIN_M;
+}
+
+// Stops that should get a bus-near alert now: route ETA within NEAR_ETA_S, or the geofence.
+// Callers dedupe per (trip, stop), so each stop alerts at most once.
+export function nearStopIds(stops: Stop[], samples: Sample[], etas: StopEta[]): string[] {
+  const byEta = new Set(etas.filter(e => e.etaSeconds <= NEAR_ETA_S).map(e => e.stopId));
+  return stops.filter(s => byEta.has(s.id) || approaching(s, samples)).map(s => s.id);
+}

@@ -28,9 +28,13 @@ CREATE TABLE student_stops (
   stop_id text NOT NULL,
   PRIMARY KEY (school_id, route_id, student_id),
   FOREIGN KEY (school_id, student_id) REFERENCES students (school_id, id),
-  FOREIGN KEY (school_id, route_id, stop_id) REFERENCES route_stops (school_id, route_id, id) ON DELETE CASCADE
+  -- No cascade: removing a stop (or its route) while students are assigned is refused, and
+  -- the API reports which students to move first, instead of silently unassigning them.
+  FOREIGN KEY (school_id, route_id, stop_id) REFERENCES route_stops (school_id, route_id, id)
 );
 CREATE INDEX student_stops_by_stop ON student_stops (school_id, route_id, stop_id);
 
 ALTER TABLE trips ADD COLUMN route_id text;
+-- No cascade: a route used by any trip cannot be deleted (API answers 409).
 ALTER TABLE trips ADD FOREIGN KEY (school_id, route_id) REFERENCES routes (school_id, id);
+CREATE INDEX trips_by_route ON trips (school_id, route_id) WHERE route_id IS NOT NULL;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_SPEED_MPS, DWELL_S, haversine, isNear, locate, MAX_SPEED_MPS, recentSpeed, stopEtas } from '../apps/api/src/eta/eta.ts';
+import { advance, approaching, DEFAULT_SPEED_MPS, DWELL_S, haversine, locate, MAX_SPEED_MPS, nearStopIds, recentSpeed, stopEtas } from '../apps/api/src/eta/eta.ts';
 
 // A straight route due north in Bengaluru: 0.009 degrees of latitude is about 1001 m.
 const LAT = 12.97, LNG = 77.59, KM = 0.009;
@@ -61,8 +61,29 @@ test('a stop once reached stays reached when the bus leaves the path', () => {
   assert.deepEqual(etas.map(e => e.stopId), ['s2']);
 });
 
-test('isNear fires on 5 minutes or 1 km, whichever first', () => {
-  assert.equal(isNear({ stopId: 'x', distanceM: 3000, etaSeconds: 299, basis: 'route' }), true);
-  assert.equal(isNear({ stopId: 'x', distanceM: 999, etaSeconds: 900, basis: 'route' }), true);
-  assert.equal(isNear({ stopId: 'x', distanceM: 3000, etaSeconds: 900, basis: 'route' }), false);
+const north = (m, at) => ({ lat: LAT + (m / 1000) * KM, lng: LNG, at });
+
+test('geofence: closing in within 800 m fires; parked jitter and a passed stop do not', () => {
+  const s1 = stops[1]; // 1000 m north of s0
+  assert.equal(approaching(s1, [north(100, 0), north(300, 10_000)]), true, '700 m out and closing');
+  assert.equal(approaching(s1, [north(0, 0), north(150, 10_000)]), false, 'closing but 850 m out');
+  assert.equal(approaching(s1, [north(600, 0), north(605, 10_000)]), false, 'parked: 5 m of jitter');
+  assert.equal(approaching(s1, [north(1100, 0), north(1300, 10_000)]), false, 'already passed, moving away');
+  assert.equal(approaching(s1, [north(500, 0)]), false, 'one fix is not a trend');
+});
+
+test('nearStopIds: route ETA within 5 minutes, or the geofence even when snapping went wrong', () => {
+  const etas = [{ stopId: 's1', distanceM: 2000, etaSeconds: 299, basis: 'route' }, { stopId: 's2', distanceM: 4000, etaSeconds: 900, basis: 'route' }];
+  assert.deepEqual(nearStopIds(stops, [north(-3000, 0), north(-2900, 10_000)], etas), ['s1'], 'by ETA');
+  // Progress wrongly claims every stop reached (no ETAs), but the bus is driving up to s2.
+  assert.deepEqual(nearStopIds(stops, [north(1400, 0), north(1500, 10_000)], []), ['s2'], 'by geofence');
+});
+
+test('advance caps a forward jump to plausible travel and never goes backwards', () => {
+  assert.equal(advance(undefined, 400, 0), 400, 'first progress is taken');
+  assert.equal(advance(1000, 900, 10_000), 1000, 'never backwards');
+  assert.equal(advance(1000, 1100, 10_000), 1100, 'plausible step accepted');
+  const capped = advance(1000, 5000, 10_000);
+  assert.ok(capped < 1000 + MAX_SPEED_MPS * 10 + 301 && capped > 1000, 'a 4 km jump in 10 s is capped');
+  assert.equal(advance(800, undefined, 10_000), 800, 'off the path keeps prior progress');
 });

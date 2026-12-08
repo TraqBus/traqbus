@@ -26,12 +26,19 @@ student roster and live positions from phone or device, but no notion of a route
     there is not enough history.
   - 30 s dwell per intermediate stop.
   - A stop counts as reached within 50 m of it along the path.
-  - Bus-near alert fires once per trip and stop when the ETA is at most 5 minutes or the bus
-    is within 1 km along the route, whichever comes first.
+  - Bus-near alert fires once per trip and stop when either the route ETA is at most 5 minutes,
+    or the bus is within 800 m of the stop in a straight line and closer than on the previous
+    fix by at least 10 m. The geofence does not depend on snapping the bus to the path, so a
+    wrong snap cannot swallow an alert, and a stop the bus is moving away from never fires.
+  - Progress along the path only advances as fast as the bus could travel (50 km/h plus
+    300 m), so a single bad snap cannot mark later stops reached. ETA distances include the
+    1.3 factor; the 800 m geofence is straight-line.
 - **Alerts.** A background evaluator (PR 3) computes ETAs for active trips with a route and
   enqueues `bus_near` in the existing outbox. The dedupe key is `bus_near:{trip}:{stop}`, and
-  the audience is the guardians of students assigned to that stop. The location hot path is
+  the audience is the guardians of students on that trip whose stop on the trip's own route is that stop (joined through trips.route_id, never any route the student rides). The location hot path is
   untouched.
+- **Deletion is explicit.** A stop with assigned students, or a route used by a trip, cannot
+  be deleted; the API answers 409 naming what to move first. Nothing is unassigned silently.
 - **Modularity.** `eta.ts` is pure (no I/O). Road-network ETA (OSRM or GraphHopper) or
   learned per-segment times from past trips can replace it later behind the same function.
 
@@ -41,4 +48,5 @@ ETA quality is limited by straight-line paths: sharp detours read as off-route a
 to direct distance. That is acceptable for alerts with a 5-minute window. It is not
 turn-by-turn accuracy. Deferred: road-snapped paths, learned segment times, per-school
 thresholds, morning versus evening direction (a separate route record for now), and
-skipped-stop detection.
+skipped-stop detection, and flagging trips that are off-route or stalled for minutes to the
+dispatcher (with incidents, #97).
