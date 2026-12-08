@@ -56,3 +56,13 @@ saturation. The k6 scripts live in `tests/load/` (issue).
 One script drives Admin publish, then Crew start with mocked geolocation, then Parent seeing
 fresh, then Crew end, then Parent seeing completed. It runs against a locally booted API and
 the three Vite dev servers.
+
+**Push notifications.** Start and end each write exactly one outbox event in the trip
+transaction, and a rolled-back transition writes none. Delivery reaches only active guardians
+linked to students on the trip, and only once. Payloads carry no location. Transport failures
+back off and retry, with up to 6 attempts. Unregistered tokens are deleted. Alerts older than
+15 minutes expire unsent. Covered by integration `notifications`. Still manual: a real Expo
+push to a phone (needs the native app, #109).
+
+**Runtime grants.** `trip-http` runs the API under `apps/api/runtime-grants.sql`, so a
+migration that adds a table without a grant fails CI.

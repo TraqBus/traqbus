@@ -3,6 +3,9 @@ import pg from 'pg';
 import { createHttpServer } from './http-server.ts';
 import { tripHttp } from './trips/http.ts';
 import { postgresTrips } from './trips/postgres.ts';
+import { pushTokenHttp } from './notifications/http.ts';
+import { startDispatcher, type Notifier } from './notifications/outbox.ts';
+import { expoNotifier, logNotifier } from './notifications/expo.ts';
 import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
 import { fixtureAuthenticate, oidcAuthenticate, type Authenticate } from './auth.ts';
 
@@ -62,6 +65,7 @@ export function buildServer(env: Env) {
   const trips = tripHttp(store, authenticate, reportError);
   // Devices authenticate with their own secret, so they are routed before user auth.
   const devices = deviceIngestHttp(deviceStore(pool), reportError);
+  const pushTokens = pushTokenHttp(pool, authenticate, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
@@ -77,6 +81,7 @@ export function buildServer(env: Env) {
       }
     }
     if (path.startsWith('/v1/devices/')) return devices(request);
+    if (path === '/v1/push-tokens') return pushTokens(request);
     return trips(request);
   };
 
@@ -99,6 +104,14 @@ export async function main(env: Env = process.env): Promise<void> {
     throw error;
   }
 
+  // Production builds send real pushes unless NOTIFIER=log; development logs unless NOTIFIER=expo.
+  const notifier: Notifier = (env.NOTIFIER ?? (env.NODE_ENV === 'production' ? 'expo' : 'log')) === 'expo'
+    ? expoNotifier({ accessToken: env.EXPO_ACCESS_TOKEN })
+    : logNotifier(entry => log('info', entry));
+  const stopDispatcher = startDispatcher(pool, notifier,
+    result => log('info', { msg: 'notifications dispatched', ...result }),
+    error => log('error', { msg: 'notification dispatch failed', error: String(error) }));
+
   const port = num(env, 'PORT', 8080);
   server.listen(port, () => log('info', { msg: 'listening', port }));
 
@@ -107,6 +120,7 @@ export async function main(env: Env = process.env): Promise<void> {
     if (closing) return;
     closing = true;
     log('info', { msg: 'shutting down', signal });
+    stopDispatcher();
     server.close(() => void pool.end().then(() => process.exit(0)));
     server.closeIdleConnections?.();
     // Last resort: drain budget exceeded. Still try to close the pool before exit.
