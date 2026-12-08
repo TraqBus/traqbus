@@ -62,6 +62,12 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
       }
 
       if (path === '/v1/students' && request.method === 'GET') {
+        // Guardians see their linked children; dispatchers see the school roster (route assignment).
+        if (actor.role === 'dispatcher') {
+          const roster = await store.listStudentsForSchool(actor);
+          // Capped at 5000; say so instead of silently cutting the list.
+          return respond(200, roster.length > 5000 ? { students: roster.slice(0, 5000), truncated: true } : { students: roster });
+        }
         needRole(actor, 'guardian');
         return respond(200, { students: await store.listStudentsForGuardian(actor) });
       }

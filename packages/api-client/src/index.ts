@@ -70,6 +70,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
   return {
     // Schools and roles of the signed-in user (school and role headers are ignored here).
     memberships: async (s: Session) => (await json<{ memberships: Membership[] }>(s, '/v1/me')).memberships,
+    // Dispatcher roster; truncated is true when the school has more than the 5000 returned.
+    listRoster: (s: Session) => json<{ students: Student[]; truncated?: boolean }>(s, '/v1/students'),
     listStudents: async (s: Session) => (await json<{ students: Student[] }>(s, '/v1/students')).students,
     listTrips: async (s: Session, serviceDate: string) =>
       (await json<{ trips: TripRow[] }>(s, `/v1/trips?serviceDate=${encodeURIComponent(serviceDate)}`)).trips,
@@ -98,6 +100,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     deleteRoute: (s: Session, routeId: string) => json<{ deleted?: boolean; archived?: boolean }>(s, route(routeId), 'DELETE'),
     listAssignments: async (s: Session, routeId: string) =>
       (await json<{ assignments: StopAssignment[] }>(s, `${route(routeId)}/assignments`)).assignments,
+    putAssignments: async (s: Session, routeId: string, assignments: StopAssignment[]) =>
+      (await json<{ assignments: StopAssignment[] }>(s, `${route(routeId)}/assignments`, 'PUT', { assignments })).assignments,
     assignStudent: (s: Session, routeId: string, studentId: string, stopId: string) =>
       json<StopAssignment>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'PUT', { stopId }),
     unassignStudent: (s: Session, routeId: string, studentId: string) =>
