@@ -80,7 +80,7 @@ describe('Parent viewer', () => {
     render(<App />);
     await screen.findByRole('option', { name: /student-a/ });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
-    expect(await screen.findByText('Stop: Park Gate. Location delayed, ETA paused.')).toBeTruthy();
+    expect(await screen.findByText("Your child's stop: Park Gate. ETA paused until the bus location updates.")).toBeTruthy();
   });
 
   it('lets the parent choose how early the alert comes, and saves it', async () => {
@@ -89,12 +89,25 @@ describe('Parent viewer', () => {
       '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, leadMinutes: 20 } : prefs),
     });
     render(<App />);
-    const select = await screen.findByRole('combobox', { name: /Alert me when the bus is/ });
+    const select = await screen.findByRole('combobox', { name: /Alert me/ });
     expect((select as HTMLSelectElement).value).toBe('10');
     await userEvent.selectOptions(select, '20');
     expect(await screen.findByText('Saved')).toBeTruthy();
     const put = calls.find(c => c.init?.method === 'PUT');
     expect(JSON.parse(String(put?.init?.body))).toEqual({ leadMinutes: 20 });
+  });
+
+  it('alert timing that fails to load says so and can be retried', async () => {
+    let fail = true;
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': () => (fail ? { ok: false, status: 503, json: async () => ({}) } : ok(prefs)),
+    });
+    render(<App />);
+    expect(await screen.findByText(/Alert timing is unavailable/)).toBeTruthy();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('combobox', { name: /Alert me/ })).toBeTruthy();
   });
 
   it('surfaces an error when loading children fails', async () => {

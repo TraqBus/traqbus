@@ -15,25 +15,37 @@ function AlertLead({ school, user }: { school: string; user: string }) {
   const [prefs, setPrefs] = useState<{ leadMinutes: number; options: number[] } | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    api.getAlertPreferences(guardianSession(school, user)).then(p => { if (live) setPrefs(p); }, () => {});
+    setLoadFailed(false);
+    api.getAlertPreferences(guardianSession(school, user)).then(p => { if (live) setPrefs(p); }, () => { if (live) setLoadFailed(true); });
     return () => { live = false; };
-  }, [school, user]);
+  }, [school, user, attempt]);
+  if (loadFailed) {
+    return (
+      <View style={styles.row}>
+        <Text style={styles.muted}>Alert timing is unavailable right now.</Text>
+        <Pressable accessibilityRole="button" onPress={() => setAttempt(a => a + 1)} style={styles.chip}><Text style={styles.chipText}>Retry</Text></Pressable>
+      </View>
+    );
+  }
   if (!prefs) return null;
   const choose = async (leadMinutes: number) => {
-    setSaving(true); setFailed(false);
-    try { setPrefs(await api.setAlertPreferences(guardianSession(school, user), leadMinutes)); } catch { setFailed(true); } finally { setSaving(false); }
+    setSaving(true); setFailed(false); setSaved(false);
+    try { setPrefs(await api.setAlertPreferences(guardianSession(school, user), leadMinutes)); setSaved(true); } catch { setFailed(true); } finally { setSaving(false); }
   };
   return (
-    <View accessibilityLabel="Alert timing" style={{ gap: space(1) }}>
-      <Text style={styles.muted}>Alert me when the bus is</Text>
-      <View style={styles.chips}>
+    <View style={{ gap: space(1) }}>
+      <Text style={styles.muted}>Alert me this long before the bus reaches the stop</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Alert timing" style={styles.chips}>
         {prefs.options.map(m => {
           const on = m === prefs.leadMinutes;
           return (
             <Pressable key={m} disabled={saving} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: saving }}
-              accessibilityLabel={leadLabel(m) + ' the stop'} onPress={() => void choose(m)}
+              accessibilityLabel={leadLabel(m) + ' before the bus reaches the stop'} onPress={() => void choose(m)}
               style={[styles.chip, on && styles.chipOn]}>
               <Text style={[styles.chipText, on && styles.chipTextOn]}>{leadLabel(m)}</Text>
             </Pressable>
@@ -41,6 +53,7 @@ function AlertLead({ school, user }: { school: string; user: string }) {
         })}
       </View>
       {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Try again.</Text>}
+      {saved && <Text accessibilityLiveRegion="polite" style={styles.muted}>Saved</Text>}
     </View>
   );
 }

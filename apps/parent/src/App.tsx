@@ -3,15 +3,30 @@ import { useEffect, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
 import { leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 
+function StopLine({ text }: { text: string | null }) {
+  return text ? <p style={{ margin: '6px 0 0', fontWeight: 600 }}>{text}</p> : null;
+}
+
 // How early the bus-near alert comes. Loads the saved value; saving is immediate.
 function AlertLead({ identity }: { identity: Identity }) {
   const [prefs, setPrefs] = useState<{ leadMinutes: number; options: number[] } | null>(null);
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    getAlertPreferences(identity).then(p => { if (live) setPrefs(p); }, () => { if (live) setPrefs(null); });
+    setLoadFailed(false);
+    getAlertPreferences(identity).then(p => { if (live) setPrefs(p); }, () => { if (live) setLoadFailed(true); });
     return () => { live = false; };
-  }, [identity.school, identity.user]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [identity.school, identity.user, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (loadFailed) {
+    return (
+      <p role="status" style={{ marginTop: 16, color: '#6b7280' }}>
+        Alert timing is unavailable right now.{' '}
+        <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button>
+      </p>
+    );
+  }
   if (!prefs) return null;
   async function choose(leadMinutes: number) {
     setState('saving');
@@ -24,10 +39,10 @@ function AlertLead({ identity }: { identity: Identity }) {
   }
   return (
     <section aria-label="Alert timing" style={{ marginTop: 16 }}>
-      <label>Alert me when the bus is{' '}
+      <label>Alert me{' '}
         <select value={prefs.leadMinutes} onChange={e => void choose(Number(e.target.value))} disabled={state === 'saving'}>
           {prefs.options.map(m => <option key={m} value={m}>{leadLabel(m)}</option>)}
-        </select>{' '}from the stop
+        </select>{' '}before the bus reaches the stop
       </label>
       <span role="status" style={{ marginLeft: 8, color: state === 'failed' ? '#b91c1c' : '#6b7280' }}>
         {state === 'saved' ? 'Saved' : state === 'failed' ? 'Could not save, try again' : ''}
@@ -56,6 +71,13 @@ export function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [childrenLoading, setChildrenLoading] = useState(true);
+  // Ticks while a trip is shown, so the ETA counts down and the client staleness guard applies.
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!view || view === 'no-trip') return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [view]);
 
   async function loadChildren() {
     setError('');
@@ -129,9 +151,7 @@ export function App() {
               {FRESHNESS[view.snapshot.freshness].label}
             </p>
             <p style={{ margin: '6px 0 0', color: '#6b7280' }}>Trip is {view.snapshot.status}.</p>
-            {stopLine(view.snapshot, view.fetchedAt, Date.now()) && (
-              <p style={{ margin: '6px 0 0', fontWeight: 600 }}>{stopLine(view.snapshot, view.fetchedAt, Date.now())}</p>
-            )}
+            <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt))} />
             {view.snapshot.latest && view.snapshot.freshness !== 'completed' && (
               <p style={{ margin: '6px 0 0', color: '#6b7280' }}>
                 Last position received {Math.round(view.snapshot.latest.receiveAgeMs / 1000)}s ago.

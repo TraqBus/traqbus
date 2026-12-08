@@ -113,11 +113,11 @@ test('stopLine: ETA wording, local countdown, hedging, delayed and no-stop cases
   assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 0), 'About 8 min to Park Gate');
   assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 10_000), 'About 8 min to Park Gate', 'counts down between polls');
   assert.equal(stopLine({ ...base, eta: { etaSeconds: 1620, basis: 'route' } }, 0, 0), 'Roughly 25 min to Park Gate');
-  assert.equal(stopLine({ ...base, eta: { etaSeconds: 20, basis: 'direct' } }, 0, 0), 'Arriving at Park Gate');
-  assert.equal(stopLine({ ...base, freshness: 'stale', eta: null }, 0, 0), 'Stop: Park Gate. Location delayed, ETA paused.');
-  assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 25_000), 'Stop: Park Gate. Location delayed, ETA paused.', 'our own polling failing');
-  assert.equal(stopLine({ ...base, eta: null }, 0, 0), 'Stop: Park Gate');
-  assert.equal(stopLine({ ...base, status: 'scheduled', freshness: 'unavailable' }, 0, 0), 'Stop: Park Gate');
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 20, basis: 'direct' } }, 0, 0), 'About 1 min to Park Gate', 'rounds up'); assert.equal(stopLine({ ...base, eta: { etaSeconds: 20, basis: 'direct' } }, 0, 19_000), 'About 1 min to Park Gate'); assert.equal(stopLine({ ...base, eta: { etaSeconds: 10, basis: 'direct' } }, 0, 11_000), 'Arriving at Park Gate');
+  assert.equal(stopLine({ ...base, freshness: 'stale', eta: null }, 0, 0), "Your child's stop: Park Gate. ETA paused until the bus location updates.");
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 25_000), "Your child's stop: Park Gate. ETA paused until the bus location updates.", 'our own polling failing');
+  assert.equal(stopLine({ ...base, eta: null }, 0, 0), "Your child's stop: Park Gate");
+  assert.equal(stopLine({ ...base, status: 'scheduled', freshness: 'unavailable' }, 0, 0), "Your child's stop: Park Gate");
   assert.equal(stopLine({ ...base, stop: null }, 0, 0), null);
   assert.equal(stopLine({ status: 'active', freshness: 'fresh', latest: null }, 0, 0), null, 'older server without stop');
 });
