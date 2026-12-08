@@ -1,5 +1,4 @@
 import type { Pool } from 'pg';
-import { DEFAULT_LEAD_MIN } from '../eta/eta.ts';
 
 // Delivery is behind an interface: Expo push today, direct FCM/APNs or SMS later.
 export type PushMessage = { to: string; title: string; body: string; data: Record<string, unknown> };
@@ -14,14 +13,18 @@ export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near';
 // Copy carries no location and no child names; the app fetches details after sign-in.
 // bus_near names the stop (a guardian with children at two stops can tell them apart) and reads
 // the same for a morning pickup and an evening drop-off.
-function copyFor(kind: OutboxKind, data: Record<string, unknown>): { title: string; body: string } {
+// ageMs: time since the event was created, so a delayed delivery does not show stale minutes.
+// Long estimates are rounded and hedged; they come with a follow-up alert near the stop.
+export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs = 0): { title: string; body: string } {
   if (kind === 'trip_started') return { title: 'Bus has started', body: 'Tap to follow the bus live.' };
   if (kind === 'trip_ended') return { title: 'Trip completed', body: 'The bus has finished this trip.' };
   const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : 'your stop';
-  const minutes = typeof data.etaMinutes === 'number' ? data.etaMinutes : null;
-  return minutes === null
-    ? { title: `Bus is almost at ${stop}`, body: 'Tap to follow live.' }
-    : { title: `Bus is about ${minutes} min from ${stop}`, body: 'Tap to follow live.' };
+  const raw = typeof data.etaMinutes === 'number' ? data.etaMinutes - Math.floor(ageMs / 60_000) : null;
+  if (raw === null || raw < 1) return { title: `Bus is almost at ${stop}`, body: 'Tap to follow live.' };
+  if (raw >= 15) {
+    return { title: `Bus is roughly ${Math.round(raw / 5) * 5} min from ${stop}`, body: 'We will alert you again when it is close.' };
+  }
+  return { title: `Bus is about ${raw} min from ${stop}`, body: 'Tap to follow live.' };
 }
 export const CHUNK = 100;
 export const MAX_ATTEMPTS = 6;
@@ -38,31 +41,49 @@ async function fanOut(pool: Pool): Promise<number> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; stop_id: string | null; stop_name: string | null; lead: number | null; eta_minutes: number | null }>(
-      `SELECT id, school_id, trip_id, kind, payload ->> 'stopId' AS stop_id, payload ->> 'stopName' AS stop_name,
-              (payload ->> 'leadMinutes')::int AS lead, (payload ->> 'etaMinutes')::int AS eta_minutes FROM notification_outbox
+    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; payload: Record<string, unknown> }>(
+      `SELECT id, school_id, trip_id, kind, payload FROM notification_outbox
        WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
     );
     for (const row of rows) {
-      // Trip events go to active guardians linked to students on the trip. bus_near narrows that
-      // to students whose stop on the trip's own route is the alerted stop.
+      if (row.kind === 'bus_near') {
+        // Addressed to one guardian, decided by the evaluator; still re-checks the link, the
+        // membership and that the child's stop on this trip's route is this stop.
+        const { stopId, stopName, guardianId, etaMinutes, phase, suppressed } = row.payload as Record<string, string | number | boolean | null>;
+        if (suppressed !== true) await client.query(
+          `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
+           SELECT $1, p.token, p.user_id, jsonb_strip_nulls(jsonb_build_object('kind', 'bus_near', 'schoolId', $2::text, 'tripId', $3::text,
+                    'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id)),
+                    'stopId', $4::text, 'stopName', $5::text, 'etaMinutes', $7::int, 'phase', $8::text))
+           FROM trip_students ts
+           JOIN trips t ON t.school_id = ts.school_id AND t.id = ts.trip_id
+           JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id AND ss.route_id = t.route_id
+           JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
+           JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
+             AND m.role = 'guardian' AND m.revoked_at IS NULL
+           JOIN push_tokens p ON p.user_id = g.guardian_id
+           WHERE ts.school_id = $2 AND ts.trip_id = $3::uuid AND ss.stop_id = $4 AND g.guardian_id = $6
+           GROUP BY p.token, p.user_id
+           ON CONFLICT (outbox_id, token) DO NOTHING`,
+          [row.id, row.school_id, String(row.trip_id), stopId, stopName, guardianId, etaMinutes, phase],
+        );
+        await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
+        continue;
+      }
+      // Trip events go to active guardians linked to students on the trip.
       await client.query(
         `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
          SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $5::text,
                   'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id)))
-                  || CASE WHEN $6::text IS NULL THEN '{}'::jsonb ELSE jsonb_strip_nulls(jsonb_build_object('stopId', $6::text, 'stopName', $7::text, 'etaMinutes', $9::int)) END
          FROM trip_students ts
-         JOIN trips t ON t.school_id = ts.school_id AND t.id = ts.trip_id
-         LEFT JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id AND ss.route_id = t.route_id
          JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
          JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
            AND m.role = 'guardian' AND m.revoked_at IS NULL
          JOIN push_tokens p ON p.user_id = g.guardian_id
-         LEFT JOIN guardian_alert_preferences pref ON pref.school_id = ts.school_id AND pref.guardian_id = g.guardian_id
-         WHERE ts.school_id = $2 AND ts.trip_id = $3 AND ($4::text <> 'bus_near' OR (ss.stop_id = $6::text AND ($8::int IS NULL OR coalesce(pref.lead_minutes, $10) = $8::int)))
+         WHERE ts.school_id = $2 AND ts.trip_id = $3
          GROUP BY p.token, p.user_id
          ON CONFLICT (outbox_id, token) DO NOTHING`,
-        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), row.kind === 'bus_near' ? row.stop_id : null, row.stop_name, row.lead, row.eta_minutes, DEFAULT_LEAD_MIN],
+        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id)],
       );
       await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
     }
@@ -93,14 +114,14 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
        SELECT 1 FROM push_tokens p WHERE p.token = d.token AND p.user_id = d.user_id)`,
   );
   result.expired = (expired.rowCount ?? 0) + (moved.rowCount ?? 0);
-  const { rows: claimed } = await pool.query<{ id: string; token: string; data: Record<string, unknown>; attempts: number; kind: OutboxKind }>(
+  const { rows: claimed } = await pool.query<{ id: string; token: string; data: Record<string, unknown>; attempts: number; kind: OutboxKind; age_ms: string }>(
     `UPDATE notification_deliveries d SET locked_until = now() + make_interval(secs => $2), attempts = d.attempts + 1
      FROM notification_outbox o
      WHERE d.outbox_id = o.id AND d.id IN (
        SELECT id FROM notification_deliveries
        WHERE status = 'pending' AND next_attempt_at <= now() AND (locked_until IS NULL OR locked_until < now())
        ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-     RETURNING d.id, d.token, d.data, d.attempts, o.kind`,
+     RETURNING d.id, d.token, d.data, d.attempts, o.kind, (extract(epoch FROM (now() - o.created_at)) * 1000)::bigint AS age_ms`,
     [CHUNK, LEASE_SECONDS],
   );
   if (!claimed.length) return result;
@@ -119,7 +140,7 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
 
   let tickets: PushResult[];
   try {
-    tickets = await notifier.send(claimed.map(d => ({ to: d.token, ...copyFor(d.kind, d.data), data: d.data })));
+    tickets = await notifier.send(claimed.map(d => ({ to: d.token, ...copyFor(d.kind, d.data, Number(d.age_ms)), data: d.data })));
   } catch (error) {
     await retry(claimed.map(d => d.id), claimed.map(d => d.attempts), String(error));
     return result;

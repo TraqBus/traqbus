@@ -47,6 +47,13 @@ student roster and live positions from phone or device, but no notion of a route
   same for a morning pickup and an evening drop-off, so a guardian with children at two stops
   can tell the alerts apart. Children marked absent are still alerted until boarding (#115)
   exists.
+- **Recipients are decided once.** The evaluator names each guardian in the alert row (key
+  bus_near:{trip}:{stop}:{guardian}:{phase}), so a preference change mid-trip neither repeats nor
+  drops an alert. Guardians with a lead of 15 minutes or more also get one follow-up at 5 minutes,
+  because a 20 to 30 minute straight-line estimate drifts; if both come due together, only one
+  push is sent. Estimates of 15 minutes or more are rounded to 5 and worded "roughly"; minutes are
+  reduced by any delivery delay at send time; a geofence-only alert says "almost at". The
+  preference is per guardian per school; per stop or per child is deferred.
 - **Deletion is explicit.** Removing a stop with assigned students is refused (409 naming them)
   unless the same edit moves them to a kept stop. A route used by any trip is archived, not
   deleted, so trip history keeps it; saving it again restores it. Nothing is unassigned silently.

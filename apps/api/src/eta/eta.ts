@@ -19,6 +19,9 @@ export const DEFAULT_SPEED_MPS = 20 / 3.6;
 export const LEAD_OPTIONS_MIN = [5, 10, 15, 20, 30] as const;
 export const DEFAULT_LEAD_MIN = 10;
 export const MAX_LEAD_S = 30 * 60;
+// Guardians who chose a lead of FOLLOW_UP_FROM_MIN or more also get a second, short alert.
+export const FOLLOW_UP_FROM_MIN = 15;
+export const FOLLOW_UP_LEAD_MIN = 5;
 // Straight-line geofence, independent of path snapping, so a wrong snap cannot swallow an alert.
 export const NEAR_DIRECT_M = 800;
 // The bus must get at least this much closer between fixes; filters GPS jitter while parked.

@@ -58,7 +58,7 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   // Fresh fixes closing on the park (500 m out, about 10 m/s): ETA under 5 min and geofence.
   await fix(550, 20_000); await fix(600, 10_000); await fix(700, 0);
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 1, skipped: 0, failed: 0 });
-  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:10`], 'park within 10 min; the lake is about 7 min away, past its guardian 5 min choice');
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:gPark:lead`], 'park within 10 min; the lake is about 7 min away, past its guardian 5 min choice');
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 1, failed: 0 }, 'no new position: skipped');
   await fix(720, -5_000);
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'new position, alert deduped');
@@ -80,15 +80,21 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   assert.match(near[0].title, /^Bus is about \d+ min from Park$/, 'names the stop and the ETA');
   assert.equal(near[0].body, 'Tap to follow live.');
   const { etaMinutes, ...rest } = near[0].data;
-  assert.deepEqual(rest, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park', stopName: 'Park' });
+  assert.deepEqual(rest, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park', stopName: 'Park', phase: 'lead' });
   assert.ok(etaMinutes >= 1 && etaMinutes <= 2, 'about 90 s: ' + etaMinutes);
   assert.ok(!JSON.stringify(near[0]).includes(String(LAT).slice(0, 5)), 'no coordinates in the push');
+
+  // A preference change mid-trip neither repeats nor drops the alert already decided.
+  await setup.query("INSERT INTO guardian_alert_preferences (school_id, guardian_id, lead_minutes) VALUES ('s1','gPark',5)");
+  await fix(760, -8_000);
+  await evaluateTrips(pool);
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:gPark:lead`], 'no second alert after switching 10 to 5');
 
   // A stop with no riders on this trip never alerts: unassign the lake child, drive to the lake.
   await setup.query("DELETE FROM student_stops WHERE student_id = 'kidLake'");
   await fix(1700, -10_000); await fix(1800, -20_000); await fix(1900, -30_000);
   await evaluateTrips(pool);
-  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:10`], 'no lake alert without riders');
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:gPark:lead`], 'no lake alert without riders');
 
   // Another instance holding the lock skips the tick instead of double-evaluating.
   const other = await pool.connect();
@@ -129,7 +135,7 @@ test('bus-near: late alerts expire after 3 minutes instead of sending', async t 
   const tripId = randomUUID();
   await trips.publish({ userId: 'disp', schoolId: 's1', role: 'dispatcher' }, tripId, 'crew', ['kid'], '2026-12-10', { locationSource: 'phone', vehicleId: null, routeId: 'r1' });
   await setup.query(`INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload, created_at)
-    VALUES ('s1', $1, 'bus_near', 'bus_near:x:park', '{"stopId":"park"}', now() - interval '4 minutes')`, [tripId]);
+    VALUES ('s1', $1, 'bus_near', 'bus_near:x:park', '{"stopId":"park","guardianId":"g","phase":"lead","etaMinutes":4}', now() - interval '4 minutes')`, [tripId]);
   const sent = [];
   const result = await dispatchDue(pool, { async send(m) { sent.push(...m); return m.map(() => ({ ok: true })); } });
   assert.equal(result.expired, 1);
@@ -153,4 +159,50 @@ test('alert preferences: guardians choose 5 to 30 minutes, default 10; other rol
   assert.equal((await call('g', 'guardian', 'GET')).body.leadMinutes, 15);
   assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 7 })).status, 400, 'only listed options');
   assert.equal((await call('crew', 'crew', 'GET')).status, 403);
+});
+
+test('long leads get one follow-up near the stop, unless both came due together', async t => {
+  const { setup, pool } = await runtimeSchema(t);
+  await setup.query(`INSERT INTO schools VALUES ('s1');
+    INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','disp','dispatcher'), ('s1','crew','crew'), ('s1','far','guardian'), ('s1','late','guardian'), ('s1','fresh','guardian');
+    INSERT INTO students (school_id, id, roster_number) VALUES ('s1','k1','1'), ('s1','k2','2'), ('s1','k3','3');
+    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','k1','far'), ('s1','k2','late');
+    INSERT INTO guardian_alert_preferences (school_id, guardian_id, lead_minutes) VALUES ('s1','far',30), ('s1','late',20), ('s1','fresh',15);
+    INSERT INTO routes (school_id, id, name) VALUES ('s1','r1','Morning');
+    INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude) VALUES
+      ('s1','r1','a',0,'A',${at(0).lat},${LNG}), ('s1','r1','b',1,'B',${at(6000).lat},${LNG});
+    INSERT INTO student_stops (school_id, route_id, student_id, stop_id) VALUES ('s1','r1','k1','b'), ('s1','r1','k2','b'), ('s1','r1','k3','b')`);
+  const trips = postgresTrips(pool);
+  const tripId = randomUUID();
+  await trips.publish({ userId: 'disp', schoolId: 's1', role: 'dispatcher' }, tripId, 'crew', ['k1', 'k2', 'k3'], '2026-12-10', { locationSource: 'phone', vehicleId: null, routeId: 'r1' });
+  await trips.transition({ userId: 'crew', schoolId: 's1', role: 'crew' }, tripId, { action: 'start' });
+  let seq = 0;
+  const now = Date.now();
+  const fix = (m, msAgo) => setup.query(
+    `INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES ('s1', $1, $2, $3, $4, $5)`,
+    [tripId, ++seq, at(m).lat, LNG, now - msAgo]);
+  const keys = async () => (await setup.query("SELECT dedupe_key, payload ->> 'suppressed' AS s FROM notification_outbox WHERE kind = 'bus_near' ORDER BY dedupe_key")).rows
+    .map(r => r.dedupe_key.split(':').slice(3).join(':') + (r.s === 'true' ? ' (covered)' : ''));
+
+  // 3 km out at about 4 m/s: roughly 16 min, inside both 20 and 30 minute leads.
+  await fix(2600, 200_000); await fix(2800, 150_000); await fix(3000, 100_000);
+  await evaluateTrips(pool);
+  assert.deepEqual(await keys(), ['far:lead', 'late:lead']);
+  // The lead alerts went out 3 minutes ago; the bus is now within 5 minutes: one follow-up each.
+  await setup.query("UPDATE notification_outbox SET created_at = now() - interval '3 minutes'");
+  // A guardian linked only now, with the bus already close: their lead alert is sent and the
+  // coincident follow-up is recorded as covered, so they get one push, not two.
+  await setup.query("INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','k3','fresh')");
+  await fix(5200, 20_000); await fix(5300, 10_000); await fix(5400, 0);
+  await evaluateTrips(pool);
+  assert.deepEqual(await keys(), ['far:final', 'far:lead', 'fresh:final (covered)', 'fresh:lead', 'late:final', 'late:lead']);
+});
+
+test('push copy: hedges long estimates, ages minutes at send time, "almost at" without an ETA', async () => {
+  const { copyFor } = await import('../../apps/api/src/notifications/outbox.ts');
+  assert.deepEqual(copyFor('bus_near', { stopName: 'Park', etaMinutes: 8 }), { title: 'Bus is about 8 min from Park', body: 'Tap to follow live.' });
+  assert.deepEqual(copyFor('bus_near', { stopName: 'Park', etaMinutes: 8 }, 125_000), { title: 'Bus is about 6 min from Park', body: 'Tap to follow live.' }, 'two minutes late');
+  assert.deepEqual(copyFor('bus_near', { stopName: 'Park', etaMinutes: 27 }), { title: 'Bus is roughly 25 min from Park', body: 'We will alert you again when it is close.' });
+  assert.deepEqual(copyFor('bus_near', { stopName: 'Park' }), { title: 'Bus is almost at Park', body: 'Tap to follow live.' });
+  assert.deepEqual(copyFor('bus_near', { stopName: 'Park', etaMinutes: 1 }, 90_000), { title: 'Bus is almost at Park', body: 'Tap to follow live.' });
 });
