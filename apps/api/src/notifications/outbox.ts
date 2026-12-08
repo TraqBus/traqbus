@@ -33,10 +33,11 @@ async function fanOut(pool: Pool): Promise<number> {
        WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
     );
     for (const row of rows) {
+      // Only trip events exist today; branch on kind when stop or school-wide alerts arrive.
       // Trip events go to active guardians linked to students on the trip.
       await client.query(
-        `INSERT INTO notification_deliveries (outbox_id, token, data)
-         SELECT $1, p.token, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $5::text,
+        `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
+         SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $5::text,
                   'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id)))
          FROM trip_students ts
          JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
@@ -44,7 +45,7 @@ async function fanOut(pool: Pool): Promise<number> {
            AND m.role = 'guardian' AND m.revoked_at IS NULL
          JOIN push_tokens p ON p.user_id = g.guardian_id
          WHERE ts.school_id = $2 AND ts.trip_id = $3
-         GROUP BY p.token
+         GROUP BY p.token, p.user_id
          ON CONFLICT (outbox_id, token) DO NOTHING`,
         [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id)],
       );
@@ -69,7 +70,13 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
      WHERE d.outbox_id = o.id AND d.status = 'pending' AND o.created_at < now() - make_interval(secs => $1)`,
     [EXPIRE_AFTER_MS / 1000],
   );
-  result.expired = expired.rowCount ?? 0;
+  // A token that moved to another user (or was removed) must not get the old owner's alert.
+  const moved = await pool.query(
+    `UPDATE notification_deliveries d SET status = 'expired', last_error = 'token no longer held by recipient'
+     WHERE d.status = 'pending' AND NOT EXISTS (
+       SELECT 1 FROM push_tokens p WHERE p.token = d.token AND p.user_id = d.user_id)`,
+  );
+  result.expired = (expired.rowCount ?? 0) + (moved.rowCount ?? 0);
   const { rows: claimed } = await pool.query<{ id: string; token: string; data: Record<string, unknown>; attempts: number; kind: OutboxKind }>(
     `UPDATE notification_deliveries d SET locked_until = now() + make_interval(secs => $2), attempts = d.attempts + 1
      FROM notification_outbox o
@@ -88,7 +95,7 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
       `UPDATE notification_deliveries d SET locked_until = NULL, last_error = $2,
          status = CASE WHEN d.attempts >= $3 THEN 'failed' ELSE 'pending' END,
          next_attempt_at = now() + make_interval(secs => 5 * power(2, d.attempts - 1))
-       WHERE d.id = ANY($1)`,
+       WHERE d.id = ANY($1) AND d.status = 'pending'`,
       [ids, error.slice(0, 500), MAX_ATTEMPTS],
     );
     for (const a of attempts) if (a >= MAX_ATTEMPTS) result.failed++; else result.retrying++;
@@ -110,11 +117,11 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
     else await retry([d.id], [d.attempts], ticket ? ticket.error : 'missing ticket');
   }
   if (sent.length) {
-    await pool.query("UPDATE notification_deliveries SET status = 'sent', locked_until = NULL WHERE id = ANY($1)", [sent]);
+    await pool.query("UPDATE notification_deliveries SET status = 'sent', locked_until = NULL WHERE id = ANY($1) AND status = 'pending'", [sent]);
     result.sent = sent.length;
   }
   if (gone.length) {
-    await pool.query("UPDATE notification_deliveries SET status = 'failed', locked_until = NULL, last_error = 'DeviceNotRegistered' WHERE id = ANY($1)", [gone.map(d => d.id)]);
+    await pool.query("UPDATE notification_deliveries SET status = 'failed', locked_until = NULL, last_error = 'DeviceNotRegistered' WHERE id = ANY($1) AND status = 'pending'", [gone.map(d => d.id)]);
     await pool.query('DELETE FROM push_tokens WHERE token = ANY($1)', [gone.map(d => d.token)]);
     result.failed += gone.length;
   }

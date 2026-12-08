@@ -1,5 +1,5 @@
--- Push notifications. Tokens belong to our internal user id; a token registered again by
--- another user moves to that user (a shared or handed-down phone).
+-- Push notifications. Tokens belong to our internal user id. Registering a token that another
+-- user held moves it (a handed-down phone); pending deliveries for the old owner then expire.
 CREATE TABLE push_tokens (
   token text PRIMARY KEY CHECK (length(token) BETWEEN 1 AND 256),
   user_id text NOT NULL,
@@ -32,6 +32,7 @@ CREATE TABLE notification_deliveries (
   id bigserial PRIMARY KEY,
   outbox_id bigint NOT NULL REFERENCES notification_outbox (id),
   token text NOT NULL,
+  user_id text NOT NULL,
   data jsonb NOT NULL,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'failed', 'expired')),
   attempts integer NOT NULL DEFAULT 0,

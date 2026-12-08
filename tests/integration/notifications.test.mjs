@@ -121,6 +121,19 @@ test('push notifications: token registration, transactional outbox, delivery and
     assert.equal((await setup.query(`SELECT count(*)::int AS n FROM "${schema}".push_tokens WHERE token = 'tok-g1-tablet'`)).rows[0].n, 0);
   });
 
+  await t.test('a token handed to another user does not receive the previous owner alert', async () => {
+    await setup.query(`DELETE FROM "${schema}".notification_deliveries; UPDATE "${schema}".notification_outbox SET fanned_out_at = NULL, created_at = now()`);
+    await register('g1', 'tok-shared');
+    // Fan out only: block sending by leasing every delivery right after fan-out.
+    await dispatchDue(pool, { async send(m) { return m.map(() => ({ ok: false, unregistered: false, error: 'hold' })); } });
+    await register('g3', 'tok-shared'); // phone handed to another guardian
+    await setup.query(`UPDATE "${schema}".notification_deliveries SET next_attempt_at = now(), locked_until = NULL`);
+    const sent = [];
+    await dispatchDue(pool, { async send(m) { sent.push(...m.map(x => x.to)); return m.map(() => ({ ok: true })); } });
+    assert(!sent.includes('tok-shared'), 'moved token is not sent the old owner alert');
+    assert.equal((await setup.query(`SELECT status FROM "${schema}".notification_deliveries WHERE token = 'tok-shared' LIMIT 1`)).rows[0].status, 'expired');
+  });
+
   await t.test('late alerts expire instead of sending; a lost lease is re-sent', async () => {
     await register('g1', 'tok-new');
     await setup.query(`DELETE FROM "${schema}".notification_deliveries; UPDATE "${schema}".notification_outbox SET fanned_out_at = NULL`);
