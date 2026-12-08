@@ -34,3 +34,11 @@ export function routeFromNotification(data: unknown): { tripId: string; studentI
   if (typeof tripId !== 'string' || !Array.isArray(studentIds) || typeof studentIds[0] !== 'string') return null;
   return { tripId, studentId: studentIds[0] };
 }
+
+// If our own polling has failed for a while, the last answer is not "Live" any more, whatever
+// it said when it arrived. Degrade to stale on the client too.
+export const CLIENT_STALE_MS = 20_000;
+export function effectiveFreshness(snapshot: Snapshot, fetchedAt: number, now: number): Freshness {
+  if (snapshot.freshness === 'fresh' && now - fetchedAt > CLIENT_STALE_MS) return 'stale';
+  return snapshot.freshness;
+}

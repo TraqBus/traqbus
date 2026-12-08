@@ -1,13 +1,13 @@
 import { Camera, Map, Marker } from '@maplibre/maplibre-react-native';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ApiError, type Snapshot, type Student } from '../../../packages/api-client/src/index.ts';
 import { api, guardianSession, MAP_STYLE } from './api.ts';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
-import { ageText, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
+import { ageText, effectiveFreshness, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
 
 const today = () => new Date().toLocaleDateString('en-CA');
 const TONE = { live: color.accent, warn: color.warn, idle: color.muted } as const;
@@ -33,6 +33,13 @@ function BusMarker({ tone }: { tone: string }) {
   );
 }
 
+// Ticks once a second on its own, so the map does not re-render every second.
+function Age({ snapshot, fetchedAt, children }: { snapshot: Snapshot; fetchedAt: number; children: (age: string | null, now: number) => React.ReactNode }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  return <>{children(ageText(snapshot, fetchedAt, now), now)}</>;
+}
+
 function TripScreen({ school, user, route, onBack }: { school: string; user: string; route: Route; onBack: () => void }) {
   const session = guardianSession(school, user);
   const [tripId, setTripId] = useState<string | null | undefined>(route.tripId);
@@ -40,57 +47,72 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
   const [fetchedAt, setFetchedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (route.tripId) return;
-    api.listTrips(session, today()).then(trips => setTripId(pickTrip(trips, route.studentId)?.tripId ?? null), e => setError(errorText(e)));
-  }, [route.studentId, route.tripId]); // eslint-disable-line react-hooks/exhaustive-deps
+    setTripId(undefined);
+    setError(null);
+    api.listTrips(session, today()).then(
+      trips => setTripId(pickTrip(trips, route.studentId)?.tripId ?? null),
+      e => { setError(errorText(e)); setTripId(null); if (e instanceof ApiError && e.status === 401) setSignedOut(true); });
+  }, [route.studentId, route.tripId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!tripId) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let active = AppState.currentState === 'active';
-    let cancelled = false;
-    const tick = async () => {
-      if (cancelled || !active) return;
+    // Each (re)start bumps the generation; a tick from an older generation never reschedules,
+    // so backgrounding mid-request cannot leave two polling loops running.
+    let generation = 0;
+    const tick = async (mine: number) => {
+      if (mine !== generation || !active) return;
       let next = 5000;
       try {
         const snap = await api.getSnapshot(session, tripId, route.studentId);
-        if (cancelled) return;
+        if (mine !== generation) return;
         setSnapshot(snap);
         setFetchedAt(Date.now());
         setError(null);
         next = pollInterval(snap);
       } catch (e) {
+        if (mine !== generation) return;
         setError(errorText(e));
+        if (e instanceof ApiError && e.status === 401) { setSignedOut(true); return; } // no point retrying
       }
-      if (next > 0) timer = setTimeout(tick, next);
+      if (next > 0 && mine === generation && active) timer = setTimeout(() => void tick(mine), next);
     };
-    void tick();
+    void tick(generation);
     // No polling in the background; resume immediately when the parent comes back.
     const sub = AppState.addEventListener('change', state => {
       const wasActive = active;
       active = state === 'active';
-      if (active && !wasActive) { clearTimeout(timer); void tick(); }
+      clearTimeout(timer);
+      generation++;
+      if (active && !wasActive) void tick(generation);
     });
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    return () => { cancelled = true; clearTimeout(timer); clearInterval(clock); sub.remove(); };
+    const clock = setInterval(() => setNow(Date.now()), 5000); // only for client-side staleness
+    return () => { generation = -1; clearTimeout(timer); clearInterval(clock); sub.remove(); };
   }, [tripId, route.studentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const f = snapshot ? FRESHNESS[snapshot.freshness] : null;
+  const freshness = snapshot ? effectiveFreshness(snapshot, fetchedAt, now) : null;
+  const f = freshness ? FRESHNESS[freshness] : null;
   const tone = f ? TONE[f.tone] : color.muted;
   const point = snapshot?.latest && snapshot.freshness !== 'completed' ? snapshot.latest : null;
   return (
     <View style={styles.screen}>
       {point ? (
-        <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} attribution>
+        <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} attribution accessibilityLabel="Map showing your child's bus">
           <Camera center={[point.longitude, point.latitude]} zoom={15} duration={900} easing="ease" />
-          <Marker lngLat={[point.longitude, point.latitude]} anchor="center"><BusMarker tone={tone} /></Marker>
+          <Marker lngLat={[point.longitude, point.latitude]} anchor="center">
+            <View accessible accessibilityLabel={`Bus location. ${f?.label ?? ''}`}><BusMarker tone={tone} /></View>
+          </Marker>
         </Map>
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.mapEmpty]}>
           {tripId === undefined || (tripId && !snapshot) ? <ActivityIndicator color={color.accent} /> : (
-            <Text style={styles.emptyText}>{tripId === null ? 'No bus trip for your child today.' : f?.label}</Text>
+            <Text style={styles.emptyText}>{signedOut ? 'Please sign in again.' : error && tripId === null ? error : tripId === null ? 'No bus trip for your child today.' : f?.label}</Text>
           )}
         </View>
       )}
@@ -105,10 +127,13 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
             <Text accessibilityLiveRegion="polite" style={[styles.status, { color: tone }]}>{f.label}</Text>
           </View>
         )}
-        {snapshot && <Text style={styles.muted}>{ageText(snapshot, fetchedAt, now) ?? (snapshot.status === 'completed' ? 'Your child\'s bus has finished this trip.' : 'We will notify you when the bus starts.')}</Text>}
-        {snapshot?.freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>The bus has not sent its location recently. It may be in a low-signal area.</Text>}
+        {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{age => <Text style={styles.muted}>{age ?? (snapshot.status === 'completed' ? 'Your child\'s bus has finished this trip.' : 'We will notify you when the bus starts.')}</Text>}</Age>}
+        {freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>The bus has not sent its location recently. It may be in a low-signal area.</Text>}
         {point && <Text style={styles.source}>Source: {point.source === 'device' ? 'bus GPS unit' : 'crew phone'}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        {error && tripId === null && !signedOut && (
+          <Pressable accessibilityRole="button" onPress={() => setAttempt(a => a + 1)} style={styles.retry}><Text style={styles.backText}>Try again</Text></Pressable>
+        )}
       </View>
     </View>
   );
@@ -137,9 +162,8 @@ export default function App() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    const session = guardianSession(school, user);
-    void registerForPush(session).then(setPush);
-    return () => { void unregisterPush(session); };
+    void registerForPush(guardianSession(school, user)).then(setPush);
+    return () => { void unregisterPush(); };
   }, [school, user]);
 
   // Tapping "Bus has started" opens that trip directly, including from a cold start.
@@ -150,7 +174,7 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
-  if (route) return <><StatusBar style="light" /><TripScreen school={school} user={user} route={route} onBack={() => setRoute(null)} /></>;
+  if (route) return <><StatusBar style="light" /><TripScreen key={`${route.tripId ?? ''}:${route.studentId}`} school={school} user={user} route={route} onBack={() => setRoute(null)} /></>;
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
@@ -202,6 +226,7 @@ const styles = StyleSheet.create({
   mapEmpty: { alignItems: 'center', justifyContent: 'center', padding: space(4) },
   emptyText: { color: color.muted, fontSize: type.body, textAlign: 'center' },
   overlay: { position: 'absolute', top: 0, left: 0, right: 0 },
+  retry: { marginTop: space(1.5), alignSelf: 'flex-start', backgroundColor: color.raised, borderRadius: radius.pill, paddingHorizontal: space(2.5), paddingVertical: space(1.5) },
   back: { margin: space(2), alignSelf: 'flex-start', backgroundColor: 'rgba(20,26,34,0.92)', borderRadius: radius.pill, paddingHorizontal: space(2.5), paddingVertical: space(1.5), borderWidth: 1, borderColor: color.line },
   backText: { color: color.text, fontWeight: '700' },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,26,34,0.96)', borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: space(3), paddingBottom: space(5), borderTopWidth: 1, borderColor: color.line, gap: space(0.5) },

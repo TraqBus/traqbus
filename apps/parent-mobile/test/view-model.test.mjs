@@ -30,3 +30,11 @@ test('routeFromNotification accepts only well-formed trip payloads', () => {
   assert.equal(routeFromNotification({ tripId: 't', studentIds: [] }), null);
   assert.equal(routeFromNotification('x'), null);
 });
+
+import { effectiveFreshness } from '../src/view-model.ts';
+test('a fresh answer we could not refresh for 20 s is shown as stale', () => {
+  const snap = { status: 'active', freshness: 'fresh', latest: null };
+  assert.equal(effectiveFreshness(snap, 0, 10_000), 'fresh');
+  assert.equal(effectiveFreshness(snap, 0, 21_000), 'stale');
+  assert.equal(effectiveFreshness({ ...snap, freshness: 'completed' }, 0, 99_000), 'completed');
+});
