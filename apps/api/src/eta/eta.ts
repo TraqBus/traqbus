@@ -15,7 +15,13 @@ export const SPEED_WINDOW_MS = 180_000;
 export const MIN_SPEED_MPS = 10 / 3.6;
 export const MAX_SPEED_MPS = 50 / 3.6;
 export const DEFAULT_SPEED_MPS = 20 / 3.6;
-export const NEAR_ETA_S = 300;
+// Guardian-chosen alert lead times in minutes (ADR 0010, approved); default when unset.
+export const LEAD_OPTIONS_MIN = [5, 10, 15, 20, 30] as const;
+export const DEFAULT_LEAD_MIN = 10;
+export const MAX_LEAD_S = 30 * 60;
+// Guardians who chose a lead of FOLLOW_UP_FROM_MIN or more also get a second, short alert.
+export const FOLLOW_UP_FROM_MIN = 15;
+export const FOLLOW_UP_LEAD_MIN = 5;
 // Straight-line geofence, independent of path snapping, so a wrong snap cannot swallow an alert.
 export const NEAR_DIRECT_M = 800;
 // The bus must get at least this much closer between fixes; filters GPS jitter while parked.
@@ -134,11 +140,20 @@ export function approaching(stop: LatLng, samples: Sample[]): boolean {
   return c <= NEAR_DIRECT_M && b < a - APPROACH_MIN_M && c < b - APPROACH_MIN_M;
 }
 
-// Stops that should get a bus-near alert now: route ETA within NEAR_ETA_S, or the geofence.
-// Callers dedupe per (trip, stop), so each stop alerts at most once.
-export function nearStopIds(stops: Stop[], samples: Sample[], etas: StopEta[], now: number): string[] {
+export type AlertCandidate = { stopId: string; etaSeconds: number | null; approaching: boolean };
+
+// Stops some guardian may need alerting for now: route ETA within the longest lead time, or the
+// geofence (which catches a wrong snap). Stale or missing location never produces candidates.
+export function alertCandidates(stops: Stop[], samples: Sample[], etas: StopEta[], now: number): AlertCandidate[] {
   const latest = Math.max(...samples.map(s => s.at));
-  if (!(now - latest <= ALERT_MAX_AGE_MS)) return []; // stale or no samples: never alert
-  const byEta = new Set(etas.filter(e => e.etaSeconds <= NEAR_ETA_S).map(e => e.stopId));
-  return stops.filter(s => byEta.has(s.id) || approaching(s, samples)).map(s => s.id);
+  if (!(now - latest <= ALERT_MAX_AGE_MS)) return [];
+  const byId = new Map(etas.map(e => [e.stopId, e.etaSeconds]));
+  return stops
+    .map(s => ({ stopId: s.id, etaSeconds: byId.get(s.id) ?? null, approaching: approaching(s, samples) }))
+    .filter(c => c.approaching || (c.etaSeconds !== null && c.etaSeconds <= MAX_LEAD_S));
 }
+
+// Due for guardians who chose this lead time. The geofence makes every lead due, so a wrong ETA
+// still produces a (late) alert rather than none. Callers dedupe per (trip, stop, lead).
+export const isDue = (c: AlertCandidate, leadMinutes: number) =>
+  c.approaching || (c.etaSeconds !== null && c.etaSeconds <= leadMinutes * 60);

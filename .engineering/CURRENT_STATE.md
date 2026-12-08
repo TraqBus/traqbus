@@ -1,3 +1,10 @@
+## 2026-12-09
+
+- #114 routes/ETA, parts 1-3 merged: #144 (ADR 0010 proposed, migration 006, pure eta.ts), #145 (route API: versioned PUT, reassign, archive, per-student assignments; OpenAPI repaired after #135 corruption, tests/openapi.test.mjs guards it), #146 (evaluator every 10 s under advisory lock, trip_progress, bus_near outbox with stop-scoped audience, 3 min expiry, snapshot stop/eta).
+- HoE decisions pending: ADR 0010 thresholds (5 min or 800 m closing, 1.3 detour); stop name in push title (lock screen, via Expo).
+- Confirm device report cadence: alerts need a position under 30 s old (and captured under 2 min ago).
+- Next: part 4 UI (admin route editor with copy-reversed, parent web + native stop and ETA with "location delayed" state, api-client types), then #94, #115, #116, #117, #118, #120, #102.
+
 ## 2026-12-08 late
 
 - Merged: #140 website (audit overclaim removed, visible without JS), #142 GET /v1/me (memberships), #143 Clerk gate for admin/crew/parent (@clerk/react v6, memberships from /v1/me, school picker with keyed remount, config/failed/no-school notices, retry). #141 closed as superseded.

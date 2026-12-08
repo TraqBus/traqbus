@@ -2,7 +2,14 @@
 // trip's declared location source, store them for the guardian snapshot, and enqueue one
 // bus_near alert per (trip, stop). The pure maths lives in eta.ts; this file is only I/O.
 import type { Pool, PoolClient } from 'pg';
-import { nearStopIds, recentSpeed, stopEtas, type Sample, type Stop } from './eta.ts';
+import { alertCandidates, DEFAULT_LEAD_MIN, FOLLOW_UP_FROM_MIN, FOLLOW_UP_LEAD_MIN, isDue, recentSpeed, stopEtas, type AlertCandidate, type Sample, type Stop } from './eta.ts';
+
+// Minutes for the push copy. Null ("almost at") when only the geofence made it due, so a wrong
+// snap never reads "about 20 min" at 800 m.
+function etaMinutesFor(c: AlertCandidate, lead: number): number | null {
+  if (c.etaSeconds === null || c.etaSeconds > lead * 60) return null;
+  return Math.max(1, Math.round(c.etaSeconds / 60));
+}
 
 // Positions read per trip: enough for the 3-minute speed window at 10 s cadence.
 const SAMPLE_LIMIT = 30;
@@ -91,7 +98,23 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         // age, so the freshness check sees exactly that age.
         const newest = Math.max(...samples.map(s => s.at));
         const captureAge = Date.now() - newest;
-        const near = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? nearStopIds(stops, samples, etas, newest + ageMs) : [];
+        const candidates = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? alertCandidates(stops, samples, etas, newest + ageMs) : [];
+        // Recipients are decided here, once: each active guardian of a rider at a candidate stop,
+        // with their lead time read now. Fan-out sends to exactly the guardian named in the row, so a
+        // preference change mid-trip can neither duplicate nor drop an alert.
+        const recipients: { stop_id: string; guardian_id: string; lead: number }[] = [];
+        if (candidates.length > 0) {
+          const { rows } = await client.query<{ stop_id: string; guardian_id: string; lead: number }>(
+            `SELECT DISTINCT ss.stop_id, g.guardian_id, coalesce(p.lead_minutes, $4) AS lead
+             FROM trip_students ts
+             JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id AND ss.route_id = $3
+             JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
+             JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id AND m.role = 'guardian' AND m.revoked_at IS NULL
+             LEFT JOIN guardian_alert_preferences p ON p.school_id = g.school_id AND p.guardian_id = g.guardian_id
+             WHERE ts.school_id = $1 AND ts.trip_id = $2 AND ss.stop_id = ANY($5::text[])`,
+            [trip.school_id, trip.id, trip.route_id, DEFAULT_LEAD_MIN, candidates.map(c => c.stopId)]);
+          recipients.push(...rows);
+        }
         await client.query('BEGIN');
         await client.query(
           `INSERT INTO trip_progress (school_id, trip_id, along_m, evaluated_at, etas, last_sample_ms) VALUES ($1, $2, $3, now(), $4, $5)
@@ -100,19 +123,43 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
           [trip.school_id, trip.id, along ?? null,
             JSON.stringify(Object.fromEntries(etas.map(e => [e.stopId, { etaSeconds: Math.round(e.etaSeconds), distanceM: Math.round(e.distanceM), basis: e.basis }]))),
             latest.at]);
-        for (const stopId of near) {
-          // Only stops with riders on this trip; the dedupe key makes each stop alert once.
+        // Per guardian: one 'lead' alert at their chosen time, and for long leads one 'final'
+        // alert at FOLLOW_UP_LEAD_MIN, since a 20 to 30 minute estimate drifts.
+        const alertKey = (r: { stop_id: string; guardian_id: string }, phase: string) => `bus_near:${trip.id}:${r.stop_id}:${r.guardian_id}:${phase}`;
+        // Keys already decided for this trip, so a tick does not re-insert (and burn ids) every 10 s.
+        const existing = new Set(recipients.length === 0 ? [] : (await client.query<{ dedupe_key: string }>(
+          "SELECT dedupe_key FROM notification_outbox WHERE school_id = $1 AND trip_id = $2 AND kind = 'bus_near'",
+          [trip.school_id, trip.id])).rows.map(r => r.dedupe_key));
+        const insert = async (all: { key: string; payload: object }[]) => {
+          const rows = all.filter(r => !existing.has(r.key));
+          if (rows.length === 0) return;
           const { rowCount } = await client.query(
             `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload)
-             SELECT $1, $2, 'bus_near', $3, jsonb_build_object('stopId', $4::text, 'stopName', $6::text)
-             WHERE EXISTS (
-               SELECT 1 FROM trip_students ts
-               JOIN student_stops ss ON ss.school_id = ts.school_id AND ss.student_id = ts.student_id
-               WHERE ts.school_id = $1 AND ts.trip_id = $2 AND ss.route_id = $5 AND ss.stop_id = $4)
+             SELECT $1, $2, 'bus_near', k, p::jsonb FROM unnest($3::text[], $4::text[]) AS x (k, p)
              ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
-            [trip.school_id, trip.id, `bus_near:${trip.id}:${stopId}`, stopId, trip.route_id,
-              stops.find(s => s.id === stopId)?.name ?? null]);
+            [trip.school_id, trip.id, rows.map(r => r.key), rows.map(r => JSON.stringify(r.payload))]);
           alerts += rowCount ?? 0;
+        };
+        const due = recipients.map(r => ({ r, c: candidates.find(x => x.stopId === r.stop_id)!, stopName: stops.find(s => s.id === r.stop_id)?.name ?? null }));
+        await insert(due.filter(d => isDue(d.c, d.r.lead)).map(d => ({
+          key: alertKey(d.r, 'lead'),
+          payload: { stopId: d.r.stop_id, stopName: d.stopName, guardianId: d.r.guardian_id, phase: 'lead', etaMinutes: etaMinutesFor(d.c, d.r.lead) },
+        })));
+        // Follow-up for long leads, sent when the lead alert gave a long estimate (10 min or more), so
+        // every 'roughly ... we will alert you again' is kept. A short or 'almost at' lead alert already
+        // did the job, so the follow-up is recorded as covered and not sent.
+        const finals = due.filter(d => d.r.lead >= FOLLOW_UP_FROM_MIN && isDue(d.c, FOLLOW_UP_LEAD_MIN) && !existing.has(alertKey(d.r, 'final')));
+        if (finals.length > 0) {
+          const { rows: old } = await client.query<{ dedupe_key: string }>(
+            `SELECT dedupe_key FROM notification_outbox WHERE school_id = $1 AND dedupe_key = ANY($2::text[])
+               AND (payload ->> 'etaMinutes')::int >= 10`,
+            [trip.school_id, finals.map(d => alertKey(d.r, 'lead'))]);
+          const sent = new Set(old.map(o => o.dedupe_key));
+          await insert(finals.map(d => ({
+            key: alertKey(d.r, 'final'),
+            payload: { stopId: d.r.stop_id, stopName: d.stopName, guardianId: d.r.guardian_id, phase: 'final',
+              etaMinutes: etaMinutesFor(d.c, FOLLOW_UP_LEAD_MIN), suppressed: !sent.has(alertKey(d.r, 'lead')) },
+          })));
         }
         await client.query('COMMIT');
         return alerts;

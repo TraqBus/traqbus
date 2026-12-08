@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advance, approaching, DEFAULT_SPEED_MPS, DWELL_S, haversine, locate, MAX_SPEED_MPS, nearStopIds, recentSpeed, stopEtas } from '../apps/api/src/eta/eta.ts';
+import { advance, approaching, DEFAULT_SPEED_MPS, DWELL_S, haversine, locate, MAX_SPEED_MPS, alertCandidates, isDue, recentSpeed, stopEtas } from '../apps/api/src/eta/eta.ts';
 
 // A straight route due north in Bengaluru: 0.009 degrees of latitude is about 1001 m.
 const LAT = 12.97, LNG = 77.59, KM = 0.009;
@@ -72,15 +72,24 @@ assert.equal(approaching(s1, [north(0, 0), north(100, 10_000), north(300, 20_000
   assert.equal(approaching(s1, [north(400, 0), north(500, 10_000)]), false, 'two fixes are not a trend');
 });
 
-test('nearStopIds: route ETA within 5 minutes, or the geofence even when snapping went wrong', () => {
-  const etas = [{ stopId: 's1', distanceM: 2000, etaSeconds: 299, basis: 'route' }, { stopId: 's2', distanceM: 4000, etaSeconds: 900, basis: 'route' }];
-const T = 20_000;
-  assert.deepEqual(nearStopIds(stops, [north(-3000, 0), north(-2900, T)], etas, T + 5000), ['s1'], 'by ETA');
+test('alertCandidates: ETA within 30 min, or the geofence even when snapping went wrong', () => {
+  const etas = [{ stopId: 's1', distanceM: 2000, etaSeconds: 299, basis: 'route' }, { stopId: 's2', distanceM: 4000, etaSeconds: 1900, basis: 'route' }];
+  const T = 20_000;
+  assert.deepEqual(alertCandidates(stops, [north(-3000, 0), north(-2900, T)], etas, T + 5000),
+    [{ stopId: 's1', etaSeconds: 299, approaching: false }], 'by ETA; s2 is beyond the longest lead');
   // Progress wrongly claims every stop reached (no ETAs), but the bus is driving up to s2.
   const driving = [north(1300, 0), north(1400, 10_000), north(1500, T)];
-  assert.deepEqual(nearStopIds(stops, driving, [], T + 5000), ['s2'], 'by geofence');
-  assert.deepEqual(nearStopIds(stops, driving, etas, T + 31_000), [], 'stale location never alerts');
-  assert.deepEqual(nearStopIds(stops, [], etas, T), [], 'no samples never alerts');
+  assert.deepEqual(alertCandidates(stops, driving, [], T + 5000), [{ stopId: 's2', etaSeconds: null, approaching: true }], 'by geofence');
+  assert.deepEqual(alertCandidates(stops, driving, etas, T + 31_000), [], 'stale location never alerts');
+  assert.deepEqual(alertCandidates(stops, [], etas, T), [], 'no samples never alerts');
+});
+
+test('isDue honours each guardian lead time; the geofence makes every lead due', () => {
+  const c = { stopId: 's1', etaSeconds: 12 * 60, approaching: false };
+  assert.equal(isDue(c, 15), true);
+  assert.equal(isDue(c, 10), false);
+  assert.equal(isDue({ ...c, approaching: true }, 5), true);
+  assert.equal(isDue({ stopId: 's1', etaSeconds: null, approaching: false }, 30), false);
 });
 
 test('advance caps a forward jump to plausible travel and never goes backwards', () => {
