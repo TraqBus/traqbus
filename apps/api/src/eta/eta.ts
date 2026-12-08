@@ -22,6 +22,8 @@ export const NEAR_DIRECT_M = 800;
 export const APPROACH_MIN_M = 10;
 // Slack on top of the fastest plausible travel when advancing progress between evaluations.
 export const ADVANCE_SLACK_M = 300;
+// No alert from a position older than this (matches the server's 30 s freshness rule).
+export const ALERT_MAX_AGE_MS = 30_000;
 
 const R = 6_371_000;
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -87,18 +89,20 @@ export function recentSpeed(samples: Sample[]): number {
 export type StopEta = { stopId: string; distanceM: number; etaSeconds: number; basis: 'route' | 'direct' };
 
 // ETAs for stops not yet reached. `reachedAlong` is the furthest progress seen this trip, so a
-// stop once reached stays reached even if the bus is later off the path.
-export function stopEtas(stops: Stop[], position: LatLng, speedMps: number, reachedAlong?: number): { etas: StopEta[]; along?: number } {
-  if (stops.length === 0) return { etas: [] };
+// stop once reached stays reached even if the bus is later off the path. Progress is capped by
+// advance() using `elapsedMs` since the evaluation that produced reachedAlong.
+export function stopEtas(stops: Stop[], position: LatLng, speedMps: number, reachedAlong?: number, elapsedMs = Infinity): { etas: StopEta[]; along?: number } {
+  if (stops.length === 0) return { etas: [], along: reachedAlong };
   const cum = cumulative(stops);
   const progress = locate(stops, position, reachedAlong);
-  const passed = Math.max(progress.onRoute ? progress.along : -Infinity, reachedAlong ?? -Infinity);
+  const along = advance(reachedAlong, progress.onRoute ? progress.along : undefined, elapsedMs);
+  const passed = along ?? -Infinity;
   const pending = stops.map((s, i) => ({ s, i })).filter(({ i }) => cum[i] > passed + REACHED_M);
-  if (pending.length === 0) return { etas: [], along: progress.onRoute ? Math.max(progress.along, reachedAlong ?? 0) : reachedAlong };
+  if (pending.length === 0) return { etas: [], along };
   const etas: StopEta[] = [];
-  if (progress.onRoute) {
+  if (progress.onRoute && along !== undefined) {
     pending.forEach(({ s, i }, n) => {
-      const distanceM = (cum[i] - progress.along) * DETOUR_FACTOR;
+      const distanceM = (cum[i] - along) * DETOUR_FACTOR;
       etas.push({ stopId: s.id, distanceM, etaSeconds: distanceM / speedMps + n * DWELL_S, basis: 'route' });
     });
   } else {
@@ -110,7 +114,6 @@ export function stopEtas(stops: Stop[], position: LatLng, speedMps: number, reac
       etas.push({ stopId: s.id, distanceM, etaSeconds: distanceM / speedMps + n * DWELL_S, basis: 'direct' });
     });
   }
-  const along = progress.onRoute ? Math.max(progress.along, reachedAlong ?? 0) : reachedAlong;
   return { etas, along };
 }
 
@@ -123,19 +126,19 @@ export function advance(previous: number | undefined, along: number | undefined,
   return Math.min(along, previous + MAX_SPEED_MPS * Math.max(0, elapsedMs) / 1000 + ADVANCE_SLACK_M);
 }
 
-// True when the last two samples show the bus within NEAR_DIRECT_M of the stop and closing in.
-// A stop already passed reads as moving away, so it never fires.
+// True when the last three samples show the bus within NEAR_DIRECT_M of the stop and closing in
+// on two consecutive steps. Two steps filter parked GPS jitter; a passed stop reads as moving away.
 export function approaching(stop: LatLng, samples: Sample[]): boolean {
-  if (samples.length < 2) return false;
-  const sorted = [...samples].sort((x, y) => x.at - y.at);
-  const now = haversine(sorted[sorted.length - 1], stop);
-  const before = haversine(sorted[sorted.length - 2], stop);
-  return now <= NEAR_DIRECT_M && now < before - APPROACH_MIN_M;
+  if (samples.length < 3) return false;
+  const [a, b, c] = [...samples].sort((x, y) => x.at - y.at).slice(-3).map(s => haversine(s, stop));
+  return c <= NEAR_DIRECT_M && b < a - APPROACH_MIN_M && c < b - APPROACH_MIN_M;
 }
 
 // Stops that should get a bus-near alert now: route ETA within NEAR_ETA_S, or the geofence.
 // Callers dedupe per (trip, stop), so each stop alerts at most once.
-export function nearStopIds(stops: Stop[], samples: Sample[], etas: StopEta[]): string[] {
+export function nearStopIds(stops: Stop[], samples: Sample[], etas: StopEta[], now: number): string[] {
+  const latest = Math.max(...samples.map(s => s.at));
+  if (!(now - latest <= ALERT_MAX_AGE_MS)) return []; // stale or no samples: never alert
   const byEta = new Set(etas.filter(e => e.etaSeconds <= NEAR_ETA_S).map(e => e.stopId));
   return stops.filter(s => byEta.has(s.id) || approaching(s, samples)).map(s => s.id);
 }

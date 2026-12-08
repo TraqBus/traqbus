@@ -27,8 +27,9 @@ student roster and live positions from phone or device, but no notion of a route
   - 30 s dwell per intermediate stop.
   - A stop counts as reached within 50 m of it along the path.
   - Bus-near alert fires once per trip and stop when either the route ETA is at most 5 minutes,
-    or the bus is within 800 m of the stop in a straight line and closer than on the previous
-    fix by at least 10 m. The geofence does not depend on snapping the bus to the path, so a
+    or the bus is within 800 m of the stop in a straight line and has closed in by at least
+    10 m on each of the last two steps (three fixes). No alert fires from a position older
+    than 30 s. The geofence does not depend on snapping the bus to the path, so a
     wrong snap cannot swallow an alert, and a stop the bus is moving away from never fires.
   - Progress along the path only advances as fast as the bus could travel (50 km/h plus
     300 m), so a single bad snap cannot mark later stops reached. ETA distances include the
