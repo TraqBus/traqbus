@@ -7,6 +7,7 @@ export type Session = { school: string; user: string; role: Role };
 export type TripStatus = 'scheduled' | 'active' | 'completed';
 export type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 export type LocationSource = 'phone' | 'device';
+export type Membership = { schoolId: string; role: Role };
 export type Student = { studentId: string; rosterNumber: string };
 export type TripRow = { tripId: string; status: TripStatus; studentIds: string[] };
 export type Plan = {
@@ -58,6 +59,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
   const trip = (tripId: string) => `/v1/trips/${encodeURIComponent(tripId)}`;
 
   return {
+    // Schools and roles of the signed-in user (school and role headers are ignored here).
+    memberships: async (s: Session) => (await json<{ memberships: Membership[] }>(s, '/v1/me')).memberships,
     listStudents: async (s: Session) => (await json<{ students: Student[] }>(s, '/v1/students')).students,
     listTrips: async (s: Session, serviceDate: string) =>
       (await json<{ trips: TripRow[] }>(s, `/v1/trips?serviceDate=${encodeURIComponent(serviceDate)}`)).trips,

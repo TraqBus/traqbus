@@ -7,7 +7,8 @@ import { pushTokenHttp } from './notifications/http.ts';
 import { startDispatcher, type Notifier } from './notifications/outbox.ts';
 import { expoNotifier, logNotifier } from './notifications/expo.ts';
 import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
-import { fixtureAuthenticate, oidcAuthenticate, type Authenticate } from './auth.ts';
+import { fixtureAuthenticate, fixtureIdentify, membershipsFor, oidcAuthenticate, oidcIdentify, type Authenticate, type Identify } from './auth.ts';
+import { respond } from './trips/http.ts';
 
 const { Pool } = pg;
 
@@ -29,24 +30,25 @@ function num(env: Env, name: string, fallback: number): number {
 // Fail closed: AUTH_MODE must be set explicitly. An unset value never defaults to
 // the header-trusting shim, so a misconfigured deploy refuses to start rather than
 // silently trusting client headers.
-function buildAuthenticate(pool: pg.Pool, env: Env): Authenticate {
+function buildAuth(pool: pg.Pool, env: Env): { authenticate: Authenticate; identify: Identify } {
   if (env.AUTH_MODE === 'oidc') {
     const { OIDC_ISSUER, OIDC_JWKS_URI, OIDC_AUDIENCE, OIDC_AUTHORIZED_PARTIES } = env;
     if (!OIDC_ISSUER || !OIDC_JWKS_URI) throw new Error('AUTH_MODE=oidc requires OIDC_ISSUER and OIDC_JWKS_URI');
     // Fail closed: without one of these, a token is accepted on signature+issuer alone.
     if (!OIDC_AUDIENCE && !OIDC_AUTHORIZED_PARTIES) throw new Error('AUTH_MODE=oidc requires OIDC_AUDIENCE or OIDC_AUTHORIZED_PARTIES');
-    return oidcAuthenticate(pool, {
+    const config = {
       issuer: OIDC_ISSUER,
       jwksUri: OIDC_JWKS_URI,
       audience: OIDC_AUDIENCE || undefined,
       authorizedParties: OIDC_AUTHORIZED_PARTIES
         ? OIDC_AUTHORIZED_PARTIES.split(',').map(part => part.trim()).filter(Boolean)
         : undefined,
-    });
+    };
+    return { authenticate: oidcAuthenticate(pool, config), identify: oidcIdentify(pool, config) };
   }
   if (env.AUTH_MODE === 'fixture') {
     if (env.NODE_ENV === 'production') throw new Error('Refusing to start: AUTH_MODE=fixture is not allowed under NODE_ENV=production');
-    return fixtureAuthenticate(pool);
+    return { authenticate: fixtureAuthenticate(pool), identify: fixtureIdentify() };
   }
   throw new Error("AUTH_MODE must be 'oidc' or 'fixture' (fixture is dev/staging only)");
 }
@@ -60,7 +62,7 @@ export function buildServer(env: Env) {
     idleTimeoutMillis: num(env, 'PG_IDLE_TIMEOUT_MS', 10_000),
   });
   const store = postgresTrips(pool);
-  const authenticate = buildAuthenticate(pool, env);
+  const { authenticate, identify } = buildAuth(pool, env);
   const reportError = (error: unknown) => log('error', { msg: 'unhandled', error: String(error) });
   const trips = tripHttp(store, authenticate, reportError);
   // Devices authenticate with their own secret, so they are routed before user auth.
@@ -82,6 +84,18 @@ export function buildServer(env: Env) {
     }
     if (path.startsWith('/v1/devices/')) return devices(request);
     if (path === '/v1/push-tokens') return pushTokens(request);
+    // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
+    if (path === '/v1/me') {
+      if (request.method !== 'GET') return respond(405, { error: 'Method not allowed' });
+      try {
+        const userId = await identify(request);
+        if (!userId) return respond(401, { error: 'Sign-in required' });
+        return respond(200, { memberships: await membershipsFor(pool, userId) });
+      } catch (error) {
+        reportError(error);
+        return respond(500, { error: 'Unexpected error' });
+      }
+    }
     return trips(request);
   };
 

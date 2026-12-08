@@ -354,6 +354,25 @@ paths:
           $ref: '#/components/responses/Error413'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/me:
+    get:
+      operationId: getMemberships
+      summary: The signed-in user's active schools and roles
+      description: Needs only the identity (Bearer token). School and role headers are not required. Apps use this to choose the acting school.
+      responses:
+        '200':
+          description: Active memberships, possibly empty.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memberships]
+                properties:
+                  memberships:
+                    type: array
+                    items: { type: object, required: [schoolId, role], properties: { schoolId: { type: string }, role: { type: string, enum: [dispatcher, crew, guardian] } } }
+        '401':
+          $ref: '#/components/responses/Error401'
   /v1/push-tokens:
     put:
       operationId: registerPushToken

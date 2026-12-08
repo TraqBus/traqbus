@@ -12,7 +12,11 @@ async function listen(t, env) {
   await once(server, 'listening');
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections?.(); }));
   const origin = 'http://127.0.0.1:' + server.address().port;
-  return { pool, hit: async (path, init) => { const r = await fetch(origin + path, init); await r.text(); return r.status; } };
+  return {
+    pool,
+    hit: async (path, init) => { const r = await fetch(origin + path, init); await r.text(); return r.status; },
+    json: async (path, init) => { const r = await fetch(origin + path, init); return { status: r.status, body: await r.json() }; },
+  };
 }
 
 test('buildServer serves health, readiness, and a fixture-authed trip', async t => {
@@ -24,8 +28,16 @@ test('buildServer serves health, readiness, and a fixture-authed trip', async t 
     INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','disp','dispatcher'), ('s1','crew','crew');
     INSERT INTO students (school_id, id, roster_number) VALUES ('s1','stu','1')`);
 
-  const { hit } = await listen(t, { DATABASE_URL: schemaUrl(connectionString, schema), AUTH_MODE: 'fixture' });
+  const { hit, json } = await listen(t, { DATABASE_URL: schemaUrl(connectionString, schema), AUTH_MODE: 'fixture' });
   assert.equal(await hit('/healthz'), 200);
+  // /v1/me: memberships across schools, no school header needed; revoked roles excluded.
+  await setup.query(`INSERT INTO schools VALUES ('s2');
+    INSERT INTO school_members (school_id, user_id, role, revoked_at) VALUES ('s2','crew','guardian',NULL), ('s2','crew','dispatcher',now())`);
+  assert.deepEqual(await json('/v1/me', { headers: { 'x-test-user': 'crew' } }),
+    { status: 200, body: { memberships: [{ schoolId: 's1', role: 'crew' }, { schoolId: 's2', role: 'guardian' }] } });
+  assert.deepEqual(await json('/v1/me', { headers: { 'x-test-user': 'nobody' } }), { status: 200, body: { memberships: [] } });
+  assert.equal(await hit('/v1/me'), 401);
+  assert.equal(await hit('/v1/me', { method: 'POST', headers: { 'x-test-user': 'crew' } }), 405);
   assert.equal(await hit('/readyz'), 200);
   assert.equal(await hit('/v1/trips', { method: 'POST', body: '{}' }), 401, 'no identity');
   assert.equal(await hit('/v1/trips', {
