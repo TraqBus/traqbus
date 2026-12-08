@@ -59,3 +59,34 @@ Open questions to validate in pilot interviews:
 - Market share of phone-only tracking.
 - Delhi NCR applicability of these rules.
 - Whether schools issue the attendant a phone.
+
+## Competitor feature map (what others ship vs Traqbus)
+
+Status: **have** = shipped, **gap** = not built. Target: **P** = 15 Dec pilot, **L** = later.
+
+| Feature | Who ships it | Traqbus | Target |
+|---|---|---|---|
+| Live map + ETA | all | live position: have. ETA: gap | P |
+| Proximity/arrival push alerts (e.g. 1 km) | Skolbuzz, BusTrak | gap (no notifications yet) | P |
+| Boarding/drop-off: manual or QR | Skolbuzz, BusTrak | gap | P |
+| Boarding by face recognition | Vainu | gap | L |
+| Boarding by RFID card | Trakom, Tracko, Satcop | gap | L |
+| Wrong-bus / missed-pickup alerts | Vainu | gap (needs boarding) | L |
+| Replacement bus/driver notice | BusTrak | gap | P (lite) |
+| Routes, stops, route replay | all | gap | P (routes/stops), L (replay) |
+| Over-speed, geofence, idle, detour | Trakom, Satcop, Btrack | gap | L (#106 first) |
+| Driver behaviour scoring | Satcop | gap | L |
+| Device-offline alerts | BusTrak | gap (#98) | P |
+| Existing-GPS / AIS-140 ingest | BusTrak (partly) | HTTPS push: have. TCP gateway: gap | P |
+| Offline buffering on the phone | Vainu, Campus Go | gap (native crew) | P |
+| Audit log with corrections | Vainu | gap (#100) | P |
+| Lost-phone revoke | Vainu | server revocation: have. Admin UI: gap | P |
+| One parent account, many schools | Skolbuzz | have (membership per school) | done |
+| Roster CSV import | BusTrak | gap | P |
+| Announcements to a route | Skolbuzz | gap | L |
+| Panic button + incident log | Tracko, mandated devices | gap (#97) | P |
+| CCTV integration (30-day retention in Maharashtra) | Tracko | gap | L |
+| Hindi + English | most | gap | P |
+| Automated state compliance reports | nobody seen | gap | L (differentiator) |
+| VAHAN / state backend integration | nobody seen | gap | L (differentiator) |
+| Native parent + crew apps | all | gap | P |
