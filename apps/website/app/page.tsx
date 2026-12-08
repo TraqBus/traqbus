@@ -13,7 +13,7 @@ const APPS = [
 
 const PROOF = [
   { k: '30 s', v: 'After 30 seconds with no update, parents see "Signal delayed" instead of a frozen bus.' },
-  { k: '0', v: 'Positions lost to a dead zone. The crew phone stores them and uploads them in order.' },
+  { k: 'Offline', v: 'Positions captured in a dead zone are stored on the crew phone and uploaded in order when the signal returns.' },
   { k: '1', v: 'Declared source per trip: crew phone or bus GPS unit, never a silent mix.' },
 ];
 
