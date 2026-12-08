@@ -1,0 +1,30 @@
+// AIS-140 TCP gateway process. Runs separately from the HTTP API so a flood of device
+// connections cannot starve parent and crew requests. Point the unit's second server
+// (IP:port) here; the state backend stays the first server.
+import pg from 'pg';
+import { deviceStore } from '../devices/ingest.ts';
+import { createGateway } from './server.ts';
+
+const log = (level: string, entry: Record<string, unknown>) => console.log(JSON.stringify({ level, time: new Date().toISOString(), ...entry }));
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error('Set DATABASE_URL');
+const port = Number(process.env.GATEWAY_PORT ?? 5023);
+const allow = process.env.GATEWAY_ALLOW_ADDRESSES?.split(',').map(s => s.trim()).filter(Boolean);
+const pool = new pg.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5) });
+// An idle client error must not crash the process; queries report their own failures.
+pool.on('error', error => log('error', { msg: 'pool error', error: String(error) }));
+const server = createGateway(deviceStore(pool), {
+  allowAddresses: allow?.length ? new Set(allow) : undefined,
+  onEvent: event => log(event.msg === 'emergency' ? 'warn' : 'info', event),
+});
+// Track sockets so shutdown does not wait hours for long-lived unit connections.
+const sockets = new Set<import('node:net').Socket>();
+server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
+server.listen(port, () => log('info', { msg: 'gateway listening', port }));
+const stop = () => {
+  server.close(() => void pool.end().then(() => process.exit(0)));
+  // Units reconnect within seconds; buffered positions arrive again as history packets.
+  setTimeout(() => { for (const socket of sockets) socket.destroy(); }, 2000).unref();
+};
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);

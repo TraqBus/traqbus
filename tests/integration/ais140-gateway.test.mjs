@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { connect } from 'node:net';
+import { test } from 'node:test';
+import pg from 'pg';
+import { deviceStore } from '../../apps/api/src/devices/ingest.ts';
+import { createGateway } from '../../apps/api/src/gateway/server.ts';
+import { buildEpb, buildPacket } from '../../scripts/ais140-sim.mjs';
+import { setupSchema, schemaUrl } from '../helpers/db.mjs';
+
+const IMEI = '861234567890123';
+const OTHER = '861234567890999';
+const hash = value => createHash('sha256').update(value).digest('hex');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+test('AIS-140 gateway: registered units stream positions into the shared store', async t => {
+  const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
+  assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL');
+  const { setup, schema, cleanup } = await setupSchema(connectionString);
+  t.after(cleanup);
+  await setup.query(`
+    INSERT INTO schools VALUES ('s1');
+    INSERT INTO vehicles (school_id, id, registration) VALUES ('s1','v1','RJ14-PB-0001');
+    INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, revoked_at) VALUES
+      ('${IMEI}','s1','v1','ais140','${hash('unused')}', NULL),
+      ('${OTHER}','s1','v1','ais140','${hash('unused2')}', now()),
+      ('vendor1','s1','v1','vendor_feed','${hash('v')}', NULL);
+  `);
+  const pool = new pg.Pool({ connectionString: schemaUrl(connectionString, schema) });
+  t.after(() => pool.end());
+  const events = [];
+  const gateway = createGateway(deviceStore(pool), { flushMs: 50, onEvent: e => events.push(e) });
+  gateway.listen(0, '127.0.0.1');
+  await once(gateway, 'listening');
+  const sockets = [];
+  t.after(() => new Promise(resolve => { for (const s of sockets) s.destroy(); gateway.close(resolve); }));
+  const port = gateway.address().port;
+  const positions = async () => (await setup.query(`SELECT captured_at::bigint AS at, latitude FROM "${schema}".vehicle_positions ORDER BY captured_at`)).rows.map(r => [Number(r.at), r.latitude]);
+  async function open() {
+    const socket = connect(port, '127.0.0.1');
+    sockets.push(socket);
+    await once(socket, 'connect');
+    return socket;
+  }
+
+  await t.test('a registered unit streams live and buffered packets, split across writes', async () => {
+    const now = Math.floor(Date.now() / 1000) * 1000 - 10_000; // AIS-140 time has 1 s resolution
+    const socket = await open();
+    const stream = '$LGN,TRQ,' + IMEI + ',1.0*\r\n'
+      + buildPacket({ imei: IMEI, at: now, lat: 26.9, lon: 75.8 }) + '\r\n'
+      + buildPacket({ imei: IMEI, at: now - 60_000, lat: 26.8, lon: 75.8, status: 'H' }) + '\r\n'
+      + buildPacket({ imei: IMEI, at: now, lat: 26.9, lon: 75.8 }) + '\r\n'; // duplicate
+    for (let i = 0; i < stream.length; i += 50) { socket.write(stream.slice(i, i + 50)); await wait(1); }
+    await wait(200);
+    assert.deepEqual(await positions(), [[now - 60_000, 26.8], [now, 26.9]]);
+    socket.end();
+    await once(socket, 'close');
+  });
+
+  await t.test('unknown, revoked and non-AIS-140 ids are disconnected and store nothing', async () => {
+    const before = (await positions()).length;
+    for (const imei of [OTHER, '869999999999999']) {
+      const socket = await open();
+      socket.write(buildPacket({ imei, at: Date.now(), lat: 10, lon: 10 }) + '\r\n');
+      await once(socket, 'close');
+    }
+    assert.equal((await positions()).length, before);
+    assert.deepEqual(events.filter(e => e.msg === 'unknown device').map(e => e.imei), [OTHER, '869999999999999']);
+  });
+
+  await t.test('a connection cannot switch to another IMEI; future and no-fix packets are dropped', async () => {
+    const before = (await positions()).length;
+    const socket = await open();
+    socket.write(buildPacket({ imei: IMEI, at: Date.now() - 2000, lat: 26.95, lon: 75.8 }) + '\r\n');
+    socket.write(buildPacket({ imei: '861234567890124', at: Date.now() - 1000, lat: 1, lon: 1 }) + '\r\n');
+    socket.write(buildPacket({ imei: IMEI, at: Date.now() + 10 * 60_000, lat: 2, lon: 2 }) + '\r\n');
+    socket.write(buildPacket({ imei: IMEI, at: Date.now() - 500, lat: 3, lon: 3, fix: 0 }) + '\r\n');
+    await wait(200);
+    assert.equal((await positions()).length, before + 1);
+    assert(events.some(e => e.msg === 'device switched imei'));
+    socket.end();
+  });
+
+  await t.test('panic packets raise an emergency event and are still stored', async () => {
+    const socket = await open();
+    socket.write(buildPacket({ imei: IMEI, at: Date.now() - 3000, lat: 26.96, lon: 75.8, status: 'H', emergency: 1 }) + '\r\n'); // old panic: record only
+    socket.write(buildEpb({ imei: IMEI, at: Date.now() - 100, lat: 26.97, lon: 75.8 }) + '\r\n');
+    socket.end(); // positions still flush when the unit hangs up
+    await once(socket, 'close');
+    await wait(100);
+    assert.deepEqual(events.filter(e => e.msg === 'emergency').map(e => [e.imei, e.schoolId, e.vehicleId]), [[IMEI, 's1', 'v1']]);
+    assert((await positions()).some(([, lat]) => lat === 26.97));
+  });
+
+  await t.test('a database failure closes the connection without crashing the gateway', async () => {
+    const broken = { findAis140: async () => { throw new Error('db down'); }, record: async () => { throw new Error('db down'); } };
+    const g = createGateway(broken, { onEvent: e => events.push(e) });
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const socket = connect(g.address().port, '127.0.0.1');
+    sockets.push(socket);
+    await once(socket, 'connect');
+    socket.write(buildPacket({ imei: IMEI, at: Date.now() - 1000, lat: 1, lon: 1 }) + '\r\n');
+    await once(socket, 'close');
+    assert(events.some(e => e.msg === 'lookup failed'));
+    await new Promise(resolve => g.close(resolve));
+  });
+
+  await t.test('silent connections are dropped at the bind deadline; per-address cap applies', async () => {
+    const g = createGateway(deviceStore(pool), { bindTimeoutMs: 100, maxPerAddress: 2, onEvent: e => events.push(e) });
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const open = () => { const s = connect(g.address().port, '127.0.0.1'); sockets.push(s); return s; };
+    const a = open();
+    const b = open();
+    await Promise.all([once(a, 'connect'), once(b, 'connect')]);
+    const c = open();
+    await once(c, 'close'); // third from the same address is refused
+    assert(events.some(e => e.msg === 'too many connections'));
+    a.write('$NRM,'); // a trickle that never identifies a unit
+    await Promise.all([once(a, 'close'), once(b, 'close')]);
+    await new Promise(resolve => g.close(resolve));
+  });
+
+  await t.test('source allowlist rejects other addresses', async () => {
+    const locked = createGateway(deviceStore(pool), { allowAddresses: new Set(['10.0.0.1']), onEvent: e => events.push(e) });
+    locked.listen(0, '127.0.0.1');
+    await once(locked, 'listening');
+    const socket = connect(locked.address().port, '127.0.0.1');
+    await once(socket, 'close');
+    await new Promise(resolve => locked.close(resolve));
+    assert(events.some(e => e.msg === 'rejected address'));
+  });
+});
