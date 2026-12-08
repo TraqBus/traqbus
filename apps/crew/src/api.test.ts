@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { endTrip, listTrips, recordFix, startTrip, type Identity } from './api.ts';
+import { endTrip, listTrips, recordFix, setTokenSource, startTrip, type Identity } from './api.ts';
 
 const id: Identity = { school: 'school-a', user: 'crew-a1' };
 
 describe('crew api client', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    setTokenSource(async () => null);
+  });
 
   it('startTrip POSTs /start with the crew role header', async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'active', captureSession: 'sess-1' }) });
@@ -44,5 +48,29 @@ describe('crew api client', () => {
   it('throws on a non-ok response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({}) }));
     await expect(startTrip(id, 'trip-1')).rejects.toThrow(/409/);
+  });
+
+  it('prod build attaches the Clerk bearer, school, and crew role (no fixture headers)', async () => {
+    vi.stubEnv('DEV', false);
+    setTokenSource(async () => 'jwt-xyz');
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'active', captureSession: 's' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    await startTrip(id, 'trip-1');
+    const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
+    expect(init.headers.authorization).toBe('Bearer jwt-xyz');
+    expect(init.headers['traqbus-role']).toBe('crew');
+    expect(init.headers['traqbus-school']).toBe('school-a');
+    expect(init.headers['x-test-user']).toBeUndefined();
+  });
+
+  it('prod build with no token yet sends no auth header (pre-flip default)', async () => {
+    vi.stubEnv('DEV', false);
+    setTokenSource(async () => null);
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: 'active', captureSession: 's' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    await startTrip(id, 'trip-1');
+    const init = fetchMock.mock.calls[0][1] as { headers: Record<string, string> };
+    expect(init.headers.authorization).toBeUndefined();
+    expect(init.headers['x-test-user']).toBeUndefined();
   });
 });

@@ -12,18 +12,28 @@ export type Fix = { sequence: number; latitude: number; longitude: number; captu
 
 const base: string = import.meta.env.VITE_API_URL ?? '';
 
-function headers(id: Identity): Record<string, string> {
+// The Clerk session token source. The prod ClerkProvider bridge sets this once Clerk is
+// ready (main.tsx); it defaults to null so dev and an unconfigured prod build still run.
+// getToken() with no template returns Clerk's default session JWT, which the server
+// verifies by azp (it has no aud) per ADR 0005.
+type TokenSource = () => Promise<string | null>;
+let getToken: TokenSource = async () => null;
+export function setTokenSource(source: TokenSource): void { getToken = source; }
+
+async function headers(id: Identity): Promise<Record<string, string>> {
   const common = { 'content-type': 'application/json' };
   if (import.meta.env.DEV) {
     return { ...common, 'x-test-user': id.user, 'x-test-school': id.school, 'x-test-role': 'crew' };
   }
-  return common;
+  const token = await getToken();
+  if (!token) return common;
+  return { ...common, authorization: `Bearer ${token}`, 'traqbus-school': id.school, 'traqbus-role': 'crew' };
 }
 
 async function send<T>(id: Identity, path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: headers(id),
+    headers: await headers(id),
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) throw new Error(`Request failed (${response.status})`);
