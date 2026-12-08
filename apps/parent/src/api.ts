@@ -11,16 +11,26 @@ export type Snapshot = { status: TripStatus; freshness: Freshness; latest: Fix |
 
 const base: string = import.meta.env.VITE_API_URL ?? '';
 
-function headers(id: Identity): Record<string, string> {
+// The Clerk session token source. The prod ClerkProvider bridge sets this once Clerk is
+// ready (main.tsx); it defaults to null so dev and an unconfigured prod build still run.
+// getToken() with no template returns Clerk's default session JWT, which the server
+// verifies by azp (it has no aud) per ADR 0005.
+type TokenSource = () => Promise<string | null>;
+let getToken: TokenSource = async () => null;
+export function setTokenSource(source: TokenSource): void { getToken = source; }
+
+async function headers(id: Identity): Promise<Record<string, string>> {
   const common = { 'content-type': 'application/json' };
   if (import.meta.env.DEV) {
     return { ...common, 'x-test-user': id.user, 'x-test-school': id.school, 'x-test-role': 'guardian' };
   }
-  return common;
+  const token = await getToken();
+  if (!token) return common;
+  return { ...common, authorization: `Bearer ${token}`, 'traqbus-school': id.school, 'traqbus-role': 'guardian' };
 }
 
 async function get<T>(id: Identity, path: string): Promise<T> {
-  const response = await fetch(`${base}${path}`, { headers: headers(id) });
+  const response = await fetch(`${base}${path}`, { headers: await headers(id) });
   if (!response.ok) throw new Error(`Request failed (${response.status})`);
   return (await response.json()) as T;
 }
