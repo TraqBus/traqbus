@@ -17,7 +17,14 @@ const server = createGateway(deviceStore(pool), {
   allowAddresses: allow?.length ? new Set(allow) : undefined,
   onEvent: event => log(event.msg === 'emergency' ? 'warn' : 'info', event),
 });
+// Track sockets so shutdown does not wait hours for long-lived unit connections.
+const sockets = new Set<import('node:net').Socket>();
+server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
 server.listen(port, () => log('info', { msg: 'gateway listening', port }));
-const stop = () => server.close(() => void pool.end().then(() => process.exit(0)));
+const stop = () => {
+  server.close(() => void pool.end().then(() => process.exit(0)));
+  // Units reconnect within seconds; buffered positions arrive again as history packets.
+  setTimeout(() => { for (const socket of sockets) socket.destroy(); }, 2000).unref();
+};
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);

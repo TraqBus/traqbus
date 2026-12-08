@@ -28,6 +28,7 @@ export type GatewayOptions = {
   maxLifetimeMs?: number;     // units reconnect; bounds slow-trickle and revocation lag
   recheckMs?: number;         // re-validate the device (revocation) on a long-lived connection
   maxPositionsPerMinute?: number;
+  maxHistoryPerMinute?: number; // buffered (H) packets after an outage get a larger budget
   maxQueuedPackets?: number;  // backpressure: pause reading above this
   flushMs?: number;
   unknownCacheMs?: number;    // negative cache, so unknown IMEIs cannot hammer the database
@@ -37,8 +38,8 @@ export type GatewayOptions = {
 };
 
 export function createGateway(store: GatewayStore, options: GatewayOptions = {}): Server {
-  const { profile = DEFAULT_PROFILE, maxConnections = 5000, maxPerAddress = 50, bindTimeoutMs = 15_000,
-    idleMs = 5 * 60_000, maxLifetimeMs = 6 * 60 * 60_000, recheckMs = 5 * 60_000, maxPositionsPerMinute = 120,
+  const { profile = DEFAULT_PROFILE, maxConnections = 5000, maxPerAddress = 50, bindTimeoutMs = 60_000,
+    idleMs = 5 * 60_000, maxLifetimeMs = 6 * 60 * 60_000, recheckMs = 5 * 60_000, maxPositionsPerMinute = 120, maxHistoryPerMinute = 3000,
     maxQueuedPackets = 500, flushMs = 1000, unknownCacheMs = 60_000, allowAddresses, now = Date.now,
     onEvent = () => {} } = options;
   const perAddress = new Map<string, number>();
@@ -78,7 +79,8 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
     socket.setKeepAlive(true, 60_000);
     socket.setTimeout(idleMs, () => socket.destroy());
     const bindDeadline = setTimeout(() => { if (!bound) socket.destroy(); }, bindTimeoutMs);
-    const lifetime = setTimeout(() => socket.end(), maxLifetimeMs);
+    // end() only half-closes; destroy after a grace period so a trickling peer cannot hold the slot.
+    const lifetime = setTimeout(() => { socket.end(); setTimeout(() => socket.destroy(), 5000).unref(); }, maxLifetimeMs);
     const framer = new PacketFramer();
     const dropped: Record<string, number> = {};
     const drop = (reason: string) => { dropped[reason] = (dropped[reason] ?? 0) + 1; };
@@ -87,7 +89,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
     let stored = 0;
     let queued = 0;
     let paused = false;
-    let window = { start: now(), count: 0 };
+    let window = { start: now(), live: 0, history: 0 };
     let work: Promise<void> = Promise.resolve();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;   // the socket is gone (timers stop)
@@ -117,7 +119,17 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         queued--;
         if (rejected) continue;
         const parsed = parsePacket(packet, profile);
-        if (parsed.kind !== 'location') { if (parsed.kind === 'ignored') drop(parsed.reason); continue; }
+        if (parsed.kind === 'ignored') { drop(parsed.reason); continue; }
+        // A unit without a GPS fix still logs in and sends health packets: bind on those too,
+        // so it is not disconnected in a loop while it waits for satellites.
+        if (parsed.kind !== 'location') {
+          if (!bound && parsed.imei) {
+            const device = await lookup(parsed.imei);
+            if (!device) { onEvent({ msg: 'unknown device', imei: parsed.imei, remote }); close(); continue; }
+            bound = { imei: parsed.imei, device, checkedAt: now() };
+          }
+          continue;
+        }
         if (!bound) {
           const device = await lookup(parsed.imei);
           if (!device) {
@@ -138,8 +150,8 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         }
         const position = { capturedAt: parsed.capturedAt, latitude: parsed.latitude, longitude: parsed.longitude };
         if (!isValidPosition(position, now())) { drop('invalid position'); continue; }
-        if (now() - window.start > 60_000) window = { start: now(), count: 0 };
-        if (++window.count > maxPositionsPerMinute) { drop('rate limit'); continue; }
+        if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0 };
+        if (parsed.live ? ++window.live > maxPositionsPerMinute : ++window.history > maxHistoryPerMinute) { drop('rate limit'); continue; }
         // Only a live panic is an alarm; a buffered (history) one is a record of the past.
         if (parsed.emergency && parsed.live) onEvent({ msg: 'emergency', imei: bound.imei, ...bound.device, capturedAt: parsed.capturedAt });
         pending.push(position);
