@@ -8,6 +8,7 @@ GRANT SELECT, INSERT ON trips, trip_students, location_fixes TO traqbus_runtime;
 GRANT UPDATE (status, capture_session, final_sequence) ON trips TO traqbus_runtime;
 GRANT SELECT ON vehicles, tracking_devices TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON routes, route_stops, student_stops TO traqbus_runtime;
+GRANT SELECT, INSERT, UPDATE ON trip_progress TO traqbus_runtime;
 GRANT SELECT, INSERT ON vehicle_positions TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON push_tokens TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE ON notification_outbox, notification_deliveries TO traqbus_runtime;

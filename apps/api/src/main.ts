@@ -5,6 +5,7 @@ import { tripHttp } from './trips/http.ts';
 import { postgresTrips } from './trips/postgres.ts';
 import { pushTokenHttp } from './notifications/http.ts';
 import { startDispatcher, type Notifier } from './notifications/outbox.ts';
+import { startEvaluator } from './eta/evaluator.ts';
 import { expoNotifier, logNotifier } from './notifications/expo.ts';
 import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
 import { fixtureAuthenticate, fixtureIdentify, membershipsFor, oidcAuthenticate, oidcIdentify, type Authenticate, type Identify } from './auth.ts';
@@ -129,6 +130,11 @@ export async function main(env: Env = process.env): Promise<void> {
     result => log('info', { msg: 'notifications dispatched', ...result }),
     error => log('error', { msg: 'notification dispatch failed', error: String(error) }));
 
+  // Stop ETAs and bus-near alerts for active trips with a route (ADR 0010).
+  const stopEvaluator = startEvaluator(pool,
+    result => log('info', { msg: 'bus-near alerts enqueued', ...result }),
+    error => log('error', { msg: 'eta evaluation failed', error: String(error) }));
+
   const port = num(env, 'PORT', 8080);
   server.listen(port, () => log('info', { msg: 'listening', port }));
 
@@ -138,6 +144,7 @@ export async function main(env: Env = process.env): Promise<void> {
     closing = true;
     log('info', { msg: 'shutting down', signal });
     stopDispatcher();
+    stopEvaluator();
     server.close(() => void pool.end().then(() => process.exit(0)));
     server.closeIdleConnections?.();
     // Last resort: drain budget exceeded. Still try to close the pool before exit.

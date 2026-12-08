@@ -256,8 +256,11 @@ export function postgresTrips(pool: Pool) {
       requireRole(actor, 'guardian');
       // The trip's declared location_source picks exactly one store, so a phone and a
       // device never compete silently for the bus position.
-      const { rows } = await pool.query<{ status: Status; sequence: string | null; age_ms: string | null; source: LocationSource | null } & Omit<FixRow, 'sequence'>>(
-        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms, latest.source
+      const { rows } = await pool.query<{ status: Status; sequence: string | null; age_ms: string | null; source: LocationSource | null;
+        stop_id: string | null; stop_name: string | null; stop_eta: { etaSeconds: number; basis: 'route' | 'direct' } | null; eval_age_ms: string | null } & Omit<FixRow, 'sequence'>>(
+        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms, latest.source,
+                ss.stop_id, rs.name AS stop_name, tp.etas -> ss.stop_id AS stop_eta,
+                (extract(epoch FROM (now() - tp.evaluated_at)) * 1000)::bigint AS eval_age_ms
          FROM trips t
          JOIN trip_students roster ON (roster.school_id, roster.trip_id) = (t.school_id, t.id)
          JOIN guardian_links link ON (link.school_id, link.student_id) = (roster.school_id, roster.student_id)
@@ -281,6 +284,10 @@ export function postgresTrips(pool: Pool) {
               AND device_id IN (SELECT id FROM tracking_devices WHERE revoked_at IS NULL)
             ORDER BY captured_at DESC LIMIT 1)
          ) latest ON true
+         -- The child's stop on this trip's route, and the evaluator's latest ETA for it.
+         LEFT JOIN student_stops ss ON ss.school_id = t.school_id AND ss.route_id = t.route_id AND ss.student_id = roster.student_id
+         LEFT JOIN route_stops rs ON rs.school_id = ss.school_id AND rs.route_id = ss.route_id AND rs.id = ss.stop_id
+         LEFT JOIN trip_progress tp ON tp.school_id = t.school_id AND tp.trip_id = t.id
          WHERE t.school_id = $1 AND t.id = $2 AND roster.student_id = $3 AND link.guardian_id = $4`,
         [actor.schoolId, tripId, studentId, actor.userId],
       );
@@ -294,7 +301,15 @@ export function postgresTrips(pool: Pool) {
         latitude: row.latitude, longitude: row.longitude, capturedAt: Number(row.captured_at),
         receiveAgeMs: ageMs as number, source: row.source,
       };
-      return { status: row.status, freshness: freshnessOf(row.status, ageMs), latest };
+      const freshness = freshnessOf(row.status, ageMs);
+      const stop = row.stop_id === null ? null : { id: row.stop_id, name: row.stop_name as string };
+      // An ETA is shown only for an active trip with a fresh position and a recent evaluation;
+      // a reached stop has no entry, so its ETA disappears.
+      const evalAge = row.eval_age_ms === null ? null : Number(row.eval_age_ms);
+      const eta = stop && row.stop_eta && freshness === 'fresh' && evalAge !== null && evalAge <= STALE_AFTER_MS
+        ? { etaSeconds: row.stop_eta.etaSeconds, basis: row.stop_eta.basis }
+        : null;
+      return { status: row.status, freshness, latest, stop, eta };
     },
   };
 }

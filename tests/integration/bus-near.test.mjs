@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { evaluateTrips } from '../../apps/api/src/eta/evaluator.ts';
+import { dispatchDue } from '../../apps/api/src/notifications/outbox.ts';
+import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
+import { runtimeSchema } from '../helpers/runtime-schema.mjs';
+
+// A route due north: gate (0 m), park (1 km), lake (2 km). 0.009 degrees of latitude ~ 1 km.
+const LAT = 12.97, LNG = 77.59, KM = 0.009;
+const at = m => ({ lat: LAT + (m / 1000) * KM, lng: LNG });
+
+test('bus-near: evaluator alerts only the approached stop, once, to that stop only; snapshot shows the ETA', async t => {
+  const { setup, pool } = await runtimeSchema(t);
+  await setup.query(`INSERT INTO schools VALUES ('s1');
+    INSERT INTO school_members (school_id, user_id, role) VALUES
+      ('s1','disp','dispatcher'), ('s1','crew','crew'), ('s1','gPark','guardian'), ('s1','gLake','guardian');
+    INSERT INTO students (school_id, id, roster_number) VALUES ('s1','kidPark','1'), ('s1','kidLake','2');
+    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','kidPark','gPark'), ('s1','kidLake','gLake');
+    INSERT INTO push_tokens (token, user_id, platform) VALUES ('tok-park','gPark','android'), ('tok-lake','gLake','android');
+    INSERT INTO routes (school_id, id, name) VALUES ('s1','r1','Morning');
+    INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude) VALUES
+      ('s1','r1','gate',0,'Gate',${at(0).lat},${LNG}), ('s1','r1','park',1,'Park',${at(1000).lat},${LNG}), ('s1','r1','lake',2,'Lake',${at(2000).lat},${LNG});
+    INSERT INTO student_stops (school_id, route_id, student_id, stop_id) VALUES ('s1','r1','kidPark','park'), ('s1','r1','kidLake','lake')`);
+
+  const trips = postgresTrips(pool);
+  const disp = { userId: 'disp', schoolId: 's1', role: 'dispatcher' };
+  const crew = { userId: 'crew', schoolId: 's1', role: 'crew' };
+  const tripId = randomUUID();
+  await trips.publish(disp, tripId, 'crew', ['kidPark', 'kidLake'], '2026-12-10', { locationSource: 'phone', vehicleId: null, routeId: 'r1' });
+  await trips.transition(crew, tripId, { action: 'start' });
+
+  let seq = 0;
+  const now = Date.now();
+  const fix = async (m, msAgo, receivedSecondsAgo = 0) => {
+    const p = at(m);
+    await setup.query(
+      `INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at, received_at)
+       VALUES ('s1', $1, $2, $3, $4, $5, now() - make_interval(secs => $6))`,
+      [tripId, ++seq, p.lat, p.lng, now - msAgo, receivedSecondsAgo]);
+  };
+  const outbox = async () => (await setup.query("SELECT dedupe_key FROM notification_outbox WHERE kind = 'bus_near' ORDER BY id")).rows.map(r => r.dedupe_key);
+  const snapshot = student => trips.guardianSnapshot({ userId: student === 'kidPark' ? 'gPark' : 'gLake', schoolId: 's1', role: 'guardian' }, tripId, student);
+
+  // An offline backlog flushed late: received just now, captured 10 minutes ago, closing on
+  // the park. It is history, not a bus about to arrive, so no alert.
+  await fix(100, 620_000); await fix(300, 610_000); await fix(500, 600_000);
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'no alert from a late-flushed backlog');
+
+  // Stale positions (received 2 minutes ago) produce no alert even though the bus is at the park.
+  await fix(100, 140_000, 120); await fix(300, 130_000, 120); await fix(500, 120_000, 120);
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'no alert from a stale position');
+  assert.equal((await snapshot('kidPark')).eta, null, 'no ETA shown while stale');
+
+  // Fresh fixes closing on the park (500 m out, about 10 m/s): ETA under 5 min and geofence.
+  await fix(550, 20_000); await fix(600, 10_000); await fix(700, 0);
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 1, skipped: 0, failed: 0 });
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park`], 'only the park; the lake is 1.3 km and minutes further');
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 1, failed: 0 }, 'no new position: skipped');
+  await fix(720, -5_000);
+  assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'new position, alert deduped');
+
+  // Guardian view: the child's stop and a fresh ETA; the other child sees their own stop.
+  const park = await snapshot('kidPark');
+  assert.deepEqual(park.stop, { id: 'park', name: 'Park' });
+  assert.equal(park.eta.basis, 'route');
+  assert.ok(park.eta.etaSeconds > 0 && park.eta.etaSeconds < 120, 'about 300 m at road factor: ' + park.eta.etaSeconds);
+  assert.deepEqual((await snapshot('kidLake')).stop, { id: 'lake', name: 'Lake' });
+
+  // Delivery: only the park guardian's device, with the stop id and no location.
+  const sent = [];
+  const notifier = { async send(messages) { sent.push(...messages); return messages.map(() => ({ ok: true })); } };
+  await dispatchDue(pool, notifier);
+  assert.deepEqual(sent.filter(m => m.data.kind === 'trip_started').map(m => m.to).sort(), ['tok-lake', 'tok-park'], 'trip start goes to both');
+  const near = sent.filter(m => m.data.kind === 'bus_near');
+  assert.deepEqual(near.map(m => m.to), ['tok-park'], 'bus near goes to the park guardian only');
+  assert.equal(near[0].title, 'Bus is almost at Park', 'names the stop, works for pickup and drop-off');
+  assert.equal(near[0].body, 'A few minutes away. Tap to follow live.');
+  assert.deepEqual(near[0].data, { kind: 'bus_near', schoolId: 's1', tripId, studentIds: ['kidPark'], stopId: 'park', stopName: 'Park' });
+  assert.ok(!JSON.stringify(near[0]).includes(String(LAT).slice(0, 5)), 'no coordinates in the push');
+
+  // A stop with no riders on this trip never alerts: unassign the lake child, drive to the lake.
+  await setup.query("DELETE FROM student_stops WHERE student_id = 'kidLake'");
+  await fix(1700, -10_000); await fix(1800, -20_000); await fix(1900, -30_000);
+  await evaluateTrips(pool);
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park`], 'no lake alert without riders');
+
+  // Another instance holding the lock skips the tick instead of double-evaluating.
+  const other = await pool.connect();
+  await other.query('SELECT pg_advisory_lock(7340010)');
+  assert.deepEqual(await evaluateTrips(pool), { trips: 0, alerts: 0, skipped: 0, failed: 0 });
+  await other.query('SELECT pg_advisory_unlock(7340010)');
+  other.release();
+
+  // A failing trip is isolated: the others are still evaluated and the failure is reported.
+  const poison = randomUUID();
+  await trips.publish(disp, poison, 'crew', ['kidPark'], '2026-12-11', { locationSource: 'phone', vehicleId: null, routeId: 'r1' });
+  await trips.transition(crew, poison, { action: 'start' });
+  await setup.query('INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES (\'s1\', $1, 1, $2, $3, $4)', [poison, LAT, LNG, now]);
+  await setup.query(`CREATE FUNCTION fail_poison() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN IF NEW.trip_id = '${poison}' THEN RAISE EXCEPTION 'poison'; END IF; RETURN NEW; END $$;
+    CREATE TRIGGER poison BEFORE INSERT OR UPDATE ON trip_progress FOR EACH ROW EXECUTE FUNCTION fail_poison()`);
+  await fix(1950, -40_000);
+  const errors = [];
+  const isolated = await evaluateTrips(pool, error => errors.push(String(error)));
+  assert.equal(isolated.failed, 1);
+  assert.equal(isolated.trips, 2, 'both trips attempted');
+  assert.match(errors[0], /poison/);
+  const { rows: [progress] } = await setup.query('SELECT last_sample_ms FROM trip_progress WHERE trip_id = $1', [tripId]);
+  assert.equal(Number(progress.last_sample_ms), now + 40_000, 'the healthy trip was still evaluated');
+});
+
+test('bus-near: late alerts expire after 3 minutes instead of sending', async t => {
+  const { setup, pool } = await runtimeSchema(t);
+  await setup.query(`INSERT INTO schools VALUES ('s1');
+    INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','disp','dispatcher'), ('s1','crew','crew'), ('s1','g','guardian');
+    INSERT INTO students (school_id, id, roster_number) VALUES ('s1','kid','1');
+    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','kid','g');
+    INSERT INTO push_tokens (token, user_id, platform) VALUES ('tok','g','ios');
+    INSERT INTO routes (school_id, id, name) VALUES ('s1','r1','Morning');
+    INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude) VALUES ('s1','r1','park',0,'Park',${LAT},${LNG});
+    INSERT INTO student_stops (school_id, route_id, student_id, stop_id) VALUES ('s1','r1','kid','park')`);
+  const trips = postgresTrips(pool);
+  const tripId = randomUUID();
+  await trips.publish({ userId: 'disp', schoolId: 's1', role: 'dispatcher' }, tripId, 'crew', ['kid'], '2026-12-10', { locationSource: 'phone', vehicleId: null, routeId: 'r1' });
+  await setup.query(`INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload, created_at)
+    VALUES ('s1', $1, 'bus_near', 'bus_near:x:park', '{"stopId":"park"}', now() - interval '4 minutes')`, [tripId]);
+  const sent = [];
+  const result = await dispatchDue(pool, { async send(m) { sent.push(...m); return m.map(() => ({ ok: true })); } });
+  assert.equal(result.expired, 1);
+  assert.deepEqual(sent, []);
+});

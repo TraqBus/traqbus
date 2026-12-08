@@ -857,6 +857,18 @@ components:
           description: Milliseconds since the server received this fix. For device positions, the
             larger of receive age and capture age, so a late-uploaded buffered reading is never fresh.
     GuardianSnapshot:
+      allOf:
+      - $ref: '#/components/schemas/GuardianTripState'
+      - type: object
+        required: [stop, eta]
+        properties:
+          stop:
+            description: The child's stop on this trip's route, or null when the trip has no route or the child no stop.
+            oneOf: [{ type: 'null' }, { type: object, required: [id, name], properties: { id: { $ref: '#/components/schemas/Identifier' }, name: { type: string } } }]
+          eta:
+            description: Estimated time to the child's stop (ADR 0010). Null unless active, fresh, recently evaluated and the stop is not yet reached. basis is route (along the stops) or direct (bus off the stop path).
+            oneOf: [{ type: 'null' }, { type: object, required: [etaSeconds, basis], properties: { etaSeconds: { type: integer, minimum: 0 }, basis: { type: string, enum: [route, direct] } } }]
+    GuardianTripState:
       oneOf:
       - type: object
         required:
