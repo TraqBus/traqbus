@@ -1,6 +1,7 @@
 We are creating a bus tracking service application for schools.
 
 We want the app to look beautiful, resilient, fast and optimised, load tested for scale, decoupled, modular, allow features to be turned on and off per tenant, fully secure, think about threat model for each part. I want you to make a council sit with you where each agent is fully knowledgable on different aspects I mentioned and others used in software development. we want a mobile application so we want to think about the tech stack as well. i want you to give me a prompt that will create an agent working system for codex/claude to use this while development. I want to be the head engineer here, allow team to work on things, but also keep it fully beautifully managed for upto scale.
+
 What you're describing is more than a multi-agent coding setup. You're essentially building an AI-assisted engineering organisation, with you as the Head of Engineering, a technical council overseeing architectural decisions, specialist engineers owning different domains, and an engineering management layer ensuring that everything remains coherent as the product grows.
 
 I would strongly recommend building this as a persistent system inside the repository, rather than giving Claude Code or Codex one enormous prompt every time.

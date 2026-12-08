@@ -38,7 +38,7 @@ async function resolveIdentity(pool: Pool, issuer: string, subject: string, scho
   const { rows } = await pool.query<{ user_id: string }>(
     `SELECT i.user_id FROM identities i
      JOIN school_members m ON m.user_id = i.user_id
-     WHERE i.issuer = $1 AND i.subject = $2 AND m.school_id = $3 AND m.role = $4 AND m.revoked_at IS NULL`,
+     WHERE i.issuer = $1 AND i.subject = $2 AND i.disabled_at IS NULL AND m.school_id = $3 AND m.role = $4 AND m.revoked_at IS NULL`,
     [issuer, subject, schoolId, role],
   );
   return rows[0] ? { userId: rows[0].user_id, schoolId, role } : undefined;

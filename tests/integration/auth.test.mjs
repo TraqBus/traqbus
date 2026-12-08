@@ -63,6 +63,14 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
   assert.deepEqual(await auth(bearer(await sign({ sub: 'user_2abcClerk' }), 's1', 'guardian')),
     { userId: 'acct-3', schoolId: 's1', role: 'guardian' }, 'provider subject maps to the internal user id');
   assert.equal(await auth(bearer(await sign({ sub: 'acct-3' }), 's1', 'guardian')), undefined, 'an unmapped subject is not a user id');
+  // Issuer isolation: the same subject under another issuer uses that issuer's rows only.
+  const other = oidcAuthenticate(pool, { issuer: 'https://other-idp.test', audience, jwksUri: 'unused' }, jwks);
+  assert.deepEqual(await other(bearer(await sign({ sub: 'acct-1' }, { iss: 'https://other-idp.test' }))),
+    { userId: 'acct-1', schoolId: 's1', role: 'dispatcher' }, 'second issuer resolves via its own mapping');
+  assert.equal(await other(bearer(await sign({ sub: 'user_2abcClerk' }, { iss: 'https://other-idp.test' }), 's1', 'guardian')),
+    undefined, 'first issuer mapping does not leak to the second');
+  await setup.query("UPDATE identities SET disabled_at = now() WHERE subject = 'user_2abcClerk'");
+  assert.equal(await auth(bearer(await sign({ sub: 'user_2abcClerk' }), 's1', 'guardian')), undefined, 'disabled login denied');
 });
 
 test('oidcAuthenticate verifies azp when authorizedParties is set (Clerk no-aud path)', async t => {

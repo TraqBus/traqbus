@@ -6,6 +6,9 @@ CREATE TABLE identities (
   subject text NOT NULL,
   user_id text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (issuer, subject)
+  -- Detach a lost or compromised login without touching the user's memberships.
+  disabled_at timestamptz,
+  PRIMARY KEY (issuer, subject),
+  -- One login per user per provider; merging accounts is an explicit admin action.
+  UNIQUE (issuer, user_id)
 );
-CREATE INDEX identities_user ON identities (user_id);

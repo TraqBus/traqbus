@@ -1,93 +1,67 @@
-# TraqBus handoff · dated trip foundation
+# TraqBus handoff · taking over (Codex or Claude)
 
-Start in the nested `traqbus/` checkout whose Git origin is `TraqBus/traqbus`. The surrounding folder contains earlier design work. Run `git status -sb` and inspect the branch before editing. Use feature branches and draft PRs. Read [current state](CURRENT_STATE.md) for the latest gate and [startup checklist](RESUME.md) for the agent workflow.
+Start in the nested `traqbus/traqbus/` checkout (Git origin `TraqBus/traqbus`) — that is the git root; the surrounding folder is stale staging. Run `git status -sb` first. Read [CURRENT_STATE](CURRENT_STATE.md) then this file. The durable, authoritative plan lives on GitHub: **[discussion #30](https://github.com/TraqBus/traqbus/discussions/30)** (the 2-week V1 plan + the map of the whole repo), the milestones P1-P4, the issues, and the `reviews/` records. This doc and CURRENT_STATE are the quick-start and are kept uncommitted.
 
-## Where we are
+## Where we are (as of this handover)
 
-The stack and scope are established. We are building the **backend foundation for the first dated trip**, which sits between setup and the first all-panel journey in the [release sequence](releases/sellable-pilot.md#sequence). The days in that release brief are a plan. This checkpoint describes implementation progress.
+The dated-trip backend and the V1 plan are established; the deployable, authenticated backbone is built and in review.
 
-| Layer | Current evidence |
+| Thing | State |
 |---|---|
-| Main baseline | In-memory trip domain, two-school synthetic fixture, three unit tests and engineering records. |
-| Feature branch `feat/postgres-trip-api` | PostgreSQL migration and adapter, Fetch Request/Response handler, integration cases and CI job. The offline-close and crew-revocation fixes are local until the branch is pushed. |
-| Verification | Three domain tests and TypeScript checks ran locally. The migration was accepted by PostgreSQL 18 in single-user mode. The founder reported a green full integration suite against direct Neon. The updated branch still needs its GitHub PostgreSQL 18 CI result. |
-| Later | Hosted HTTP process, production sign-in, school onboarding UI, routes/stops, guardian and dispatch views, crew phone queue and real-device tests, app signing, load evidence and release operations. The five business modules follow the core. |
+| Merged to `main` | Trip slice (#10), server-time freshness (#28), Node HTTP bridge (#27), council/plan docs (#26). |
+| **PR #79 open — `feat/deployable-backend`** | Composition root + OIDC auth seam + migration runner. Review loop converged (Security + first-principles Approve, QA Conditional-hygiene). **CI green. Ready for the Head of Engineering to merge.** It closes #37/#38/#39. |
+| Deferred (parked `deferred-post-v1`) | Scale levers: batch ingest #11, read model #12 (measure-first showed no month-3 need), pooler #13, k6 #14, partitioning #22. |
+| Not built | Hosted deploy (Dockerfile/fly.toml #40), production Clerk keys, the three clients (#45-48), onboarding/routes/invitations API (#51-55), real-device, release ops. |
 
-## Walk one trip through the code
+**HoE decisions made** (issues #31-#36 closed): identity = managed OIDC **Clerk**; hosting = **Fly.io**; distribution = Apple+iPhone+Play in hand (Parent iOS+Android; Crew iOS a stretch); secrets = GitHub Environments; tenant isolation = composite-FK for V1. ADRs [0005](decisions/0005-identity-provider.md) / [0006](decisions/0006-hosting.md).
 
-1. **Publish.** A dispatcher supplies a stable trip UUID, date, crew and student IDs. The handler validates inputs and the database stores the trip and roster together. A retry of an identical plan returns the existing trip. A conflicting plan for the same trip ID returns a conflict. [HTTP handler](../apps/api/src/trips/http.ts) · [PostgreSQL adapter](../apps/api/src/trips/postgres.ts)
-2. **Start.** The assigned active crew member starts the trip and receives a capture session. Repeating start while active returns that session. The session binds the crew's later writes to the active run. [Trip contract](TRIP_SLICE.md)
-3. **Observe.** The guardian snapshot joins the authenticated school, trip roster, active school membership and guardian grant. A school-issued roster number is a school-scoped reference. One student can have multiple guardian accounts. Revocation is checked on the next snapshot. The test authenticator lives in the test harness. [Identity model](decisions/0003-tenant-onboarding.md) · [Database constraints](../apps/api/migrations/001_trip_slice.sql)
-4. **Replay.** Crew fixes are numbered from 1 for this session. The store serializes capture writes through the trip row and responds after commit. An exact retry has one durable effect, and the greatest committed sequence remains the visible location. A conflicting payload with the same sequence is rejected. [Store](../apps/api/src/trips/postgres.ts)
-5. **End.** The client is expected to stop capture locally, drain its queue and submit the final sequence. The database refuses closure if committed fixes are missing. An identical end retry succeeds. Phone-side capture and queued recovery still need implementation and real-device verification. [Contract](TRIP_SLICE.md) · [Review record](reviews/0003-postgres-trip-api.md)
+## The code (apps/api/src)
 
-Crew revocation marks membership inactive while preserving historical assignments. Revocation applies to subsequent requests. A request authorized before a concurrent revocation can still finish. The integration case covers subsequent denial and shared user IDs across schools.
-
-## Why direct SQL here
-
-The current store uses the PostgreSQL driver `pg` with parameterized SQL and a checked-in migration. The first slice depends on composite tenant foreign keys, explicit transaction ordering, a row lock shared by start/fix/end and an indexed latest-location query. Those rules are visible in one adapter. One checked-out client executes each transaction, including commit and rollback. [node-postgres transactions](https://node-postgres.com/features/transactions)
-
-The trade-off is that `query<Row>()` describes the result TypeScript expects. The compiler cannot validate SQL column names against the live schema. PostgreSQL-backed tests are essential. An ORM can reduce repetitive CRUD and mapping, and a typed query builder can improve query composition and type feedback. Neither removes the need to design school boundaries, uniqueness and transaction semantics.
-
-The original blueprint proposes **Kysely plus reviewed SQL migrations**. Kysely is a typed SQL query builder. Its adoption remains open. Revisit when the next persistence module gives us repeated queries or schema drift to measure. Keep any tooling decision scoped to the adapter so clients and API contracts stay independent of it. The current slice provides evidence about behavior and maintainability. It provides no benchmark comparing data-access libraries. [Blueprint](../base_docs/School_Bus_Architecture_Blueprint.md) · [Kysely](https://kysely.dev/)
+- `trips/trip.ts` — in-memory trip domain (state machine, invariants, dedupe); the reference model for unit tests.
+- `trips/http.ts` — `tripHttp`: routing, validation, role checks, error→status. Takes an injected `authenticate`.
+- `trips/postgres.ts` — `postgresTrips`: the store. Short transactions, `FOR UPDATE OF t`, idempotent inserts, DB-resolved tenant isolation, server-time freshness.
+- `http-server.ts` — Node socket ⇄ `fetch` Request/Response bridge. Body cap, abort on disconnect, strips hop-by-hop, no error leak.
+- `auth.ts` — **the identity seam.** `oidcAuthenticate` (jose: RS256-pinned, issuer, expiry, audience-or-`azp`) and a dev-only `fixtureAuthenticate`. **Role is resolved from `school_members` in the DB, never from the token;** the client sends the acting role via `traqbus-role` so a multi-role account resolves correctly.
+- `main.ts` — composition root: pool from env, wires auth + handler, `/healthz` + `/readyz`, graceful SIGTERM/SIGINT drain, refuses fixture-auth and superuser DB role in production, fail-closed `AUTH_MODE`.
+- `scripts/migrate.mjs` — deploy migration runner: ordered, per-file transaction, `schema_migrations` ledger, advisory lock, `--baseline --through`.
+- Migrations: `001_trip_slice.sql`, `002_fix_received_at.sql` (003 trip_latest was deferred with #12, not on `main`).
 
 ## Run it yourself
 
-From the actual checkout, on the feature branch, install and run the quick checks:
-
 ```bash
 git status -sb
-node --version
+node --version        # Node >= 24
 npm ci
 npm run typecheck
-npm test
+npm test              # 3 domain unit tests, no DB
+
+# Integration (13 tests: trip-http, transport, auth, migrate, boot) need PostgreSQL 18.
+docker run --rm -d --name traqbus-db -e POSTGRES_PASSWORD=ci -p 127.0.0.1:55441:5432 postgres:18
+until docker exec traqbus-db pg_isready -U postgres; do sleep 0.5; done
+TRAQBUS_TEST_DATABASE_URL=postgres://postgres:ci@127.0.0.1:55441/postgres npm run test:integration
+docker rm -f traqbus-db
 ```
+The suites create and drop their own disposable schemas/roles. CI runs the same against a `postgres:18` service ([test.yml](../.github/workflows/test.yml)). A real local server can be booted with `AUTH_MODE=fixture DATABASE_URL=... npm start`, but no production identity/host is wired yet (fixture mode trusts headers; it refuses to start under `NODE_ENV=production`).
 
-The three unit tests exercise the in-memory domain. For the request handler and SQL store, use a disposable PostgreSQL 18 instance. With Docker running, an example local instance is:
+## How we work (follow this exactly)
 
-```bash
-docker run --rm -d --name traqbus-integration-db \
-  -e POSTGRES_PASSWORD=traqbus-test \
-  -p 127.0.0.1:55439:5432 postgres:18
-docker exec traqbus-integration-db pg_isready -U postgres
-TRAQBUS_TEST_DATABASE_URL=postgres://postgres:traqbus-test@127.0.0.1:55439/postgres \
-  npm run test:integration
-docker stop traqbus-integration-db
-```
+- **Branch + PR per change.** Direct pushes to `main` need explicit authorization. The HoE (founder) merges.
+- **Per-PR council review loop** ([REVIEW_LOOP.md](reviews/REVIEW_LOOP.md)): spawn fresh, independent, read-only specialists (include first-principles + QA), each scoped to one boundary, collect all votes before feedback, fix, then a verification round until clean. Record one concise review in `reviews/`.
+- **Standing rule (new):** every agent — reviewer, implementer, planner — must web-search current authoritative sources each call, cite them at a version/date, and note what it learned. This round it caught Clerk's missing-`aud`, Fly's 5s/SIGINT grace, and jose's implicit alg allowlist — none of which are in training memory.
+- **Doc cadence** ([ADR 0004](decisions/0004-doc-cadence.md)): no per-step record commits; ADRs for decisions, one review record per PR, issues/discussions for backlog.
+- **High-impact decisions** (identity, hosting, tenant/privacy, destructive, production) are the HoE's call — bring an ADR with options + a recommendation; don't decide unilaterally.
 
-Wait for `pg_isready` to report that the database accepts connections before running the suite. The suite creates and removes its own schema and role. Its setup login needs those permissions. Handler queries run under the restricted role. Open [the integration test](../tests/integration/trip-http.test.mjs) alongside the output and follow publish, denial, start, out-of-order GPS, early close, revocation and successful close. Use a test database and synthetic records.
+## Next actions (P1, in order)
 
-The suite calls the Fetch handler directly. It exercises real PostgreSQL queries and transactions when the database is attached. Hosted transport, production identity, real phones and load each have their own verification gate. CI is configured to run the integration suite on PostgreSQL 18. [CI workflow](../.github/workflows/test.yml)
+1. Merge PR #79 (HoE).
+2. `#40` CI/CD deploy-staging + `fly.toml`/Dockerfile (set `kill_signal=SIGTERM`, `kill_timeout=15`, health check → `/readyz`, migrate as a `release_command`; see ADR 0006).
+3. `#41` freeze the `/v1` OpenAPI contract + shared validators; `#42` canonical two-school fixtures + `seed:staging`; `#43` rebase `feat/dev-trip-transport` onto main (or confirm the bridge already landed via #27).
+4. `#51-#55` onboarding/routes/invitations API; `#45-#48` client scaffolds (need founder accounts).
 
-## Catch-up reading order
+**Founder setup that unblocks real wiring (10 min):** create a **Clerk** app → put `OIDC_ISSUER`/`OIDC_JWKS_URI` + one of `OIDC_AUDIENCE`/`OIDC_AUTHORIZED_PARTIES` in the staging env (Clerk's default token has no `aud`, so one is required); create a **Fly** account. Until then the fixture shim keeps everything moving.
 
-1. For intent, read the [release brief](releases/sellable-pilot.md) and the accepted [stack ballot](decisions/0001-stack-evaluation.md).
-2. For security and business rules, read the [onboarding decision](decisions/0003-tenant-onboarding.md) and [trip contract](TRIP_SLICE.md).
-3. For code, read the [migration](../apps/api/migrations/001_trip_slice.sql), [handler](../apps/api/src/trips/http.ts), [adapter](../apps/api/src/trips/postgres.ts), then [run the integration walkthrough](../tests/integration/trip-http.test.mjs).
-4. For review status, read the [independent ballots](reviews/0003-postgres-trip-api.md). For learning and public explanations, use the [founder guide](LEARN_AND_BUILD.md) and [publishing workflow](PUBLISHING.md).
+## Resume prompt (if auto-discovery fails)
 
-## Resume with Claude
+> Resume TraqBus from .engineering/CURRENT_STATE.md and .engineering/HANDOFF.md and GitHub discussion #30. Verify the branch and open PRs. Continue P1 in the order above, one PR at a time, each through the independent review loop in REVIEW_LOOP.md (fresh reviewers, web-search current sources, verification round until clean). Report only evidence you actually obtained. Bring high-impact decisions to the Head of Engineering as ADRs.
 
-Open Claude Code in the actual checkout on `feat/postgres-trip-api`. The repo entry point is [CLAUDE.md](../CLAUDE.md). A short first prompt if automatic discovery fails:
-
-> Resume TraqBus from .engineering/CURRENT_STATE.md and .engineering/HANDOFF.md. Verify the current branch and PR, publish outstanding commits through the existing feature branch, and check the PostgreSQL 18 gate. Continue the next unchecked action within the core release. Use the independent review loop for code fixes and report evidence you actually obtained.
-
-The next gate is **push this branch and obtain green PostgreSQL CI for the implementation**. If integration fails, fix it on the feature branch and run the [independent review loop](reviews/REVIEW_LOOP.md). After that, wire the documented contract into a hosted development process and the first panel flow. Parent signing and Crew device setup can proceed in parallel. Production identity remains an open decision.
-
-## Migrations and hosted development database
-
-The first migration, [001_trip_slice.sql](../apps/api/migrations/001_trip_slice.sql), is applied by the integration harness to a disposable schema. A deploy-time migration runner is still open. Keep applied migrations immutable and add forward migrations for schema changes.
-
-Kysely query adoption and migration execution are separate. We can adopt the query builder in a new persistence module and retain reviewed SQL migrations. If we choose Kysely's Migrator, use one ordered migration history. A provider or thin migration wrapper can execute the canonical SQL. For a database where 001 has already been applied, verify the schema, record the validated baseline, and apply later migrations from that point. Prove fresh install, upgrade from the baseline and repeat execution in staging before rollout. Migrations should work independently of the current application types. [Kysely migrations](https://kysely.dev/docs/migrations)
-
-Neon is selected for initial hosted development. Use the existing Neon demo database and its **direct** connection for migrations and the integration harness, which changes `search_path` and database role per connection. Keep using the local PostgreSQL 18 CI service for deterministic PR verification. Use a separate limited role for runtime access. Evaluate Neon pooling for normal runtime transactions once the host exists. Store URLs in environment or secret settings. See [Neon connection pooling](https://neon.com/docs/connect/connection-pooling).
-
-For the Neon demo database, copy `.env.example` to `.env.test.local` and set `TRAQBUS_TEST_DATABASE_URL` in that ignored file to the direct URL from the Neon dashboard. Then run `npm run test:integration`. The same command uses the environment value supplied by CI when present. The test login must have permission to create disposable schemas and roles and switch to the test role. The suite creates and cleans up its own schema and role inside the selected database.
-
-For Neon, switch pooling off in the Connect dialog and keep the same demo database selected. Set `sslmode=verify-full` in the local URL if replacing the driver's deprecated implicit TLS behavior. A pooled Neon URL is rejected before the suite modifies any schema. If a database error occurs during a request, the test assertion reports its code without printing connection settings.
-
-## Development transport branch
-
-`feat/dev-trip-transport` is stacked on `feat/postgres-trip-api` so the existing database PR stays reviewable. Review the transport diff against `feat/postgres-trip-api` until that branch lands, then retarget to `main`. The [Node HTTP bridge](../apps/api/src/http-server.ts) adapts socket requests to the existing Fetch handler. The [trip integration harness](../tests/integration/trip-http.test.mjs) starts an ephemeral loopback listener and exercises the same two-school journey through real HTTP with synthetic identity. No public runtime entry point or production sign-in is configured.
-
-Run `npm run test:transport` for the bridge-only loopback tests. Run `npm run test:integration` for the full transport and trip sequence with the configured test database. The prior founder-reported green Neon run applies to the pre-bridge branch. The transport branch needs fresh socket and database evidence.
+Catch-up reading: [sellable-pilot brief](releases/sellable-pilot.md) · [stack ADR 0001](decisions/0001-stack-evaluation.md) · [onboarding ADR 0003](decisions/0003-tenant-onboarding.md) · [trip contract](TRIP_SLICE.md) · [C4 model](diagrams/C4_ARCHITECTURE.md) · review records `reviews/0003`-`0006`. A private learning/publishing log lives outside the repo at `../LEARNING_LOG.md`.
