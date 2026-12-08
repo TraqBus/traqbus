@@ -447,7 +447,7 @@ paths:
     put:
       operationId: putRoute
       summary: Create or replace a route and its ordered stops (dispatcher)
-      description: Idempotent. Removing a stop that has students assigned is refused with 409 listing them.
+      description: Idempotent; saving an archived route restores it. Removing a stop that has students assigned is refused with 409 listing them, unless reassign moves them to a kept stop in the same edit. Body limit 128 KB.
       requestBody:
         required: true
         content:
@@ -458,6 +458,10 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 120 }
                 stops: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/RouteStop' } }
+                reassign:
+                  type: object
+                  description: Map of removed stop id to a kept stop id; its students move in the same transaction.
+                  additionalProperties: { $ref: '#/components/schemas/Identifier' }
       responses:
         '200':
           description: The stored route.
@@ -466,6 +470,8 @@ paths:
               schema: { type: object, required: [route], properties: { route: { $ref: '#/components/schemas/Route' } } }
         '400':
           $ref: '#/components/responses/Error400'
+        '413':
+          $ref: '#/components/responses/Error413'
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -474,14 +480,14 @@ paths:
           $ref: '#/components/responses/RouteConflict'
     delete:
       operationId: deleteRoute
-      summary: Delete an unused route (dispatcher)
-      description: Refused with 409 while students are assigned or any trip references the route.
+      summary: Delete an unused route, or archive one that trips used (dispatcher)
+      description: A route referenced by any trip is archived (hidden from lists and new trips, history kept). An unused route with assigned students is refused with 409 listing them.
       responses:
         '200':
-          description: Deleted.
+          description: Deleted or archived.
           content:
             application/json:
-              schema: { type: object, required: [deleted], properties: { deleted: { type: boolean } } }
+              schema: { type: object, properties: { deleted: { type: boolean }, archived: { type: boolean } } }
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -496,7 +502,7 @@ paths:
     - $ref: '#/components/parameters/RouteId'
     get:
       operationId: listStopAssignments
-      summary: Student stop assignments on a route (dispatcher, crew)
+      summary: Student stop assignments on a route (dispatcher only)
       responses:
         '200':
           description: One stop per student.
@@ -535,6 +541,8 @@ paths:
                   assignments: { type: array, items: { $ref: '#/components/schemas/StopAssignment' } }
         '400':
           $ref: '#/components/responses/Error400'
+        '413':
+          $ref: '#/components/responses/Error413'
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -543,6 +551,47 @@ paths:
           $ref: '#/components/responses/Error404'
         '422':
           $ref: '#/components/responses/Error422'
+  /v1/routes/{routeId}/assignments/{studentId}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/RouteId'
+    - $ref: '#/components/parameters/Student'
+    put:
+      operationId: putStopAssignment
+      summary: Set one student's stop on this route (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [stopId], properties: { stopId: { $ref: '#/components/schemas/Identifier' } } }
+      responses:
+        '200':
+          description: Stored.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StopAssignment' }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '422':
+          $ref: '#/components/responses/Error422'
+    delete:
+      operationId: deleteStopAssignment
+      summary: Clear one student's stop on this route (dispatcher)
+      responses:
+        '200':
+          description: Cleared (idempotent); stopId is null.
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
 components:
   securitySchemes:
     BearerAuth:

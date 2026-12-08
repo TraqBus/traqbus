@@ -8,7 +8,7 @@ export function respond(status: number, body: unknown): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 }
 
-export async function readBody(request: Request): Promise<Record<string, unknown>> {
+export async function readBody(request: Request, limit = 16_384): Promise<Record<string, unknown>> {
   const reader = request.body?.getReader();
   if (!reader) throw new TripProblem(400, 'JSON body required');
   const decoder = new TextDecoder();
@@ -19,7 +19,7 @@ export async function readBody(request: Request): Promise<Record<string, unknown
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > 16_384) {
+      if (bytes > limit) {
         await reader.cancel();
         throw new TripProblem(413, 'Request body too large');
       }

@@ -153,7 +153,8 @@ export function postgresTrips(pool: Pool) {
           if (vehicle.rowCount !== 1) throw new TripProblem(422, 'Vehicle is unavailable');
         }
         if (routeId !== null) {
-          const route = await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2', [actor.schoolId, routeId]);
+          // FOR SHARE: a concurrent route delete waits, so the trip insert never hits a missing route.
+          const route = await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL FOR SHARE', [actor.schoolId, routeId]);
           if (route.rowCount !== 1) throw new TripProblem(422, 'Route is unavailable');
         }
         const { rowCount } = await client.query(

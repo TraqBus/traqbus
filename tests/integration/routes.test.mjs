@@ -74,12 +74,32 @@ test('routes: dispatcher edits, crew reads, guardians cannot; deletions are expl
   assert.equal((await disp('PUT', '/v1/routes/r1/assignments', { assignments: [{ studentId: 'stu1', stopId: 'park' }, { studentId: 'stu1', stopId: 'gate' }] })).status, 400, 'one stop per student');
   assert.deepEqual((await disp('GET', '/v1/routes/r1/assignments')).body, { assignments: [{ studentId: 'stu1', stopId: 'park' }] }, 'failed writes left the last good list');
   assert.equal((await disp('PUT', '/v1/routes/nope/assignments', { assignments: [] })).status, 404);
+  assert.equal((await call('crew', 's1', 'crew', 'GET', '/v1/routes/r1/assignments')).status, 403, 'crew cannot read the stop roster');
+
+  // One student at a time.
+  assert.deepEqual((await disp('PUT', '/v1/routes/r1/assignments/stu2', { stopId: 'gate' })).body, { studentId: 'stu2', stopId: 'gate' });
+  assert.equal((await disp('PUT', '/v1/routes/r1/assignments/stu2', { stopId: 'nowhere' })).status, 422);
+  assert.equal((await disp('PUT', '/v1/routes/r1/assignments/other', { stopId: 'gate' })).status, 422, 'other school student');
+  assert.equal((await disp('DELETE', '/v1/routes/r1/assignments/stu2')).status, 200);
+  assert.deepEqual((await disp('GET', '/v1/routes/r1/assignments')).body.assignments, [{ studentId: 'stu1', stopId: 'park' }]);
 
   // Removing an assigned stop names the students instead of unassigning them.
   const strand = await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: [stops[0]] });
   assert.equal(strand.status, 409);
   assert.deepEqual(strand.body.students, [{ studentId: 'stu1', stopId: 'park' }]);
-  assert.equal((await disp('DELETE', '/v1/routes/r1')).status, 409, 'route with assignments');
+  assert.equal((await disp('DELETE', '/v1/routes/r1')).status, 409, 'unused route with assignments');
+  // ...or the same edit moves them: remove 'park', move its riders to a new stop 'market'.
+  const market = { id: 'market', name: 'Market', lat: 12.975, lng: 77.59 };
+  assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: [stops[0], market], reassign: { park: 'gate' } })).status, 200);
+  assert.deepEqual((await disp('GET', '/v1/routes/r1/assignments')).body.assignments, [{ studentId: 'stu1', stopId: 'gate' }]);
+  assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: [stops[0]], reassign: { market: 'gone' } })).status, 400, 'target must be kept');
+  await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: [stops[0], market], reassign: {} });
+  assert.deepEqual((await disp('GET', '/v1/routes')).body.routes[0].stops.map(s => s.id), ['gate', 'market'], 'positions compacted in order');
+  await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered });
+
+  // Large bodies: 100 stops with long names fit (trip bodies stay at 16 KB).
+  const many = Array.from({ length: 100 }, (_, i) => ({ id: 'st' + i, name: 'Stop number ' + i + ' '.padEnd(100, 'x'), lat: 12.9 + i / 1000, lng: 77.5 }));
+  assert.equal((await disp('PUT', '/v1/routes/big', { name: 'Big', stops: many })).status, 200);
 
   // A trip on the route blocks deletion; publish is idempotent on routeId.
   const trips = postgresTrips(pool);
@@ -91,9 +111,13 @@ test('routes: dispatcher edits, crew reads, guardians cannot; deletions are expl
   await assert.rejects(trips.publish(...plan, { locationSource: 'phone', vehicleId: null, routeId: null }), { status: 409 }, 'route mismatch conflicts');
   await assert.rejects(trips.publish(actor, randomUUID(), 'crew', ['stu1'], '2026-12-10', { locationSource: 'phone', vehicleId: null, routeId: 'ghost' }), { status: 422 });
   assert.equal((await disp('PUT', '/v1/routes/r1/assignments', { assignments: [] })).status, 200);
-  const used = await disp('DELETE', '/v1/routes/r1');
-  assert.equal(used.status, 409);
-  assert.match(used.body.error, /used by trips/);
+  // A route used by a trip is archived: hidden from lists and new trips, history intact.
+  assert.deepEqual(await disp('DELETE', '/v1/routes/r1'), { status: 200, body: { archived: true } });
+  assert.deepEqual((await disp('GET', '/v1/routes')).body.routes.map(r => r.id), ['big']);
+  await assert.rejects(trips.publish(actor, randomUUID(), 'crew', ['stu1'], '2026-12-11', { locationSource: 'phone', vehicleId: null, routeId: 'r1' }), { status: 422 }, 'archived route');
+  assert.equal((await setup.query("SELECT route_id FROM trips WHERE id = $1", [tripId])).rows[0].route_id, 'r1');
+  assert.equal((await disp('DELETE', '/v1/routes/r1')).status, 404, 'already archived');
+  assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered })).status, 200, 'saving restores it');
 
   // An unused route deletes cleanly.
   await disp('PUT', '/v1/routes/r2', { name: 'Spare', stops });

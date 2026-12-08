@@ -9,6 +9,8 @@ import { isId } from '../trips/validation.ts';
 
 export const MAX_STOPS = 100;
 export const MAX_ASSIGNMENTS = 1000;
+// Route bodies are larger than trip bodies: 100 stops or 1000 assignments fit well inside this.
+export const ROUTE_BODY_LIMIT = 131_072;
 
 export type RouteStop = { id: string; name: string; lat: number; lng: number };
 export type Route = { id: string; name: string; stops: RouteStop[] };
@@ -26,6 +28,19 @@ function parseStops(value: unknown): RouteStop[] {
   });
   if (new Set(stops.map(s => s.id)).size !== stops.length) throw new TripProblem(400, 'Duplicate stop id');
   return stops;
+}
+
+// { removedStopId: targetStopId }: move a removed stop's students in the same edit.
+function parseReassign(value: unknown, stops: RouteStop[]): Map<string, string> {
+  if (value === undefined || value === null) return new Map();
+  if (typeof value !== 'object' || Array.isArray(value)) throw new TripProblem(400, 'Invalid reassign');
+  const kept = new Set(stops.map(s => s.id));
+  const map = new Map<string, string>();
+  for (const [from, to] of Object.entries(value as Record<string, unknown>)) {
+    if (!isId(from) || !isId(to) || kept.has(from) || !kept.has(to)) throw new TripProblem(400, 'Reassign must move a removed stop to a kept stop');
+    map.set(from, to);
+  }
+  return map;
 }
 
 function parseAssignments(value: unknown): Assignment[] {
@@ -55,6 +70,11 @@ export function routeStore(pool: Pool) {
     }
   }
 
+  async function lockRoute(client: PoolClient, schoolId: string, routeId: string) {
+    const route = await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL FOR UPDATE', [schoolId, routeId]);
+    if (!route.rowCount) throw new TripProblem(404, 'Route not found');
+  }
+
   async function stopsOf(db: Pool | PoolClient, schoolId: string, routeIds: string[]) {
     const { rows } = await db.query<{ route_id: string; id: string; name: string; latitude: number; longitude: number }>(
       `SELECT route_id, id, name, latitude, longitude FROM route_stops
@@ -67,7 +87,7 @@ export function routeStore(pool: Pool) {
   return {
     async list(actor: SchoolActor): Promise<Route[]> {
       const { rows } = await pool.query<{ id: string; name: string }>(
-        'SELECT id, name FROM routes WHERE school_id = $1 ORDER BY name, id', [actor.schoolId]);
+        'SELECT id, name FROM routes WHERE school_id = $1 AND archived_at IS NULL ORDER BY name, id', [actor.schoolId]);
       const stops = await stopsOf(pool, actor.schoolId, rows.map(r => r.id));
       return rows.map(r => ({
         id: r.id,
@@ -76,16 +96,30 @@ export function routeStore(pool: Pool) {
       }));
     },
 
-    async put(actor: SchoolActor, routeId: string, name: string, stops: RouteStop[]): Promise<Route> {
+    async put(actor: SchoolActor, routeId: string, name: string, stops: RouteStop[], reassign = new Map<string, string>()): Promise<Route> {
       return transaction(async client => {
+        // The upsert takes the row lock, serialising concurrent edits of the same route. Saving an
+        // archived route restores it.
         await client.query(
           `INSERT INTO routes (school_id, id, name) VALUES ($1, $2, $3)
-           ON CONFLICT (school_id, id) DO UPDATE SET name = EXCLUDED.name`,
+           ON CONFLICT (school_id, id) DO UPDATE SET name = EXCLUDED.name, archived_at = NULL`,
           [actor.schoolId, routeId, name],
         );
-        // Serialise concurrent edits of the same route.
-        await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 FOR UPDATE', [actor.schoolId, routeId]);
         const keep = stops.map(s => s.id);
+        // New stops must exist before students move onto them.
+        for (const [position, s] of stops.entries()) {
+          await client.query(
+            `INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (school_id, route_id, id) DO UPDATE
+               SET position = EXCLUDED.position, name = EXCLUDED.name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude`,
+            [actor.schoolId, routeId, s.id, position + MAX_STOPS * 10, s.name, s.lat, s.lng],
+          );
+        }
+        for (const [from, to] of reassign) {
+          await client.query('UPDATE student_stops SET stop_id = $4 WHERE school_id = $1 AND route_id = $2 AND stop_id = $3',
+            [actor.schoolId, routeId, from, to]);
+        }
         const stranded = await client.query<{ student_id: string; stop_id: string }>(
           `SELECT student_id, stop_id FROM student_stops
            WHERE school_id = $1 AND route_id = $2 AND NOT (stop_id = ANY($3::text[])) ORDER BY stop_id, student_id`,
@@ -97,23 +131,28 @@ export function routeStore(pool: Pool) {
         }
         await client.query('DELETE FROM route_stops WHERE school_id = $1 AND route_id = $2 AND NOT (id = ANY($3::text[]))',
           [actor.schoolId, routeId, keep]);
-        for (const [position, s] of stops.entries()) {
-          await client.query(
-            `INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
-             ON CONFLICT (school_id, route_id, id) DO UPDATE
-               SET position = EXCLUDED.position, name = EXCLUDED.name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude`,
-            [actor.schoolId, routeId, s.id, position, s.name, s.lat, s.lng],
-          );
-        }
+        // Stops were written at offset positions; compact to 0..n-1 in list order.
+        await client.query(
+          `UPDATE route_stops rs SET position = o.ord - 1
+           FROM unnest($3::text[]) WITH ORDINALITY AS o (id, ord)
+           WHERE rs.school_id = $1 AND rs.route_id = $2 AND rs.id = o.id`,
+          [actor.schoolId, routeId, keep]);
         return { id: routeId, name, stops };
       });
     },
 
-    async remove(actor: SchoolActor, routeId: string): Promise<boolean> {
+    // Deletes an unused route, or archives one that trips have used (history keeps its route).
+    async remove(actor: SchoolActor, routeId: string): Promise<'deleted' | 'archived' | undefined> {
       return transaction(async client => {
+        // Lock first so a concurrent assignment write or trip publish cannot race the delete.
+        const route = await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL FOR UPDATE',
+          [actor.schoolId, routeId]);
+        if (!route.rowCount) return undefined;
         const used = await client.query('SELECT 1 FROM trips WHERE school_id = $1 AND route_id = $2 LIMIT 1', [actor.schoolId, routeId]);
-        if (used.rowCount) throw new TripProblem(409, 'Route is used by trips; rename it instead of deleting');
+        if (used.rowCount) {
+          await client.query('UPDATE routes SET archived_at = now() WHERE school_id = $1 AND id = $2', [actor.schoolId, routeId]);
+          return 'archived';
+        }
         const assigned = await client.query<{ student_id: string; stop_id: string }>(
           'SELECT student_id, stop_id FROM student_stops WHERE school_id = $1 AND route_id = $2 ORDER BY stop_id, student_id',
           [actor.schoolId, routeId]);
@@ -121,8 +160,8 @@ export function routeStore(pool: Pool) {
           throw new RouteConflict('Unassign these students before deleting the route',
             assigned.rows.map(r => ({ studentId: r.student_id, stopId: r.stop_id })));
         }
-        const { rowCount } = await client.query('DELETE FROM routes WHERE school_id = $1 AND id = $2', [actor.schoolId, routeId]);
-        return (rowCount ?? 0) > 0;
+        await client.query('DELETE FROM routes WHERE school_id = $1 AND id = $2', [actor.schoolId, routeId]);
+        return 'deleted';
       });
     },
 
@@ -135,8 +174,7 @@ export function routeStore(pool: Pool) {
 
     async putAssignments(actor: SchoolActor, routeId: string, list: Assignment[]): Promise<Assignment[]> {
       return transaction(async client => {
-        const route = await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 FOR UPDATE', [actor.schoolId, routeId]);
-        if (!route.rowCount) throw new TripProblem(404, 'Route not found');
+        await lockRoute(client, actor.schoolId, routeId);
         await client.query('DELETE FROM student_stops WHERE school_id = $1 AND route_id = $2', [actor.schoolId, routeId]);
         const { rowCount } = await client.query(
           `INSERT INTO student_stops (school_id, route_id, student_id, stop_id)
@@ -148,6 +186,25 @@ export function routeStore(pool: Pool) {
         );
         if (rowCount !== list.length) throw new TripProblem(422, 'Unknown student or a stop not on this route');
         return list;
+      });
+    },
+
+    // One student: set (stopId) or clear (null) their stop on this route.
+    async assignOne(actor: SchoolActor, routeId: string, studentId: string, stopId: string | null): Promise<void> {
+      return transaction(async client => {
+        await lockRoute(client, actor.schoolId, routeId);
+        if (stopId === null) {
+          await client.query('DELETE FROM student_stops WHERE school_id = $1 AND route_id = $2 AND student_id = $3', [actor.schoolId, routeId, studentId]);
+          return;
+        }
+        const { rowCount } = await client.query(
+          `INSERT INTO student_stops (school_id, route_id, student_id, stop_id)
+           SELECT $1, $2, st.id, rs.id FROM students st
+           JOIN route_stops rs ON rs.school_id = $1 AND rs.route_id = $2 AND rs.id = $4
+           WHERE st.school_id = $1 AND st.id = $3
+           ON CONFLICT (school_id, route_id, student_id) DO UPDATE SET stop_id = EXCLUDED.stop_id`,
+          [actor.schoolId, routeId, studentId, stopId]);
+        if (rowCount !== 1) throw new TripProblem(422, 'Unknown student or a stop not on this route');
       });
     },
   };
@@ -163,6 +220,7 @@ export class RouteConflict extends TripProblem {
 
 export type RouteStore = ReturnType<typeof routeStore>;
 
+// Crew may read routes and stops; which student goes to which stop is dispatcher-only.
 const READERS = new Set<SchoolActor['role']>(['dispatcher', 'crew']);
 
 export function routeHttp(store: RouteStore, authenticate: Authenticate, reportError: (error: unknown) => void) {
@@ -172,29 +230,46 @@ export function routeHttp(store: RouteStore, authenticate: Authenticate, reportE
       if (!actor) return respond(401, { error: 'Sign-in required' });
       const path = new URL(request.url).pathname;
       const read = request.method === 'GET';
-      if (read ? !READERS.has(actor.role) : actor.role !== 'dispatcher') return respond(403, { error: 'Action not allowed' });
+      const roster = path.includes('/assignments');
+      const allowed = read && !roster ? READERS.has(actor.role) : actor.role === 'dispatcher';
+      if (!allowed) return respond(403, { error: 'Action not allowed' });
 
       if (path === '/v1/routes') {
         if (!read) return respond(405, { error: 'Method not allowed' });
         return respond(200, { routes: await store.list(actor) });
       }
-      const match = path.match(/^\/v1\/routes\/([^/]+)(\/assignments)?$/);
+      const match = path.match(/^\/v1\/routes\/([^/]+)(\/assignments(?:\/([^/]+))?)?$/);
       const routeId = match ? decodeURIComponent(match[1]) : '';
       if (!match || !isId(routeId)) return respond(404, { error: 'Not found' });
 
+      if (match[3] !== undefined) {
+        const studentId = decodeURIComponent(match[3]);
+        if (!isId(studentId)) return respond(404, { error: 'Not found' });
+        if (request.method === 'DELETE') {
+          await store.assignOne(actor, routeId, studentId, null);
+          return respond(200, { studentId, stopId: null });
+        }
+        if (request.method !== 'PUT') return respond(405, { error: 'Method not allowed' });
+        const { stopId } = await readBody(request);
+        if (!isId(stopId)) throw new TripProblem(400, 'Invalid stop');
+        await store.assignOne(actor, routeId, studentId, stopId);
+        return respond(200, { studentId, stopId });
+      }
       if (match[2]) {
         if (read) return respond(200, { assignments: await store.assignments(actor, routeId) });
         if (request.method !== 'PUT') return respond(405, { error: 'Method not allowed' });
-        const { assignments } = await readBody(request);
+        const { assignments } = await readBody(request, ROUTE_BODY_LIMIT);
         return respond(200, { assignments: await store.putAssignments(actor, routeId, parseAssignments(assignments)) });
       }
       if (request.method === 'PUT') {
-        const { name, stops } = await readBody(request);
+        const { name, stops, reassign } = await readBody(request, ROUTE_BODY_LIMIT);
         if (!isName(name)) throw new TripProblem(400, 'Invalid route name');
-        return respond(200, { route: await store.put(actor, routeId, name.trim(), parseStops(stops)) });
+        const parsed = parseStops(stops);
+        return respond(200, { route: await store.put(actor, routeId, name.trim(), parsed, parseReassign(reassign, parsed)) });
       }
       if (request.method === 'DELETE') {
-        return (await store.remove(actor, routeId)) ? respond(200, { deleted: true }) : respond(404, { error: 'Not found' });
+        const outcome = await store.remove(actor, routeId);
+        return outcome ? respond(200, { [outcome]: true }) : respond(404, { error: 'Not found' });
       }
       return respond(405, { error: 'Method not allowed' });
     } catch (error) {
