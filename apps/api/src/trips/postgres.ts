@@ -152,7 +152,10 @@ export function postgresTrips(pool: Pool) {
           const vehicle = await client.query('SELECT 1 FROM vehicles WHERE school_id = $1 AND id = $2', [actor.schoolId, vehicleId]);
           if (vehicle.rowCount !== 1) throw new TripProblem(422, 'Vehicle is unavailable');
         }
-        if (routeId !== null) {
+        // A replay of an existing trip skips this check: it is compared on the conflict path, and
+        // must still succeed after its route was archived.
+        const exists = await client.query('SELECT 1 FROM trips WHERE school_id = $1 AND id = $2', [actor.schoolId, tripId]);
+        if (routeId !== null && !exists.rowCount) {
           // FOR SHARE: a concurrent route delete waits, so the trip insert never hits a missing route.
           const route = await client.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL FOR SHARE', [actor.schoolId, routeId]);
           if (route.rowCount !== 1) throw new TripProblem(422, 'Route is unavailable');

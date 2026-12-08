@@ -1,5 +1,6 @@
 // Routes, ordered stops and student stop assignments (ADR 0010). Dispatchers edit; dispatchers
-// and crew read. Each write replaces the whole list in one transaction, so edits are idempotent.
+// and crew read routes, only dispatchers read the stop roster. A route save replaces its stop list
+// (with a version check); assignments are set per student, or replaced in bulk for imports.
 import type { Pool, PoolClient } from 'pg';
 import type { Authenticate } from '../auth.ts';
 import type { SchoolActor } from '../trips/trip.ts';
@@ -13,7 +14,8 @@ export const MAX_ASSIGNMENTS = 1000;
 export const ROUTE_BODY_LIMIT = 131_072;
 
 export type RouteStop = { id: string; name: string; lat: number; lng: number };
-export type Route = { id: string; name: string; stops: RouteStop[] };
+export type Route = { id: string; name: string; version: number; stops: RouteStop[] };
+export type PutOptions = { reassign?: Map<string, string>; version?: number; restore?: boolean };
 export type Assignment = { studentId: string; stopId: string };
 
 const isName = (v: unknown): v is string => typeof v === 'string' && v.trim().length >= 1 && v.length <= 120;
@@ -86,25 +88,35 @@ export function routeStore(pool: Pool) {
 
   return {
     async list(actor: SchoolActor): Promise<Route[]> {
-      const { rows } = await pool.query<{ id: string; name: string }>(
-        'SELECT id, name FROM routes WHERE school_id = $1 AND archived_at IS NULL ORDER BY name, id', [actor.schoolId]);
+      const { rows } = await pool.query<{ id: string; name: string; version: number }>(
+        'SELECT id, name, version FROM routes WHERE school_id = $1 AND archived_at IS NULL ORDER BY name, id', [actor.schoolId]);
       const stops = await stopsOf(pool, actor.schoolId, rows.map(r => r.id));
       return rows.map(r => ({
         id: r.id,
         name: r.name,
+        version: r.version,
         stops: stops.filter(s => s.route_id === r.id).map(s => ({ id: s.id, name: s.name, lat: s.latitude, lng: s.longitude })),
       }));
     },
 
-    async put(actor: SchoolActor, routeId: string, name: string, stops: RouteStop[], reassign = new Map<string, string>()): Promise<Route> {
+    async put(actor: SchoolActor, routeId: string, name: string, stops: RouteStop[], options: PutOptions = {}): Promise<Route> {
+      const reassign = options.reassign ?? new Map<string, string>();
       return transaction(async client => {
-        // The upsert takes the row lock, serialising concurrent edits of the same route. Saving an
-        // archived route restores it.
-        await client.query(
+        const prior = await client.query<{ archived: boolean }>(
+          'SELECT archived_at IS NOT NULL AS archived FROM routes WHERE school_id = $1 AND id = $2 FOR UPDATE', [actor.schoolId, routeId]);
+        if (prior.rows[0]?.archived && !options.restore) throw new TripProblem(409, 'Route is archived; send restore: true to bring it back');
+        // The upsert holds the row lock for the rest of the edit. Version is checked after it, so
+        // two concurrent creates from the same stale copy cannot both pass.
+        const { rows: [saved] } = await client.query<{ version: number }>(
           `INSERT INTO routes (school_id, id, name) VALUES ($1, $2, $3)
-           ON CONFLICT (school_id, id) DO UPDATE SET name = EXCLUDED.name, archived_at = NULL`,
+           ON CONFLICT (school_id, id) DO UPDATE SET name = EXCLUDED.name, archived_at = NULL, version = routes.version + 1
+           RETURNING version`,
           [actor.schoolId, routeId, name],
         );
+        // options.version is the version the client loaded; 0 means "I expect to create it".
+        if (options.version !== undefined && saved.version !== options.version + 1) {
+          throw new TripProblem(409, 'Route changed since it was loaded; reload and try again');
+        }
         const keep = stops.map(s => s.id);
         // New stops must exist before students move onto them.
         for (const [position, s] of stops.entries()) {
@@ -137,7 +149,7 @@ export function routeStore(pool: Pool) {
            FROM unnest($3::text[]) WITH ORDINALITY AS o (id, ord)
            WHERE rs.school_id = $1 AND rs.route_id = $2 AND rs.id = o.id`,
           [actor.schoolId, routeId, keep]);
-        return { id: routeId, name, stops };
+        return { id: routeId, name, version: saved.version, stops };
       });
     },
 
@@ -166,6 +178,8 @@ export function routeStore(pool: Pool) {
     },
 
     async assignments(actor: SchoolActor, routeId: string): Promise<Assignment[]> {
+      const route = await pool.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL', [actor.schoolId, routeId]);
+      if (!route.rowCount) throw new TripProblem(404, 'Route not found');
       const { rows } = await pool.query<{ student_id: string; stop_id: string }>(
         'SELECT student_id, stop_id FROM student_stops WHERE school_id = $1 AND route_id = $2 ORDER BY student_id',
         [actor.schoolId, routeId]);
@@ -262,10 +276,13 @@ export function routeHttp(store: RouteStore, authenticate: Authenticate, reportE
         return respond(200, { assignments: await store.putAssignments(actor, routeId, parseAssignments(assignments)) });
       }
       if (request.method === 'PUT') {
-        const { name, stops, reassign } = await readBody(request, ROUTE_BODY_LIMIT);
+        const { name, stops, reassign, version, restore = false } = await readBody(request, ROUTE_BODY_LIMIT);
         if (!isName(name)) throw new TripProblem(400, 'Invalid route name');
+        if (version !== undefined && !(Number.isSafeInteger(version) && (version as number) >= 0)) throw new TripProblem(400, 'Invalid version');
+        if (typeof restore !== 'boolean') throw new TripProblem(400, 'Invalid restore');
         const parsed = parseStops(stops);
-        return respond(200, { route: await store.put(actor, routeId, name.trim(), parsed, parseReassign(reassign, parsed)) });
+        return respond(200, { route: await store.put(actor, routeId, name.trim(), parsed,
+          { reassign: parseReassign(reassign, parsed), version: version as number | undefined, restore }) });
       }
       if (request.method === 'DELETE') {
         const outcome = await store.remove(actor, routeId);

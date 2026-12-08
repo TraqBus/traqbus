@@ -447,7 +447,7 @@ paths:
     put:
       operationId: putRoute
       summary: Create or replace a route and its ordered stops (dispatcher)
-      description: Idempotent; saving an archived route restores it. Removing a stop that has students assigned is refused with 409 listing them, unless reassign moves them to a kept stop in the same edit. Body limit 128 KB.
+      description: Saving an archived route needs restore true. With version, a stale edit is refused with 409. Removing a stop that has students assigned is refused with 409 listing them, unless reassign moves them to a kept stop in the same edit. Body limit 128 KB.
       requestBody:
         required: true
         content:
@@ -462,6 +462,11 @@ paths:
                   type: object
                   description: Map of removed stop id to a kept stop id; its students move in the same transaction.
                   additionalProperties: { $ref: '#/components/schemas/Identifier' }
+                version:
+                  type: integer
+                  minimum: 0
+                  description: The version this edit is based on (0 to create). If it no longer matches, 409 and nothing changes. Omit to overwrite unconditionally.
+                restore: { type: boolean, default: false, description: Required to save an archived route (restores it). }
       responses:
         '200':
           description: The stored route.
@@ -711,10 +716,11 @@ components:
           description: Optional route the trip follows; enables stop ETAs and bus-near alerts (ADR 0010).
     Route:
       type: object
-      required: [id, name, stops]
+      required: [id, name, version, stops]
       properties:
         id: { $ref: '#/components/schemas/Identifier' }
         name: { type: string }
+        version: { type: integer, minimum: 1, description: Increments on every save; send it back to detect concurrent edits. }
         stops: { type: array, items: { $ref: '#/components/schemas/RouteStop' } }
     RouteStop:
       type: object

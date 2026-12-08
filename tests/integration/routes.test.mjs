@@ -57,7 +57,15 @@ test('routes: dispatcher edits, crew reads, guardians cannot; deletions are expl
   const reordered = [stops[1], stops[0]];
   assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered })).status, 200);
   const crewView = await call('crew', 's1', 'crew', 'GET', '/v1/routes');
-  assert.deepEqual(crewView.body.routes, [{ id: 'r1', name: 'Morning A', stops: reordered }], 'crew reads, order kept');
+  assert.deepEqual(crewView.body.routes, [{ id: 'r1', name: 'Morning A', version: 3, stops: reordered }], 'crew reads, order kept');
+  // Optimistic concurrency: a save from a stale copy is refused; from the current one it applies.
+  const stale = await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops, version: 2 });
+  assert.equal(stale.status, 409);
+  assert.match(stale.body.error, /changed since/);
+  assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered, version: 3 })).body.route.version, 4);
+  assert.equal((await disp('PUT', '/v1/routes/fresh', { name: 'New', stops, version: 0 })).body.route.version, 1, 'version 0 creates');
+  assert.equal((await disp('PUT', '/v1/routes/fresh', { name: 'New', stops, version: 0 })).status, 409, 'a second create from scratch conflicts');
+  assert.equal((await disp('DELETE', '/v1/routes/fresh')).status, 200);
   assert.equal((await call('par', 's1', 'guardian', 'GET', '/v1/routes')).status, 403, 'guardian cannot list routes');
   assert.equal((await call('crew', 's1', 'crew', 'PUT', '/v1/routes/r2', { name: 'x', stops })).status, 403, 'crew cannot edit');
   assert.deepEqual((await call('disp2', 's2', 'dispatcher', 'GET', '/v1/routes')).body, { routes: [] }, 'other school sees nothing');
@@ -117,7 +125,12 @@ test('routes: dispatcher edits, crew reads, guardians cannot; deletions are expl
   await assert.rejects(trips.publish(actor, randomUUID(), 'crew', ['stu1'], '2026-12-11', { locationSource: 'phone', vehicleId: null, routeId: 'r1' }), { status: 422 }, 'archived route');
   assert.equal((await setup.query("SELECT route_id FROM trips WHERE id = $1", [tripId])).rows[0].route_id, 'r1');
   assert.equal((await disp('DELETE', '/v1/routes/r1')).status, 404, 'already archived');
-  assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered })).status, 200, 'saving restores it');
+  assert.equal((await disp('GET', '/v1/routes/r1/assignments')).status, 404, 'archived route roster');
+  assert.equal((await trips.publish(...plan, { locationSource: 'phone', vehicleId: null, routeId: 'r1' })).created, false, 'replay still succeeds after archive');
+  const resurrect = await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered });
+  assert.equal(resurrect.status, 409, 'no silent restore');
+  assert.match(resurrect.body.error, /archived/);
+  assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered, restore: true })).status, 200, 'explicit restore');
 
   // An unused route deletes cleanly.
   await disp('PUT', '/v1/routes/r2', { name: 'Spare', stops });
