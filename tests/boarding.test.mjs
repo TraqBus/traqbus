@@ -81,3 +81,12 @@ test('boarding cards: payload round trip and scan outcomes', async () => {
   assert.deepEqual(scanOutcome('TQB1:zz', rows, null, 0, 'boarding'), { kind: 'not-on-trip' });
   assert.deepEqual(scanOutcome('hello', rows, null, 0, 'dropoff'), { kind: 'not-a-card' });
 });
+
+test('scan notes: a second child with the same text is announced; the same frame is not', async () => {
+  const { shouldAnnounce } = await import('../packages/api-client/src/boarding.ts');
+  const first = shouldAnnounce(null, 'Boarded', '7', 0);
+  assert.ok(first);
+  assert.equal(shouldAnnounce(first, 'Boarded', '7', 1000), null, 'same child, same note: once');
+  assert.ok(shouldAnnounce(first, 'Boarded', '8', 1000), 'another child: announce');
+  assert.ok(shouldAnnounce(first, 'Boarded', '7', 5000), 'after the window: announce');
+});

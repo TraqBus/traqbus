@@ -113,3 +113,10 @@ export function scanOutcome(text: string, rows: AttendanceRow[], last: { student
   if (row.state === 'dropped') return { kind: 'already', rosterNumber: roll, state: 'dropped' };
   return row.state === 'boarded' ? { kind: 'mark', studentId, mark: 'dropped', rosterNumber: roll } : { kind: 'not-boarded', rosterNumber: roll };
 }
+
+// The camera reports the same unusable code on every frame: announce (show and buzz) a scan note
+// once, but always announce a different child even with the same text ("Boarded" twice).
+export function shouldAnnounce(last: { key: string; at: number } | null, text: string, roll: string | undefined, now: number) {
+  const key = `${roll ?? ''}|${text}`;
+  return !last || last.key !== key || now - last.at >= RESCAN_MS ? { key, at: now } : null;
+}

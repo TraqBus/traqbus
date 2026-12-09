@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { MarkQueue, nextKind, scanOutcome, stateLabel, withPending, type Rejected, type ScanMode } from '../../../packages/api-client/src/boarding.ts';
+import { MarkQueue, nextKind, scanOutcome, shouldAnnounce, stateLabel, withPending, type Rejected, type ScanMode } from '../../../packages/api-client/src/boarding.ts';
 import type { AttendanceRow, Mark, MarkKind } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { sqliteMarks, type ActiveTrip } from './store.ts';
@@ -66,12 +66,12 @@ export function Boarding({ trip }: { trip: ActiveTrip }) {
   const [mode, setMode] = useState<ScanMode>('boarding');
   const [permission, requestPermission] = useCameraPermissions();
   const lastScan = useRef<{ studentId: string; at: number } | null>(null);
-  const lastNote = useRef<{ text: string; at: number } | null>(null);
+  const lastNote = useRef<{ key: string; at: number } | null>(null);
   function note(text: string, tone: 'ok' | 'warn', roll?: string) {
     // The camera reports the same unusable code on every frame; show and buzz once.
-    const now = Date.now();
-    if (lastNote.current && lastNote.current.text === text && now - lastNote.current.at < 4000) return;
-    lastNote.current = { text, at: now };
+    const announce = shouldAnnounce(lastNote.current, text, roll, Date.now());
+    if (!announce) return;
+    lastNote.current = announce;
     setScanNote({ text, tone, roll });
     // Boarding: one short buzz. Drop-off: two short buzzes. Problem: long buzzes.
     Vibration.vibrate(tone === 'warn' ? [0, 300, 120, 300] : mode === 'boarding' ? 60 : [0, 60, 90, 60]);
