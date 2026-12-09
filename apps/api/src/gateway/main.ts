@@ -19,7 +19,9 @@ const captureUntil = process.env.GATEWAY_CAPTURE_UNTIL ? Date.parse(process.env.
 if (captureUntil !== undefined && Number.isNaN(captureUntil)) throw new Error('GATEWAY_CAPTURE_UNTIL must be an ISO time');
 if (captureUntil) log('warn', { msg: 'packet capture on', until: new Date(captureUntil).toISOString() });
 // Captures hold positions: keep them 7 days only.
-const purge = () => store.purgeCaptures().then(n => { if (n) log('info', { msg: 'captures purged', rows: n }); }, error => log('error', { msg: 'capture purge failed', error: String(error) }));
+const purge = () => Promise.all([store.purgeCaptures(), store.purgeHealth()]).then(
+  ([captures, health]) => { if (captures || health) log('info', { msg: 'purged', captures, health }); },
+  error => log('error', { msg: 'purge failed', error: String(error) }));
 void purge();
 setInterval(purge, 6 * 60 * 60_000).unref();
 const server = createGateway(store, {

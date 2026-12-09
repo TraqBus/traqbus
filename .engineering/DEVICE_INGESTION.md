@@ -61,15 +61,18 @@ touched.
   future-dated, null-island and bad-checksum packets are dropped. Each position keeps its speed
   (dropped if outside 0 to 400 km/h) and whether it was live or buffered.
   - **Health packets** (HLM, HBT) are stored in `device_events` with their raw fields, because
-    vendor layouts differ and are unverified; at most 30 per unit per minute.
-  - **Panic** (EPB, or the emergency flag) is stored once per unit and GPS time, even when
-    replayed from the buffer. A live panic raises an `emergency` log event before the database
-    write. Who is alerted and how is a pending decision (ADR 0011, #97).
+    vendor layouts differ and are unverified; at most 30 per connection per minute, deleted after 30 days.
+  - **Panic** (EPB, or the emergency flag) is handled before position checks and rate limits, so
+    a panic without a GPS fix or during a flood is never dropped. A live panic raises
+    `emergency received` as soon as it is parsed, then `emergency` once the unit is identified,
+    both before any write. It is stored once per unit and GPS time, even when replayed, with up to
+    3 attempts. The emergency ACK (if configured) is sent only after it is stored, so a unit keeps
+    resending a panic we failed to save. Emergencies are never purged. Who is alerted and how is a pending decision (ADR 0011, #97).
   - **Last seen:** `tracking_devices.last_seen_at` updates on any packet from a registered unit
-    (at most every 30 s), including login and health, so a unit without a GPS fix still shows as alive.
+    (at most every 30 s, best effort, never blocking ingest), including login and health, so a unit without a GPS fix still shows as alive.
   - **Replies:** a profile may set `ack` templates (login, health, location, emergency, with
-    `{imei}`). Replies go only to registered units. The default profile sends none; set them
-    from the vendor protocol sheet or a capture, never by guessing.
+    `{imei}`). Replies go only to registered units. The default profile sends none. Only add one
+    after a captured packet or the vendor protocol sheet shows the unit needs it.
 - **Security:** the protocol has no device credential, so the IMEI is the identity. The gateway
   fails closed: it disconnects unknown, revoked and non-AIS-140 ids, and ignores an IMEI switch
   mid-connection. Anyone who knows a registered IMEI and the gateway address could inject
@@ -81,9 +84,9 @@ touched.
 - **Limits (defaults):** 50 connections per source address; 60 s to identify (login, health or location) or be dropped; 5 min idle; 6 h max lifetime (units reconnect); 120 positions per minute per unit; reading pauses above 500 queued packets; unknown IMEIs are negatively cached for 60 s; the device is re-checked for revocation every 5 min. Each closed connection logs stored and dropped counts by reason.
 - **Before the first real unit:** capture real packets from that vendor and confirm the field order, UTC vs IST time, the EPB layout (the default EPB map is from the standard and unverified), and which replies (ACKs) the unit expects. Wire the Fly TCP service, set the allowlist, and alert on drops and unknown IMEIs.
 - **Capture mode:** set `GATEWAY_CAPTURE_UNTIL` to an ISO time a few hours ahead and restart the
-  gateway. Every packet is saved raw in `gateway_captures` with what the parser made of it,
+  gateway. Unverified against a real unit so far. Packets are saved raw, one insert at a time (shed only past a 1000-packet backlog), in `gateway_captures` with what the parser made of it,
   including packets from unregistered units and packets that failed to parse. It stops itself
-  at that time or after 20,000 packets, and rows are deleted after 7 days (they contain positions).
+  at that time or after 20,000 packets (the limit is tested; the time switch is not), and rows are deleted after 7 days (they contain positions).
   Read them with SQL to write the vendor profile.
 - **Vendor profiles:** vendors differ in field order and header names. `DEFAULT_PROFILE` in
   `gateway/ais140.ts` follows the AIS-140 location table. For each new vendor, capture 20 real

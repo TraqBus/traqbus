@@ -78,7 +78,6 @@ export function deviceStore(pool: Pool) {
           positions.map(p => p.speedKmh ?? null), positions.map(p => p.live ?? null)],
       );
       const accepted = rowCount ?? 0;
-      await touch(deviceId);
       return { accepted, duplicates: positions.length - accepted };
     },
 
@@ -92,13 +91,18 @@ export function deviceStore(pool: Pool) {
          ON CONFLICT (device_id, captured_at) WHERE kind = 'emergency' DO NOTHING`,
         [deviceId, device.schoolId, device.vehicleId, event.kind, event.capturedAt, event.live, event.latitude, event.longitude, event.fields],
       );
-      await touch(deviceId);
       return (rowCount ?? 0) > 0;
     },
 
     async capture(entry: Capture) {
       await pool.query('INSERT INTO gateway_captures (remote, imei, packet, outcome) VALUES ($1, $2, $3, $4)',
         [entry.remote.slice(0, 100), entry.imei, entry.packet.slice(0, 2048), entry.outcome.slice(0, 100)]);
+    },
+
+    // Health rows are diagnostics, kept 30 days. Emergencies are incident evidence and are kept.
+    async purgeHealth(): Promise<number> {
+      const { rowCount } = await pool.query("DELETE FROM device_events WHERE kind = 'health' AND received_at < now() - interval '30 days'");
+      return rowCount ?? 0;
     },
 
     async purgeCaptures(): Promise<number> {
@@ -125,7 +129,9 @@ export function deviceIngestHttp(store: DeviceStore, reportError: (error: unknow
         !positions.every(position => isValidPosition(position))) {
         throw new TripProblem(400, 'Invalid positions');
       }
-      return respond(200, await store.record(match[1], device, positions));
+      const result = await store.record(match[1], device, positions);
+      store.touch(match[1]).catch(reportError); // last seen is best effort, never fails ingest
+      return respond(200, result);
     } catch (error) {
       if (error instanceof TripProblem) return respond(error.status, { error: error.message });
       reportError(error);

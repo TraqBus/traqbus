@@ -13,6 +13,7 @@ GRANT SELECT, INSERT, UPDATE ON guardian_alert_preferences TO traqbus_runtime;
 GRANT SELECT, INSERT ON vehicle_positions TO traqbus_runtime;
 GRANT UPDATE (last_seen_at) ON tracking_devices TO traqbus_runtime;
 GRANT SELECT, INSERT ON device_events TO traqbus_runtime;
+GRANT DELETE ON device_events TO traqbus_runtime; -- health purge only (kind = 'health' in the query)
 GRANT SELECT, INSERT, DELETE ON gateway_captures TO traqbus_runtime;
 GRANT USAGE ON SEQUENCE device_events_id_seq, gateway_captures_id_seq TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON push_tokens TO traqbus_runtime;

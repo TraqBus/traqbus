@@ -89,7 +89,8 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     socket.write(buildEpb({ imei: IMEI, at: Date.now() - 100, lat: 26.97, lon: 75.8 }) + '\r\n');
     socket.end(); // positions still flush when the unit hangs up
     await once(socket, 'close');
-    for (let i = 0; i < 40 && !events.some(e => e.msg === 'emergency'); i++) await wait(25);
+    // The alarm fires before storage; wait for the stored position too.
+    for (let i = 0; i < 80 && !(events.some(e => e.msg === 'emergency') && (await positions()).some(([, lat]) => lat === 26.97)); i++) await wait(25);
     assert.deepEqual(events.filter(e => e.msg === 'emergency').map(e => [e.imei, e.schoolId, e.vehicleId]), [[IMEI, 's1', 'v1']]);
     assert((await positions()).some(([, lat]) => lat === 26.97));
   });
@@ -194,5 +195,49 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     const rows = (await setup.query(`SELECT imei, outcome FROM "${schema}".gateway_captures ORDER BY id OFFSET ${before}`)).rows;
     assert.deepEqual(rows, [{ imei: '869999999999999', outcome: 'location' }]);
     assert(seen.some(e => e.msg === 'capture stopped' && e.reason === 'limit'));
+  });
+
+  await t.test('panics survive what drops positions: no fix, a flood, and a failing database', async st => {
+    const seen = [];
+    const ackProfile = { ...DEFAULT_PROFILE, ack: { emergency: 'ACK\r\n' } };
+    const startOn = async store => {
+      const g = createGateway(store, { flushMs: 20, maxPositionsPerMinute: 1, profile: ackProfile, onEvent: e => seen.push(e) });
+      st.after(() => new Promise(resolve => g.close(resolve)));
+      g.listen(0, '127.0.0.1');
+      await once(g, 'listening');
+      const socket = connect(g.address().port, '127.0.0.1');
+      sockets.push(socket);
+      await once(socket, 'connect');
+      const replies = [];
+      socket.setEncoding('latin1');
+      socket.on('data', d => replies.push(d));
+      return { socket, replies };
+    };
+    const at = Math.floor(Date.now() / 1000) * 1000 - 2_000;
+    const noFix = buildPacket({ imei: IMEI, at: at - 700_000, lat: 26.5, lon: 75.8, fix: 0, emergency: 1 });
+
+    // Real store: the rate limit (1/min) is spent by the first position; a panic without a fix
+    // and a flagged panic after it are both raised, stored and acknowledged.
+    const real = await startOn(deviceStore(pool));
+    real.socket.write(buildPacket({ imei: IMEI, at: at - 800_000, lat: 26.4, lon: 75.8 }) + '\r\n' + noFix + '\r\n'
+      + buildPacket({ imei: IMEI, at: at - 600_000, lat: 26.6, lon: 75.8, emergency: 1 }) + '\r\n');
+    for (let i = 0; i < 40 && real.replies.join('').split('ACK').length < 3; i++) await wait(25);
+    assert.equal(seen.filter(e => e.msg === 'emergency received').length, 2, 'raised before any database work');
+    assert.deepEqual(seen.filter(e => e.msg === 'emergency').map(e => e.capturedAt), [at - 700_000, at - 600_000]);
+    assert.equal(real.replies.join(''), 'ACK\r\nACK\r\n');
+    const rows = (await setup.query(`SELECT captured_at::bigint AS at, latitude FROM "${schema}".device_events WHERE kind = 'emergency' AND captured_at IN (${at - 700_000}, ${at - 600_000}) ORDER BY captured_at`)).rows;
+    assert.deepEqual(rows.map(r => [Number(r.at), r.latitude]), [[at - 700_000, null], [at - 600_000, 26.6]], 'no-fix panic stored without a position');
+    real.socket.destroy();
+
+    // Event writes failing: the alarm still fires, and no ACK goes out, so the unit resends.
+    seen.length = 0;
+    const failing = { ...deviceStore(pool), recordEvent: async () => { throw new Error('db down'); } };
+    const down = await startOn(failing);
+    down.socket.write(noFix + '\r\n');
+    for (let i = 0; i < 80 && !seen.some(e => e.msg === 'event store failed'); i++) await wait(25);
+    assert(seen.some(e => e.msg === 'emergency'), 'alarm raised');
+    assert(seen.some(e => e.msg === 'event store failed' && e.kind === 'emergency'), 'failure reported after retries');
+    assert.equal(down.replies.join(''), '', 'no ACK for a panic that was not stored');
+    down.socket.destroy();
   });
 });

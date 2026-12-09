@@ -50,6 +50,8 @@ test('history, emergency, hemisphere and header kinds', () => {
 
 test('rejects no-fix, bad imei, bad dates, null island and bad checksums', () => {
   assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 1, lon: 1, fix: 0 })).reason, 'no gps fix');
+  const panic = parsePacket(buildPacket({ imei: IMEI, at, lat: 0, lon: 0, fix: 0, emergency: 1 }));
+  assert.deepEqual([panic.kind, panic.imei, panic.capturedAt, panic.live], ['emergency', IMEI, at, true], 'a panic is never dropped for its position');
   assert.equal(parsePacket(buildPacket({ imei: '123', at, lat: 1, lon: 1 })).reason, 'imei');
   assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 0, lon: 0 })).reason, 'null island');
   assert.equal(parseTimestamp('31022026', '100000'), null, 'Feb 31');

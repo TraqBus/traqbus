@@ -23,7 +23,14 @@ children.
    note. Parents are told only by a dispatcher's explicit action.
 4. **Buffered panics** (a unit that was offline when pressed) are recorded and shown, but not
    escalated as live.
-5. **Phone-only buses** (no hardware) get the same flow from an in-app crew SOS (not built).
+5. **Repeated presses.** Presses from one unit within 10 minutes join the open incident instead of
+   opening new ones, so a stuck or repeatedly pressed button does not flood dispatchers.
+6. **Coverage hours.** Each school names who is on call for trip hours (often 6:30 to 9:00 and
+   13:00 to 16:00). If push and SMS both fail (provider down), the incident shows as unacknowledged
+   in the admin app and our own on-call is alerted.
+7. **Not an emergency service.** Schools are told in writing that Traqbus does not replace 112 or
+   the state control room, and staff should call 112 for a real emergency.
+8. **Phone-only buses** (no hardware) get the same flow from an in-app crew SOS (not built).
 
 ## Consequences
 
