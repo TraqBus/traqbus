@@ -1,6 +1,7 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState, type FormEvent } from 'react';
-import { listRoster, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow } from './api.ts';
+import { listRoster, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
+import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 
 const STATUS_LABEL: Record<TripRow['status'], string> = {
@@ -25,6 +26,10 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [routeId, setRouteId] = useState('');
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [source, setSource] = useState<'phone' | 'device'>('phone');
+  const [vehicleId, setVehicleId] = useState('');
+  const tracked = vehicles.filter(hasActiveDevice);
   const [roster, setRoster] = useState<Student[]>([]);
   const [rosterNote, setRosterNote] = useState('');
   useEffect(() => {
@@ -44,7 +49,8 @@ export function App() {
     setError('');
     try {
       const students = studentIds.split(',').map(s => s.trim()).filter(Boolean);
-      const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students, ...(routeId ? { routeId } : {}) });
+      const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students, ...(routeId ? { routeId } : {}),
+        ...(source === 'device' ? { locationSource: 'device' as const, vehicleId } : {}) });
       if (result.status === 201) setMessage(`Published trip ${result.body.tripId} (confirmed).`);
       else if (result.status === 200) setMessage(`Identical trip already published (${result.body.tripId}).`);
       else setError(result.body.error ?? `Publish failed (${result.status}).`);
@@ -98,7 +104,21 @@ export function App() {
               {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </label>{' '}
-          <button type="submit" disabled={publishing}>{publishing ? 'Publishing…' : 'Publish'}</button>
+          <label>Location from{' '}
+            <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
+              <option value="phone">Crew phone</option>
+              <option value="device" disabled={tracked.length === 0}>Bus tracker{tracked.length === 0 ? ' (no bus has one)' : ''}</option>
+            </select>
+          </label>{' '}
+          {source === 'device' && (
+            <label>Bus{' '}
+              <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} required>
+                <option value="">Choose a bus</option>
+                {tracked.map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
+              </select>
+            </label>
+          )}{' '}
+          <button type="submit" disabled={publishing || (source === 'device' && !vehicleId)}>{publishing ? 'Publishing…' : 'Publish'}</button>
         </form>
         <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{message}</p>
       </section>
@@ -127,6 +147,10 @@ export function App() {
       </section>
 
       {rosterNote && <p role="status" style={{ marginTop: 32, color: '#92400e' }}>{rosterNote}</p>}
+      <FleetPanel identity={identity} onVehicles={list => {
+        setVehicles(list);
+        if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');
+      }} />
       <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
     </main>
   );

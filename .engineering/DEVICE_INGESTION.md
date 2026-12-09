@@ -4,6 +4,11 @@ For schools with an AIS-140 VLTD or an existing GPS vendor. Decision record: ADR
 
 ## 1. Provision
 
+School dispatchers do this in the admin app under **Vehicles and trackers**: add the bus by
+registration, then add its tracker (AIS-140 by 15-digit IMEI; a vendor feed or other tracker gets
+a secret shown once). The same screen shows when each tracker was last heard from and revokes
+one. API: `/v1/vehicles` (OpenAPI). For support work outside the app:
+
 ```
 DATABASE_URL=... node scripts/provision-device.mjs <schoolId> <vehicleId> <registration> <deviceId> <ais140|vendor_feed|other>
 ```

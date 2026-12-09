@@ -637,6 +637,124 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /v1/vehicles:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listVehicles
+      summary: List the school's vehicles and their tracking devices (dispatcher)
+      description: Devices are listed active first; revoked devices stay listed for history. lastSeenAt is when the unit was last heard from on any packet.
+      responses:
+        '200':
+          description: Vehicles ordered by registration.
+          content:
+            application/json:
+              schema: { type: object, required: [vehicles], properties: { vehicles: { type: array, items: { $ref: '#/components/schemas/Vehicle' } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/vehicles/{vehicleId}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/VehicleId'
+    put:
+      operationId: putVehicle
+      summary: Register a vehicle or correct its registration (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [registration]
+              properties:
+                registration: { type: string, pattern: '^[A-Za-z0-9 -]{4,20}$', description: Stored trimmed and upper-cased. Unique within the school. }
+      responses:
+        '200':
+          description: The stored vehicle.
+          content:
+            application/json:
+              schema: { type: object, required: [vehicle], properties: { vehicle: { type: object, required: [id, registration], properties: { id: { type: string }, registration: { type: string } } } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/vehicles/{vehicleId}/devices:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/VehicleId'
+    post:
+      operationId: addDevice
+      summary: Provision a tracking device on a vehicle (dispatcher)
+      description: Device ids are global (an AIS-140 id is its 15-digit IMEI). For vendor_feed and other kinds the response carries the device secret once; only its SHA-256 is stored and the response is not cached. AIS-140 units identify by IMEI over TCP and get no secret.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, kind]
+              properties:
+                deviceId: { $ref: '#/components/schemas/Identifier' }
+                kind: { type: string, enum: [ais140, vendor_feed, other] }
+      responses:
+        '201':
+          description: The device, and its one-time secret where applicable.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [device]
+                properties:
+                  device: { $ref: '#/components/schemas/FleetDevice' }
+                  secret: { type: string, description: Shown once. Absent for AIS-140. }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/vehicles/{vehicleId}/devices/{deviceId}/revoke:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/VehicleId'
+    - name: deviceId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Identifier' }
+    post:
+      operationId: revokeDevice
+      summary: Revoke a device permanently (dispatcher)
+      description: The unit's positions and HTTPS or TCP connections are refused from then on. The id cannot be reused.
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema: { type: object, required: [revoked], properties: { revoked: { type: boolean } } }
+        '404':
+          $ref: '#/components/responses/Error404'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
 components:
   securitySchemes:
     BearerAuth:
@@ -657,6 +775,12 @@ components:
         minLength: 1
       description: Selects the active school. The server confirms current school and role membership for the authenticated
         account.
+    VehicleId:
+      name: vehicleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
     RouteId:
       name: routeId
       in: path
@@ -676,6 +800,21 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    FleetDevice:
+      type: object
+      required: [id, kind, revokedAt, lastSeenAt]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [ais140, vendor_feed, other] }
+        revokedAt: { type: string, format: date-time, nullable: true }
+        lastSeenAt: { type: string, format: date-time, nullable: true }
+    Vehicle:
+      type: object
+      required: [id, registration, devices]
+      properties:
+        id: { type: string }
+        registration: { type: string }
+        devices: { type: array, items: { $ref: '#/components/schemas/FleetDevice' } }
     DevicePositions:
       type: object
       required: [positions]

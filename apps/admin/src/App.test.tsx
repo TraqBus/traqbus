@@ -27,7 +27,8 @@ function api(routes: Record<string, Handler | unknown>) {
 const park = { id: 'p', name: 'Park Gate', lat: 28.61, lng: 77.2 };
 const school = { id: 's', name: 'School', lat: 28.62, lng: 77.21 };
 const morning = { id: 'r1', name: 'Morning A', version: 3, stops: [park, school] };
-const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] } };
+const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] } };
+const bus = { id: 'v1', registration: 'DL01AB1234', devices: [] as unknown[] };
 
 describe('Admin app', () => {
   beforeEach(() => {
@@ -188,5 +189,68 @@ describe('Admin app', () => {
     api({ '/v1/students': () => ({ status: 500, body: {} }), '/v1/routes': { routes: [] } });
     render(<App />);
     expect(await screen.findByText(/Could not load the student list/)).toBeTruthy();
+  });
+
+  it('adds a vehicle and a vendor-feed tracker, showing the secret once', async () => {
+    let vehicles = [] as unknown[];
+    const calls = api({ ...base, '/v1/vehicles': () => ({ body: { vehicles } }),
+      'PUT /v1/vehicles/': () => { vehicles = [bus]; return { body: { vehicle: { id: 'v1', registration: 'DL01AB1234' } } }; },
+      'POST /v1/vehicles/v1/devices': () => { vehicles = [{ ...bus, devices: [{ id: 'ft-1', kind: 'vendor_feed', revokedAt: null, lastSeenAt: null }] }];
+        return { status: 201, body: { device: { id: 'ft-1' }, secret: 'S3CRET' } }; } });
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText('Registration number'), 'dl01ab1234');
+    await userEvent.click(screen.getByRole('button', { name: 'Add vehicle' }));
+    const form = await screen.findByRole('form', { name: 'Add a tracker to DL01AB1234' });
+    await userEvent.selectOptions(within(form).getByLabelText('Tracker type'), 'vendor_feed');
+    await userEvent.type(within(form).getByLabelText('Device id'), 'ft-1');
+    await userEvent.click(within(form).getByRole('button', { name: 'Add tracker' }));
+    expect((await screen.findByLabelText('Device secret')).textContent).toBe('S3CRET');
+    expect(screen.getByText('Never heard from')).toBeTruthy();
+    expect(calls.find(c => c.method === 'POST')?.body).toEqual({ deviceId: 'ft-1', kind: 'vendor_feed' });
+    await userEvent.click(screen.getByRole('button', { name: 'I have saved it' }));
+    expect(screen.queryByLabelText('Device secret')).toBeNull();
+  });
+
+  it('an AIS-140 tracker needs a 15-digit IMEI before it can be added', async () => {
+    const calls = api({ ...base, '/v1/vehicles': { vehicles: [bus] } });
+    render(<App />);
+    const form = await screen.findByRole('form', { name: 'Add a tracker to DL01AB1234' });
+    await userEvent.type(within(form).getByLabelText(/IMEI/), '12345');
+    expect(within(form).getByText('An AIS-140 tracker id is its 15-digit IMEI.')).toBeTruthy();
+    expect((within(form).getByRole('button', { name: 'Add tracker' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+  });
+
+  it('revokes a tracker after confirming', async () => {
+    vi.stubGlobal('confirm', () => true);
+    const unit = { id: '861234567890123', kind: 'ais140', revokedAt: null, lastSeenAt: new Date(Date.now() - 3 * 60_000).toISOString() };
+    const calls = api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }] }, 'POST /v1/vehicles/v1/devices/861234567890123/revoke': { revoked: true } });
+    render(<App />);
+    expect(await screen.findByText('Last heard 3 min ago')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke 861234567890123' }));
+    expect(await screen.findByText('Revoked 861234567890123.')).toBeTruthy();
+    expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/revoke'))).toBe(true);
+  });
+
+  it('publishes a trip on a bus tracker only for a bus that has one', async () => {
+    const unit = { id: '861234567890123', kind: 'ais140', revokedAt: null, lastSeenAt: null };
+    const calls = api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }, { id: 'v2', registration: 'DL02ZZ0001', devices: [] }] },
+      'POST /v1/trips': () => ({ status: 201, body: { tripId: 't' } }), '/v1/trips?': { trips: [] } });
+    render(<App />);
+    await screen.findByText(/Last heard|Never heard/);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Location from' }), 'device');
+    const busSelect = screen.getByRole('combobox', { name: 'Bus' });
+    expect(within(busSelect).queryByRole('option', { name: 'DL02ZZ0001' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.selectOptions(busSelect, 'v1');
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await screen.findByText(/Published trip/);
+    expect(calls.find(c => c.url === '/v1/trips' && c.method === 'POST')?.body).toMatchObject({ locationSource: 'device', vehicleId: 'v1' });
+  });
+
+  it('the bus tracker option is unavailable when no bus has a tracker', async () => {
+    api(base);
+    render(<App />);
+    expect(((await screen.findByRole('option', { name: 'Bus tracker (no bus has one)' })) as HTMLOptionElement).disabled).toBe(true);
   });
 });
