@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { MarkQueue, nextKind, scanOutcome, stateLabel, withPending, type Rejected } from '../../../packages/api-client/src/boarding.ts';
+import { MarkQueue, nextKind, scanOutcome, stateLabel, withPending, type Rejected, type ScanMode } from '../../../packages/api-client/src/boarding.ts';
 import type { AttendanceRow, Mark, MarkKind } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { sqliteMarks, type ActiveTrip } from './store.ts';
 import { color, radius, space, type } from './theme.ts';
 
 const RETRY_MS = 5000;
+const DROP = '#6AA8FF'; // drop-off mode colour, distinct from boarding green
 const verb = (kind: MarkKind) => kind === 'boarded' ? 'Boarded' : kind === 'dropped' ? 'Dropped off' : kind === 'absent' ? 'Absent' : 'Undo';
 const uuid = () => globalThis.crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
   const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
@@ -61,29 +62,32 @@ export function Boarding({ trip }: { trip: ActiveTrip }) {
 
   const shown = useMemo(() => rows ? withPending(rows, pending) : null, [rows, pending]);
   const [scanning, setScanning] = useState(false);
-  const [scanNote, setScanNote] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
+  const [scanNote, setScanNote] = useState<{ text: string; tone: 'ok' | 'warn'; roll?: string } | null>(null);
+  const [mode, setMode] = useState<ScanMode>('boarding');
   const [permission, requestPermission] = useCameraPermissions();
   const lastScan = useRef<{ studentId: string; at: number } | null>(null);
   const lastNote = useRef<{ text: string; at: number } | null>(null);
-  function note(text: string, tone: 'ok' | 'warn') {
+  function note(text: string, tone: 'ok' | 'warn', roll?: string) {
     // The camera reports the same unusable code on every frame; show and buzz once.
     const now = Date.now();
     if (lastNote.current && lastNote.current.text === text && now - lastNote.current.at < 4000) return;
     lastNote.current = { text, at: now };
-    setScanNote({ text, tone });
-    Vibration.vibrate(tone === 'ok' ? 60 : [0, 120, 80, 120]);
+    setScanNote({ text, tone, roll });
+    // Boarding: one short buzz. Drop-off: two short buzzes. Problem: long buzzes.
+    Vibration.vibrate(tone === 'warn' ? [0, 300, 120, 300] : mode === 'boarding' ? 60 : [0, 60, 90, 60]);
   }
   function onScan(data: string) {
     if (!shown) return;
     const now = Date.now();
-    const outcome = scanOutcome(data, shown, lastScan.current, now);
+    const outcome = scanOutcome(data, shown, lastScan.current, now, mode);
     if (outcome.kind === 'repeat') return;
     if (outcome.kind === 'not-a-card') return note('This is not a Traqbus boarding card.', 'warn');
-    if (outcome.kind === 'not-on-trip') return note('This student is not on this bus. Check the card before letting them on.', 'warn');
-    if (outcome.kind === 'done') return note(`Roll ${outcome.rosterNumber} is already dropped off.`, 'warn');
+    if (outcome.kind === 'not-on-trip') return note('This student is not on this bus. Check the card.', 'warn');
+    if (outcome.kind === 'already') return note(outcome.state === 'boarded' ? 'Already on the bus. Nothing changed.' : 'Already dropped off. Nothing changed.', 'warn', outcome.rosterNumber);
+    if (outcome.kind === 'not-boarded') return note('Was never marked on the bus. Check the card, then mark below if right.', 'warn', outcome.rosterNumber);
     lastScan.current = { studentId: outcome.studentId, at: now };
     void tap(outcome.studentId, outcome.mark, 'qr');
-    note(`Roll ${outcome.rosterNumber}: ${outcome.mark === 'boarded' ? 'boarded' : 'dropped off'}`, 'ok');
+    note(outcome.mark === 'boarded' ? 'Boarded' : 'Dropped off', 'ok', outcome.rosterNumber);
   }
   async function openScanner() {
     const granted = permission?.granted || (await requestPermission()).granted;
@@ -107,13 +111,24 @@ export function Boarding({ trip }: { trip: ActiveTrip }) {
       </Pressable>
       {!scanning && scanNote && <Text style={scanNote.tone === 'ok' ? styles.ok : styles.warn}>{scanNote.text}</Text>}
       <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
-        <View style={styles.camWrap}>
+        <View style={[styles.camWrap, { borderColor: mode === 'boarding' ? color.accent : DROP, borderWidth: 6 }]}>
+          {/* Camera behind; the mode bar and panel draw over it. */}
           <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
             onBarcodeScanned={({ data }) => onScan(data)} />
+          <View style={[styles.modeBar, { backgroundColor: mode === 'boarding' ? color.accent : DROP }]}>
+            {(['boarding', 'dropoff'] as const).map(m => (
+              <Pressable key={m} accessibilityRole="radio" accessibilityState={{ checked: mode === m }} accessibilityLabel={m === 'boarding' ? 'Boarding mode' : 'Drop-off mode'}
+                onPress={() => { setMode(m); setScanNote(null); lastScan.current = null; }} style={[styles.modeBtn, mode === m && styles.modeOn]}>
+                <Text style={[styles.modeText, mode === m && { color: color.text }]}>{m === 'boarding' ? 'GETTING ON' : 'GETTING OFF'}</Text>
+              </Pressable>
+            ))}
+          </View>
           <View style={styles.camPanel}>
             <Text style={styles.title}>{onBus} on bus</Text>
+            {scanNote?.roll && <Text style={[styles.rollBig, scanNote.tone === 'warn' && { color: color.warn }]}>Roll {scanNote.roll}</Text>}
             <Text accessibilityLiveRegion="polite" style={scanNote?.tone === 'warn' ? styles.warnBig : styles.okBig}>
-              {scanNote?.text ?? 'Point the camera at a card. Each scan marks the next step: boarded, then dropped off.'}</Text>
+              {scanNote ? (scanNote.roll ? `Roll ${scanNote.roll}: ${scanNote.text}` : scanNote.text)
+                : mode === 'boarding' ? 'Scan each card as children get on.' : 'Scan each card as children get off.'}</Text>
             {pending.length > 0 && <Text style={styles.warn}>{pending.length} waiting for signal</Text>}
             <Pressable accessibilityRole="button" accessibilityLabel="Done scanning" onPress={() => setScanning(false)} style={styles.scan}>
               <Text style={styles.scanText}>Done</Text>
@@ -156,7 +171,12 @@ const styles = StyleSheet.create({
   ok: { color: color.accent, fontSize: type.small, fontWeight: '700' },
   okBig: { color: color.accent, fontSize: type.body, fontWeight: '800' },
   warnBig: { color: color.warn, fontSize: type.body, fontWeight: '800' },
-  camWrap: { flex: 1, backgroundColor: '#000', justifyContent: 'flex-end' },
+  modeBar: { flexDirection: 'row', padding: space(1), gap: space(1), paddingTop: space(6) },
+  modeBtn: { flex: 1, minHeight: 56, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  modeOn: { backgroundColor: '#000000AA' },
+  modeText: { color: color.accentText, fontSize: type.body, fontWeight: '900', letterSpacing: 1 },
+  rollBig: { color: color.text, fontSize: 44, fontWeight: '900', textAlign: 'center' },
+  camWrap: { flex: 1, backgroundColor: '#000', justifyContent: 'space-between' },
   camPanel: { backgroundColor: color.surface, padding: space(3), gap: space(1.5), borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
   undo: { color: color.muted, fontSize: type.small, textDecorationLine: 'underline', paddingVertical: 4 },
   chip: { minHeight: 44, minWidth: 64, borderRadius: radius.pill, paddingHorizontal: space(2), alignItems: 'center', justifyContent: 'center', backgroundColor: color.raised },

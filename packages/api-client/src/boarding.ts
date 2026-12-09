@@ -90,17 +90,26 @@ export function parseCard(text: string): string | null {
   return /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : null;
 }
 
-// What a scan does: the student's next mark, or why nothing happens. The same card read again
-// within a few seconds (the camera sees it on many frames) is ignored.
+// What a scan does. The crew picks the mode, so a card shown twice at the door can never mark a
+// child as dropped off: in boarding mode a second scan only says "already on the bus". In
+// drop-off mode a child never marked on board is flagged, not dropped (it may be the wrong card).
+// The same card read again within a few seconds (many camera frames) is ignored.
 export const RESCAN_MS = 4000;
-export type ScanOutcome = { kind: 'mark'; studentId: string; mark: MarkKind; rosterNumber: string }
-  | { kind: 'not-a-card' } | { kind: 'not-on-trip' } | { kind: 'done'; rosterNumber: string } | { kind: 'repeat' };
-export function scanOutcome(text: string, rows: AttendanceRow[], last: { studentId: string; at: number } | null, now: number): ScanOutcome {
+export type ScanMode = 'boarding' | 'dropoff';
+export type ScanOutcome = { kind: 'mark'; studentId: string; mark: 'boarded' | 'dropped'; rosterNumber: string }
+  | { kind: 'not-a-card' } | { kind: 'not-on-trip' } | { kind: 'repeat' }
+  | { kind: 'already'; rosterNumber: string; state: AttendanceState } | { kind: 'not-boarded'; rosterNumber: string };
+export function scanOutcome(text: string, rows: AttendanceRow[], last: { studentId: string; at: number } | null, now: number, mode: ScanMode): ScanOutcome {
   const studentId = parseCard(text);
   if (!studentId) return { kind: 'not-a-card' };
   if (last && last.studentId === studentId && now - last.at < RESCAN_MS) return { kind: 'repeat' };
   const row = rows.find(r => r.studentId === studentId);
   if (!row) return { kind: 'not-on-trip' };
-  const mark = nextKind(row.state);
-  return mark ? { kind: 'mark', studentId, mark, rosterNumber: row.rosterNumber } : { kind: 'done', rosterNumber: row.rosterNumber };
+  const roll = row.rosterNumber;
+  if (mode === 'boarding') {
+    return row.state === 'boarded' || row.state === 'dropped' ? { kind: 'already', rosterNumber: roll, state: row.state }
+      : { kind: 'mark', studentId, mark: 'boarded', rosterNumber: roll };
+  }
+  if (row.state === 'dropped') return { kind: 'already', rosterNumber: roll, state: 'dropped' };
+  return row.state === 'boarded' ? { kind: 'mark', studentId, mark: 'dropped', rosterNumber: roll } : { kind: 'not-boarded', rosterNumber: roll };
 }
