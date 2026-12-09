@@ -64,7 +64,7 @@ async function fanOut(pool: Pool): Promise<number> {
     for (const row of rows) {
       if (row.kind === 'student_boarded' || row.kind === 'student_dropped') {
         // Addressed to the guardians of one student on this trip (still linked and active).
-        const { studentId, at } = row.payload as { studentId: string; at: number };
+        const { studentId, at, eventId } = row.payload as { studentId: string; at: number; eventId: string };
         await client.query(
           `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
            SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $3::text,
@@ -75,13 +75,14 @@ async function fanOut(pool: Pool): Promise<number> {
              AND m.role = 'guardian' AND m.revoked_at IS NULL
            JOIN push_tokens p ON p.user_id = g.guardian_id
            WHERE ts.school_id = $2 AND ts.trip_id = $3::uuid AND ts.student_id = $5
-             -- Still true now: an undo or a newer mark within the hold cancels this push.
-             AND (SELECT a.kind FROM attendance_events a
+             -- This tap is still the child's latest mark: an undo or any newer mark within the hold
+             -- (including a re-mark of the same kind, which sends its own push) cancels this one.
+             AND (SELECT a.client_event_id FROM attendance_events a
                   WHERE a.school_id = ts.school_id AND a.trip_id = ts.trip_id AND a.student_id = ts.student_id
-                  ORDER BY a.recorded_at DESC, a.id DESC LIMIT 1) = $7
+                  ORDER BY a.recorded_at DESC, a.id DESC LIMIT 1) = $7::uuid
            GROUP BY p.token, p.user_id
            ON CONFLICT (outbox_id, token) DO NOTHING`,
-          [row.id, row.school_id, String(row.trip_id), row.kind, studentId, at, row.kind === 'student_boarded' ? 'boarded' : 'dropped'],
+          [row.id, row.school_id, String(row.trip_id), row.kind, studentId, at, eventId],
         );
         await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
         continue;

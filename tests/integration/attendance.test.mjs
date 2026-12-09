@@ -70,6 +70,15 @@ test('attendance: crew marks, guardians told once per change, offline retries de
   assert.ok(!sent.some(m => m.to === 'tok-b' && m.data.kind === 'student_boarded'), 'undone tap is not pushed');
   assert.equal((await trips.guardianSnapshot(kidB, tripId, 'kidB')).attendance, null);
 
+  // Board, undo, board again within the hold: one push, for the last tap.
+  await store.mark(crew, tripId, 'kidB', 'boarded', now + 2700, randomUUID(), 'manual');
+  await store.mark(crew, tripId, 'kidB', 'cleared', now + 2800, randomUUID(), 'manual');
+  await store.mark(crew, tripId, 'kidB', 'boarded', now + 2900, randomUUID(), 'manual');
+  await setup.query("UPDATE notification_outbox SET created_at = created_at - interval '61 seconds'");
+  await dispatchDue(pool, notifier);
+  assert.equal(sent.filter(m => m.to === 'tok-b' && m.data.kind === 'student_boarded').length, 1, 'one push for the re-mark');
+  await store.mark(crew, tripId, 'kidB', 'cleared', now + 2950, randomUUID(), 'manual');
+
   // Undo: cleared resets to unmarked.
   assert.deepEqual(await store.mark(crew, tripId, 'kidB', 'cleared', now + 3000, randomUUID(), 'manual'), { state: null, at: null });
 
@@ -81,6 +90,10 @@ test('attendance: crew marks, guardians told once per change, offline retries de
   assert.equal((await post({ studentId: 'kidA', kind: 'boarded', recordedAt: now + 5000, clientEventId: randomUUID() })).status, 200);
   const got = await http(new Request(`http://x/v1/trips/${tripId}/attendance`));
   assert.equal(got.status, 200);
+  const upper = randomUUID();
+  const postUpper = () => http(new Request(`http://x/v1/trips/${tripId.toUpperCase()}/attendance`, { method: 'POST', body: JSON.stringify({ studentId: 'kidA', kind: 'boarded', recordedAt: now + 6000, clientEventId: upper }), headers: { 'content-type': 'application/json' } }));
+  assert.equal((await postUpper()).status, 200);
+  assert.equal((await postUpper()).status, 200, 'retry with an uppercase trip id is not a false 409');
   assert.equal((await got.json()).students.find(s => s.studentId === 'kidA').state, 'boarded');
 
   // A fast phone clock is capped at server time instead of refused (else every mark is lost).

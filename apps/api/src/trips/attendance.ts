@@ -84,7 +84,7 @@ export function attendanceStore(pool: Pool) {
             `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload) VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
             [actor.schoolId, tripId, kind === 'boarded' ? 'student_boarded' : 'student_dropped', `attendance:${clientEventId}`,
-              { studentId, at: recordedAt }]);
+              { studentId, at: recordedAt, eventId: clientEventId }]);
         }
         const state = !after || after.kind === 'cleared' ? null : after.kind;
         return { state, at: state ? after!.at : null };
@@ -125,7 +125,7 @@ export function attendanceHttp(store: AttendanceStore, authenticate: Authenticat
       const actor = await authenticate(request);
       if (!actor) return respond(401, { error: 'Sign-in required' });
       const m = new URL(request.url).pathname.match(ATTENDANCE_PATH);
-      const tripId = m ? decodeURIComponent(m[1]) : '';
+      const tripId = m ? decodeURIComponent(m[1]).toLowerCase() : ''; // stored UUIDs are lowercase
       if (!m || !isUuid(tripId)) return respond(404, { error: 'Not found' });
       if (request.method === 'GET') return respond(200, { students: await store.list(actor, tripId) });
       if (request.method !== 'POST') return respond(405, { error: 'Method not allowed' });
