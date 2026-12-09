@@ -25,7 +25,7 @@ function Chip({ label, onPress, tone }: { label: string; onPress: () => void; to
   );
 }
 
-export function Boarding({ trip }: { trip: ActiveTrip }) {
+export function Boarding({ trip, onBusRolls }: { trip: ActiveTrip; onBusRolls?: (rolls: string[]) => void }) {
   const session = crewSession(trip.school, trip.user);
   const [rows, setRows] = useState<AttendanceRow[] | null>(null);
   const [pending, setPending] = useState<Mark[]>([]);
@@ -61,6 +61,8 @@ export function Boarding({ trip }: { trip: ActiveTrip }) {
   }
 
   const shown = useMemo(() => rows ? withPending(rows, pending) : null, [rows, pending]);
+  const onBusKey = shown?.filter(r => r.state === 'boarded').map(r => r.rosterNumber).join(',') ?? '';
+  useEffect(() => { onBusRolls?.(onBusKey ? onBusKey.split(',') : []); }, [onBusKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<{ text: string; tone: 'ok' | 'warn'; roll?: string } | null>(null);
   const [mode, setMode] = useState<ScanMode>('boarding');

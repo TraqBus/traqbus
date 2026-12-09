@@ -35,7 +35,11 @@ offer manual or QR boarding (ROADMAP.md). Face and RFID come later and must fit 
   GETTING ON (green, one buzz) marks boarded, GETTING OFF (blue, two buzzes) marks dropped off.
   A card shown twice at the door says "already on the bus" and changes nothing; in drop-off mode
   a child never marked on board is flagged, not dropped. The roll number is shown large so the
-  crew can check the card matches the child. Card tokens instead of student ids: #160. A card for a student not on this
+  crew can check the card matches the child. Card tokens instead of student ids: #160.
+- **End-of-trip check.** Ending a trip lists every roll still marked on the bus and asks the crew
+  to check the seats. A swapped card at drop-off leaves the child who really got off marked on
+  board, so a swap shows up here. Revisit sibling cards if the pilot ends trips with children
+  still marked on board, or sees QR drop-offs undone. A card for a student not on this
   trip shows "not on this bus" and marks nothing. The same card is ignored for 4 s (many camera
   frames). A copied or forged card can only mark a student who is already on that crew's trip,
   by that crew, so it gives no access. A copied card can still mark an absent child boarded;

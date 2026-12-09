@@ -90,3 +90,10 @@ test('scan notes: a second child with the same text is announced; the same frame
   assert.ok(shouldAnnounce(first, 'Boarded', '8', 1000), 'another child: announce');
   assert.ok(shouldAnnounce(first, 'Boarded', '7', 5000), 'after the window: announce');
 });
+
+test('end-of-trip check lists children still marked on the bus', async () => {
+  const { stillOnBusText } = await import('../packages/api-client/src/boarding.ts');
+  assert.equal(stillOnBusText([]), null);
+  assert.equal(stillOnBusText(['12', '30']), 'Still marked on the bus: Roll 12, Roll 30. Check the seats before ending.');
+  assert.match(stillOnBusText(Array.from({ length: 15 }, (_, i) => String(i))), /and 3 more\. Check the seats/);
+});

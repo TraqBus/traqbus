@@ -120,3 +120,11 @@ export function shouldAnnounce(last: { key: string; at: number } | null, text: s
   const key = `${roll ?? ''}|${text}`;
   return !last || last.key !== key || now - last.at >= RESCAN_MS ? { key, at: now } : null;
 }
+
+// Before ending a trip: children still marked on the bus. A swapped card at drop-off leaves the
+// child who really got off marked on board, so this list is where a swap shows up.
+export function stillOnBusText(rolls: string[]): string | null {
+  if (!rolls.length) return null;
+  const shown = rolls.slice(0, 12).map(r => `Roll ${r}`).join(', ');
+  return `Still marked on the bus: ${shown}${rolls.length > 12 ? ` and ${rolls.length - 12} more` : ''}. Check the seats before ending.`;
+}
