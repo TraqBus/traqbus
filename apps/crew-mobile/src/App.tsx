@@ -6,6 +6,7 @@ import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { ago } from './points.ts';
 import { Boarding } from './Boarding.tsx';
+import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
 import { loadActiveTrip, saveActiveTrip, type ActiveTrip } from './store.ts';
 import { captureFor, ensurePermissions, flush, serial, startTracking, stopTracking, type PermissionState } from './tracking.ts';
 import { color, radius, space, type } from './theme.ts';
@@ -64,7 +65,8 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
     return () => clearInterval(tick);
   }, [trip]);
 
-  const end = () => Alert.alert('End this trip?', 'Parents will see the trip as completed.', [
+  const onBus = useRef<string[]>([]);
+  const end = () => Alert.alert('End this trip?', stillOnBusText(onBus.current) ?? 'Parents will see the trip as completed.', [
     { text: 'Keep tracking', style: 'cancel' },
     { text: 'End trip', style: 'destructive', onPress: async () => {
       setBusy(true);
@@ -98,7 +100,7 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
           <Text style={[styles.statValue, pending > 0 && { color: color.warn }]}>{pending}</Text></View>
       </View>
       {pending > 0 && <Button tone="quiet" label="Retry upload now" onPress={() => void flush(trip)} />}
-      <Boarding trip={trip} />
+      <Boarding trip={trip} onBusRolls={rolls => { onBus.current = rolls; }} />
       <View style={{ height: space(2) }} />
       <Button tone="danger" label="End trip" busy={busy} onPress={end} />
     </ScrollView>

@@ -8,7 +8,7 @@ import { listAttendance, markAttendance, type Identity } from './api.ts';
 const RETRY_MS = 5000;
 const verb = (kind: MarkKind) => kind === 'boarded' ? 'Boarded' : kind === 'dropped' ? 'Dropped off' : kind === 'absent' ? 'Absent' : 'Undo';
 
-export function Boarding({ identity, tripId }: { identity: Identity; tripId: string }) {
+export function Boarding({ identity, tripId, onBusRolls }: { identity: Identity; tripId: string; onBusRolls?: (rolls: string[]) => void }) {
   const [rows, setRows] = useState<AttendanceRow[] | null>(null);
   const [pending, setPending] = useState<Mark[]>([]);
   const [rejected, setRejected] = useState<Rejected[]>([]);
@@ -43,6 +43,8 @@ export function Boarding({ identity, tripId }: { identity: Identity; tripId: str
   }
 
   const shown = useMemo(() => rows ? withPending(rows, pending) : null, [rows, pending]);
+  const onBusKey = shown?.filter(r => r.state === 'boarded').map(r => r.rosterNumber).join(',') ?? '';
+  useEffect(() => { onBusRolls?.(onBusKey ? onBusKey.split(',') : []); }, [onBusKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const onBus = shown?.filter(r => r.state === 'boarded').length ?? 0;
 
   if (!shown) return (

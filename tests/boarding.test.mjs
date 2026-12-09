@@ -63,3 +63,37 @@ test('401 and 5xx keep the mark for later', async () => {
     assert.equal((await q.pending()).length, 1);
   }
 });
+
+test('boarding cards: payload round trip and scan outcomes', async () => {
+  const { cardPayload, parseCard, scanOutcome } = await import('../packages/api-client/src/boarding.ts');
+  assert.equal(parseCard(cardPayload('stu_1')), 'stu_1');
+  assert.equal(parseCard('https://evil.example/x'), null);
+  assert.equal(parseCard('TQB1:../etc'), null);
+  const rows = [{ studentId: 'a', rosterNumber: '7', state: null, at: null }, { studentId: 'b', rosterNumber: '8', state: 'dropped', at: 1 },
+    { studentId: 'c', rosterNumber: '9', state: 'boarded', at: 1 }];
+  assert.deepEqual(scanOutcome('TQB1:a', rows, null, 0, 'boarding'), { kind: 'mark', studentId: 'a', mark: 'boarded', rosterNumber: '7' });
+  assert.deepEqual(scanOutcome('TQB1:a', rows, { studentId: 'a', at: 0 }, 1000, 'boarding'), { kind: 'repeat' });
+  // A card shown again at the door, any time later, never drops the child in boarding mode.
+  assert.deepEqual(scanOutcome('TQB1:c', rows, null, 600_000, 'boarding'), { kind: 'already', rosterNumber: '9', state: 'boarded' });
+  assert.deepEqual(scanOutcome('TQB1:c', rows, null, 0, 'dropoff'), { kind: 'mark', studentId: 'c', mark: 'dropped', rosterNumber: '9' });
+  assert.deepEqual(scanOutcome('TQB1:a', rows, null, 0, 'dropoff'), { kind: 'not-boarded', rosterNumber: '7' }, 'never on board: flag, do not drop');
+  assert.deepEqual(scanOutcome('TQB1:b', rows, null, 0, 'dropoff'), { kind: 'already', rosterNumber: '8', state: 'dropped' });
+  assert.deepEqual(scanOutcome('TQB1:zz', rows, null, 0, 'boarding'), { kind: 'not-on-trip' });
+  assert.deepEqual(scanOutcome('hello', rows, null, 0, 'dropoff'), { kind: 'not-a-card' });
+});
+
+test('scan notes: a second child with the same text is announced; the same frame is not', async () => {
+  const { shouldAnnounce } = await import('../packages/api-client/src/boarding.ts');
+  const first = shouldAnnounce(null, 'Boarded', '7', 0);
+  assert.ok(first);
+  assert.equal(shouldAnnounce(first, 'Boarded', '7', 1000), null, 'same child, same note: once');
+  assert.ok(shouldAnnounce(first, 'Boarded', '8', 1000), 'another child: announce');
+  assert.ok(shouldAnnounce(first, 'Boarded', '7', 5000), 'after the window: announce');
+});
+
+test('end-of-trip check lists children still marked on the bus', async () => {
+  const { stillOnBusText } = await import('../packages/api-client/src/boarding.ts');
+  assert.equal(stillOnBusText([]), null);
+  assert.equal(stillOnBusText(['12', '30']), 'Still marked on the bus: Roll 12, Roll 30. Check the seats before ending.');
+  assert.match(stillOnBusText(Array.from({ length: 15 }, (_, i) => String(i))), /and 3 more\. Check the seats/);
+});

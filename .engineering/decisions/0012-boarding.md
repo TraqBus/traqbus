@@ -29,8 +29,21 @@ offer manual or QR boarding (ROADMAP.md). Face and RFID come later and must fit 
   by device clock, so one crew member marking from two devices with skewed clocks can reorder
   their marks; the pilot uses one device per trip.
 - **Identity on the crew screen.** Roll number only. Traqbus stores no names, so the crew
-  matches roll numbers against the school's list. QR cards come next and remove that step:
-  the card carries the student id, and the API already takes `source: qr`.
+  matches roll numbers against the school's list, or scans a QR card.
+- **QR cards.** The admin app prints a card per student: roll number and a QR holding
+  `TQB1:<studentId>` (opaque id, no name, no school). The crew phone scans it in an explicit mode:
+  GETTING ON (green, one buzz) marks boarded, GETTING OFF (blue, two buzzes) marks dropped off.
+  A card shown twice at the door says "already on the bus" and changes nothing; in drop-off mode
+  a child never marked on board is flagged, not dropped. The roll number is shown large so the
+  crew can check the card matches the child. Card tokens instead of student ids: #160.
+- **End-of-trip check.** Ending a trip lists every roll still marked on the bus and asks the crew
+  to check the seats. A swapped card at drop-off leaves the child who really got off marked on
+  board, so a swap shows up here. Revisit sibling cards if the pilot ends trips with children
+  still marked on board, or sees QR drop-offs undone. A card for a student not on this
+  trip shows "not on this bus" and marks nothing. The same card is ignored for 4 s (many camera
+  frames). A copied or forged card can only mark a student who is already on that crew's trip,
+  by that crew, so it gives no access. A copied card can still mark an absent child boarded;
+  revocable random card tokens are #160 (HoE decision). The web crew console has no scanner (it is the fallback; mark by roll number).
 
 ## Consequences
 

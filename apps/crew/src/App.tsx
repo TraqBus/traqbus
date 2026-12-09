@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { endTrip, listTrips, recordFix, startTrip, type Identity, type TripRow } from './api.ts';
 import { Capture, type Point } from './capture.ts';
 import { Boarding } from './Boarding.tsx';
+import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
 
 type Session = { tripId: string; captureSession: string };
 
@@ -107,8 +108,11 @@ export function App() {
     }
   }
 
+  const onBus = useRef<string[]>([]);
   async function end() {
     if (!session || !capture.current) return;
+    const still = stillOnBusText(onBus.current);
+    if (still && !window.confirm(`${still}\n\nEnd the trip anyway?`)) return;
     stopWatch();
     try {
       // Drain any in-flight/latched fix so finalSequence matches the server's count/max.
@@ -162,7 +166,7 @@ export function App() {
             <button type="button" onClick={end} style={{ marginTop: 12 }}>End trip</button>
           </div>
         )}
-        {session && <Boarding identity={identity} tripId={session.tripId} />}
+        {session && <Boarding identity={identity} tripId={session.tripId} onBusRolls={rolls => { onBus.current = rolls; }} />}
         {done && <p style={{ fontWeight: 600, color: '#374151' }}>Trip ended. Thank you.</p>}
       </section>
     </main>

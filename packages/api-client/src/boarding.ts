@@ -79,3 +79,52 @@ export class MarkQueue {
     return result;
   }
 }
+
+// Boarding card QR: a version prefix and the opaque student id. No name, no school: a lost card
+// reveals nothing, and the server still checks the student is on the scanning crew's trip.
+const QR_PREFIX = 'TQB1:';
+export const cardPayload = (studentId: string) => QR_PREFIX + studentId;
+export function parseCard(text: string): string | null {
+  if (!text.startsWith(QR_PREFIX)) return null;
+  const id = text.slice(QR_PREFIX.length);
+  return /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : null;
+}
+
+// What a scan does. The crew picks the mode, so a card shown twice at the door can never mark a
+// child as dropped off: in boarding mode a second scan only says "already on the bus". In
+// drop-off mode a child never marked on board is flagged, not dropped (it may be the wrong card).
+// The same card read again within a few seconds (many camera frames) is ignored.
+export const RESCAN_MS = 4000;
+export type ScanMode = 'boarding' | 'dropoff';
+export type ScanOutcome = { kind: 'mark'; studentId: string; mark: 'boarded' | 'dropped'; rosterNumber: string }
+  | { kind: 'not-a-card' } | { kind: 'not-on-trip' } | { kind: 'repeat' }
+  | { kind: 'already'; rosterNumber: string; state: AttendanceState } | { kind: 'not-boarded'; rosterNumber: string };
+export function scanOutcome(text: string, rows: AttendanceRow[], last: { studentId: string; at: number } | null, now: number, mode: ScanMode): ScanOutcome {
+  const studentId = parseCard(text);
+  if (!studentId) return { kind: 'not-a-card' };
+  if (last && last.studentId === studentId && now - last.at < RESCAN_MS) return { kind: 'repeat' };
+  const row = rows.find(r => r.studentId === studentId);
+  if (!row) return { kind: 'not-on-trip' };
+  const roll = row.rosterNumber;
+  if (mode === 'boarding') {
+    return row.state === 'boarded' || row.state === 'dropped' ? { kind: 'already', rosterNumber: roll, state: row.state }
+      : { kind: 'mark', studentId, mark: 'boarded', rosterNumber: roll };
+  }
+  if (row.state === 'dropped') return { kind: 'already', rosterNumber: roll, state: 'dropped' };
+  return row.state === 'boarded' ? { kind: 'mark', studentId, mark: 'dropped', rosterNumber: roll } : { kind: 'not-boarded', rosterNumber: roll };
+}
+
+// The camera reports the same unusable code on every frame: announce (show and buzz) a scan note
+// once, but always announce a different child even with the same text ("Boarded" twice).
+export function shouldAnnounce(last: { key: string; at: number } | null, text: string, roll: string | undefined, now: number) {
+  const key = `${roll ?? ''}|${text}`;
+  return !last || last.key !== key || now - last.at >= RESCAN_MS ? { key, at: now } : null;
+}
+
+// Before ending a trip: children still marked on the bus. A swapped card at drop-off leaves the
+// child who really got off marked on board, so this list is where a swap shows up.
+export function stillOnBusText(rolls: string[]): string | null {
+  if (!rolls.length) return null;
+  const shown = rolls.slice(0, 12).map(r => `Roll ${r}`).join(', ');
+  return `Still marked on the bus: ${shown}${rolls.length > 12 ? ` and ${rolls.length - 12} more` : ''}. Check the seats before ending.`;
+}
