@@ -14,18 +14,21 @@ const errorText = (e: unknown) =>
 // "Last heard 2 min ago" for an active unit. A unit silent for over 10 minutes is flagged.
 export function seenText(device: FleetDevice, now: number): { text: string; warn: boolean } {
   if (device.revokedAt) return { text: `Revoked ${new Date(device.revokedAt).toLocaleDateString()}`, warn: false };
+  if (!device.activatedAt) return { text: 'Waiting for Traqbus to confirm this unit (we check its installation certificate)', warn: false };
   if (!device.lastSeenAt) return { text: 'Never heard from', warn: true };
   const minutes = Math.floor((now - Date.parse(device.lastSeenAt)) / 60_000);
   const ago = minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : minutes < 48 * 60 ? `${Math.floor(minutes / 60)} h ago` : `${Math.floor(minutes / 1440)} days ago`;
   return { text: `Last heard ${ago}`, warn: minutes > 10 };
 }
 
-export const hasActiveDevice = (v: Vehicle) => v.devices.some(d => !d.revokedAt);
+// A bus can be a trip source only with a confirmed, unrevoked unit.
+export const hasActiveDevice = (v: Vehicle) => v.devices.some(d => !d.revokedAt && d.activatedAt);
 
 export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVehicles?: (vehicles: Vehicle[]) => void }) {
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const [registration, setRegistration] = useState('');
-  const [secret, setSecret] = useState<{ deviceId: string; value: string } | null>(null);
+  const [secret, setSecret] = useState<{ deviceId: string; registration: string; value: string } | null>(null);
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -56,17 +59,25 @@ export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVeh
 
   return (
     <section aria-label="Vehicles and trackers" style={{ marginTop: 32 }}>
-      <h2>Vehicles and trackers</h2>
+      <h2>Vehicles and trackers (optional)</h2>
       <p style={{ color: '#6b7280', margin: '4px 0' }}>Optional. Trips use the crew phone's GPS unless you choose a bus tracker when publishing.</p>
       <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{error}</p>
       <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{message}</p>
 
       {secret && (
         <div role="alert" style={{ border: '2px solid #92400e', borderRadius: 8, padding: 12, margin: '8px 0', background: '#fffbeb' }}>
-          <p style={{ margin: 0 }}><strong>Device secret for {secret.deviceId}.</strong> This is shown once. Give it to whoever sets up the feed; it cannot be shown again.</p>
+          <p style={{ margin: 0 }}><strong>Secret for {secret.deviceId} on bus {secret.registration}.</strong> It is shown only now. Send it to whoever sets up the feed. If it is lost, revoke this tracker and add it again with a new id.</p>
           <p><code aria-label="Device secret" style={{ userSelect: 'all', wordBreak: 'break-all' }}>{secret.value}</code></p>
-          <button type="button" onClick={() => void navigator.clipboard?.writeText(secret.value)}>Copy</button>{' '}
-          <button type="button" onClick={() => setSecret(null)}>I have saved it</button>
+          <button type="button" onClick={() => {
+            const done = navigator.clipboard?.writeText(secret.value);
+            if (!done) { setCopied('failed'); return; }
+            done.then(() => setCopied('yes'), () => setCopied('failed'));
+          }}>Copy</button>{' '}
+          <button type="button" onClick={() => {
+            if (copied !== 'yes' && !window.confirm('Close without copying? The secret cannot be shown again.')) return;
+            setSecret(null); setCopied('no');
+          }}>I have saved it</button>
+          <span role="status" style={{ marginLeft: 8 }}>{copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Copy did not work here. Select the text above and copy it.' : ''}</span>
         </div>
       )}
 
@@ -89,7 +100,7 @@ export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVeh
 function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
   vehicle: Vehicle; busy: boolean; identity: Identity;
   run: (action: () => Promise<string | void>) => Promise<void>;
-  onSecret: (s: { deviceId: string; value: string }) => void;
+  onSecret: (s: { deviceId: string; registration: string; value: string }) => void;
 }) {
   const [kind, setKind] = useState<DeviceKind>('ais140');
   const [deviceId, setDeviceId] = useState('');
@@ -124,7 +135,7 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
                 {KIND_LABEL[d.kind]} {d.id}: <span style={{ color: seen.warn ? '#92400e' : undefined }}>{seen.text}</span>
                 {!d.revokedAt && <>{' '}
                   <button type="button" disabled={busy} aria-label={`Revoke ${d.id}`} onClick={() => {
-                    if (!window.confirm(`Revoke ${d.id}? It is refused immediately, and this id cannot be added again.`)) return;
+                    if (!window.confirm(`Revoke ${d.id}? It is refused immediately and cannot be added again. Trips that use this unit will show the location as delayed; publish them on the crew phone instead.`)) return;
                     void run(async () => { await revokeDevice(identity, vehicle.id, d.id); return `Revoked ${d.id}.`; });
                   }}>Revoke</button>
                 </>}
@@ -141,7 +152,8 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
         void run(async () => {
           const result = await addDevice(identity, vehicle.id, id, kind);
           setDeviceId('');
-          if (result.secret) onSecret({ deviceId: id, value: result.secret });
+          if (result.secret) onSecret({ deviceId: id, registration: vehicle.registration, value: result.secret });
+          if (kind === 'ais140') return `Added ${id}. Traqbus will confirm it within a working day; until then it is not used.`;
           return `Added ${KIND_LABEL[kind]} ${id} to ${vehicle.registration}.`;
         });
       }}>
@@ -150,6 +162,7 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
             {(Object.keys(KIND_LABEL) as DeviceKind[]).map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
           </select>
         </label>{' '}
+        <span style={{ color: '#6b7280' }}>{kind === 'vendor_feed' ? 'Use this if Fleettrack or another provider gave you an id.' : kind === 'ais140' ? 'The government-approved unit fitted in the bus.' : ''}</span>{' '}
         <label>{kind === 'ais140' ? 'IMEI (15 digits, printed on the unit)' : 'Device id'}{' '}
           <input value={deviceId} onChange={e => setDeviceId(e.target.value)} maxLength={100} aria-invalid={!!idProblem} />
         </label>{' '}

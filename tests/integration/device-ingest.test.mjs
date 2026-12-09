@@ -33,6 +33,7 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
       ('dev1','s1','v1','ais140','${hash('secret-1')}', NULL),
       ('dev3','s1','v3','vendor_feed','${hash('secret-3')}', NULL),
       ('devoff','s1','v1','ais140','${hash('secret-off')}', now());
+    UPDATE tracking_devices SET activated_at = now();
   `);
   const pool = new pg.Pool({ connectionString: schemaUrl(connectionString, schema) });
   t.after(() => pool.end());

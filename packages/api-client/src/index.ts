@@ -24,7 +24,7 @@ export type StopEta = { etaSeconds: number; basis: 'route' | 'direct' };
 // stop and eta: the child's stop on the trip's route and the server's estimate (ADR 0010).
 export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null; stop?: StopRef | null; eta?: StopEta | null };
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
-export type FleetDevice = { id: string; kind: DeviceKind; revokedAt: string | null; lastSeenAt: string | null };
+export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
 export type AlertPreferences = { leadMinutes: number; options: number[]; default: number };
 export type RouteStop = { id: string; name: string; lat: number; lng: number };

@@ -48,7 +48,7 @@ export function deviceStore(pool: Pool) {
   return {
     async authenticate(deviceId: string, secret: string): Promise<Device | undefined> {
       const { rows } = await pool.query<{ school_id: string; vehicle_id: string; secret_sha256: string }>(
-        'SELECT school_id, vehicle_id, secret_sha256 FROM tracking_devices WHERE id = $1 AND revoked_at IS NULL',
+        'SELECT school_id, vehicle_id, secret_sha256 FROM tracking_devices WHERE id = $1 AND revoked_at IS NULL AND activated_at IS NOT NULL',
         [deviceId],
       );
       // Compare in constant time even for unknown devices, so timing does not reveal ids.
@@ -61,7 +61,7 @@ export function deviceStore(pool: Pool) {
     // active devices provisioned as kind 'ais140' are accepted by the gateway.
     async findAis140(imei: string): Promise<Device | undefined> {
       const { rows } = await pool.query<{ school_id: string; vehicle_id: string }>(
-        "SELECT school_id, vehicle_id FROM tracking_devices WHERE id = $1 AND kind = 'ais140' AND revoked_at IS NULL",
+        "SELECT school_id, vehicle_id FROM tracking_devices WHERE id = $1 AND kind = 'ais140' AND revoked_at IS NULL AND activated_at IS NOT NULL",
         [imei],
       );
       return rows[0] ? { schoolId: rows[0].school_id, vehicleId: rows[0].vehicle_id } : undefined;

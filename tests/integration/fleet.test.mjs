@@ -42,15 +42,18 @@ test('fleet: dispatchers register vehicles and provision and revoke devices, sch
   const unit = await disp('POST', '/v1/vehicles/bus1/devices', { deviceId: IMEI, kind: 'ais140' });
   assert.equal(unit.status, 201);
   assert.equal(unit.body.secret, undefined);
+  assert.equal(await deviceStore(pool).findAis140(IMEI), undefined, 'pending until a Traqbus operator activates it');
+  await assert.rejects(pool.query(`UPDATE tracking_devices SET activated_at = now() WHERE id = '${IMEI}'`), /permission denied/, 'the runtime role cannot self-activate');
+  await setup.query(`UPDATE tracking_devices SET activated_at = now() WHERE id = '${IMEI}'`); // the operator step
   assert.ok(await deviceStore(pool).findAis140(IMEI));
   assert.equal((await call('disp2', 's2', 'dispatcher', 'POST', '/v1/vehicles/bus1/devices', { deviceId: IMEI, kind: 'ais140' })).body.error,
-    'This device id is already registered', 'ids are global; the other school is not named');
+    'This device id cannot be added. Contact Traqbus support.', 'ids are global; nothing about the holder is revealed');
   assert.equal((await disp('POST', '/v1/vehicles/nobus/devices', { deviceId: 'x1', kind: 'other' })).status, 404);
   assert.equal((await disp('POST', '/v1/vehicles/bus1/devices', { deviceId: 'x1', kind: 'gps' })).status, 400);
 
   const list = (await disp('GET', '/v1/vehicles')).body.vehicles;
-  assert.deepEqual(list.map(v => [v.id, v.registration, v.devices.map(d => [d.id, d.kind, d.revokedAt, d.lastSeenAt])]),
-    [['bus1', 'DL01AB9999', [[IMEI, 'ais140', null, null], ['ft-77', 'vendor_feed', null, null]]]], 'school-scoped list');
+  assert.deepEqual(list.map(v => [v.id, v.registration, v.devices.map(d => [d.id, d.kind, d.revokedAt, d.lastSeenAt, d.activatedAt !== null])]),
+    [['bus1', 'DL01AB9999', [[IMEI, 'ais140', null, null, true], ['ft-77', 'vendor_feed', null, null, true]]]], 'school-scoped list');
 
   // Revocation: only this school's active device on this vehicle; permanent and visible.
   assert.equal((await call('disp2', 's2', 'dispatcher', 'POST', `/v1/vehicles/bus1/devices/${IMEI}/revoke`)).status, 404, 'cannot revoke another school\'s unit');

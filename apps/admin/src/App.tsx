@@ -106,8 +106,8 @@ export function App() {
           </label>{' '}
           <label>Location from{' '}
             <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
-              <option value="phone">Crew phone</option>
-              <option value="device" disabled={tracked.length === 0}>Bus tracker{tracked.length === 0 ? ' (no bus has one)' : ''}</option>
+              <option value="phone">Crew phone (default)</option>
+              <option value="device" disabled={tracked.length === 0}>Fitted GPS unit{tracked.length === 0 ? ' (no bus has a confirmed unit)' : ''}</option>
             </select>
           </label>{' '}
           {source === 'device' && (

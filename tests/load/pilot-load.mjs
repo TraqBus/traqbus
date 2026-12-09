@@ -24,7 +24,7 @@ await db.query("INSERT INTO guardian_links (school_id, student_id, guardian_id) 
 for (let i = 0; i < BUSES; i++) {
   const secret = randomBytes(24).toString('base64url'), id = `${run}-dev${i}`;
   await db.query('INSERT INTO vehicles (school_id, id, registration) VALUES ($1,$2,$2)', [school, 'v' + i]);
-  await db.query("INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256) VALUES ($1,$2,$3,'ais140',$4)",
+  await db.query("INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at) VALUES ($1,$2,$3,'ais140',$4, now())",
     [id, school, 'v' + i, createHash('sha256').update(secret).digest('hex')]);
   devices.push({ id, secret });
 }

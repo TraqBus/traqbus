@@ -195,7 +195,7 @@ describe('Admin app', () => {
     let vehicles = [] as unknown[];
     const calls = api({ ...base, '/v1/vehicles': () => ({ body: { vehicles } }),
       'PUT /v1/vehicles/': () => { vehicles = [bus]; return { body: { vehicle: { id: 'v1', registration: 'DL01AB1234' } } }; },
-      'POST /v1/vehicles/v1/devices': () => { vehicles = [{ ...bus, devices: [{ id: 'ft-1', kind: 'vendor_feed', revokedAt: null, lastSeenAt: null }] }];
+      'POST /v1/vehicles/v1/devices': () => { vehicles = [{ ...bus, devices: [{ id: 'ft-1', kind: 'vendor_feed', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null }] }];
         return { status: 201, body: { device: { id: 'ft-1' }, secret: 'S3CRET' } }; } });
     render(<App />);
     await userEvent.type(await screen.findByLabelText('Registration number'), 'dl01ab1234');
@@ -207,7 +207,14 @@ describe('Admin app', () => {
     expect((await screen.findByLabelText('Device secret')).textContent).toBe('S3CRET');
     expect(screen.getByText('Never heard from')).toBeTruthy();
     expect(calls.find(c => c.method === 'POST')?.body).toEqual({ deviceId: 'ft-1', kind: 'vendor_feed' });
+    // Closing without a successful copy asks first (jsdom has no clipboard, so copy reports failure).
+    let asked = false;
+    vi.stubGlobal('confirm', () => { asked = true; return true; });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(screen.getByText(/Copy did not work here/)).toBeTruthy();
+    expect(screen.getByText(/on bus DL01AB1234/)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'I have saved it' }));
+    expect(asked).toBe(true);
     expect(screen.queryByLabelText('Device secret')).toBeNull();
   });
 
@@ -223,7 +230,7 @@ describe('Admin app', () => {
 
   it('revokes a tracker after confirming', async () => {
     vi.stubGlobal('confirm', () => true);
-    const unit = { id: '861234567890123', kind: 'ais140', revokedAt: null, lastSeenAt: new Date(Date.now() - 3 * 60_000).toISOString() };
+    const unit = { id: '861234567890123', kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: new Date(Date.now() - 3 * 60_000).toISOString() };
     const calls = api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }] }, 'POST /v1/vehicles/v1/devices/861234567890123/revoke': { revoked: true } });
     render(<App />);
     expect(await screen.findByText('Last heard 3 min ago')).toBeTruthy();
@@ -233,7 +240,7 @@ describe('Admin app', () => {
   });
 
   it('publishes a trip on a bus tracker only for a bus that has one', async () => {
-    const unit = { id: '861234567890123', kind: 'ais140', revokedAt: null, lastSeenAt: null };
+    const unit = { id: '861234567890123', kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null };
     const calls = api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }, { id: 'v2', registration: 'DL02ZZ0001', devices: [] }] },
       'POST /v1/trips': () => ({ status: 201, body: { tripId: 't' } }), '/v1/trips?': { trips: [] } });
     render(<App />);
@@ -248,9 +255,16 @@ describe('Admin app', () => {
     expect(calls.find(c => c.url === '/v1/trips' && c.method === 'POST')?.body).toMatchObject({ locationSource: 'device', vehicleId: 'v1' });
   });
 
+  it('a pending AIS-140 unit is shown as waiting and cannot be a trip source yet', async () => {
+    api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [{ id: '861234567890123', kind: 'ais140', activatedAt: null, revokedAt: null, lastSeenAt: null }] }] } });
+    render(<App />);
+    expect(await screen.findByText(/Waiting for Traqbus to confirm this unit/)).toBeTruthy();
+    expect((screen.getByRole('option', { name: 'Fitted GPS unit (no bus has a confirmed unit)' }) as HTMLOptionElement).disabled).toBe(true);
+  });
+
   it('the bus tracker option is unavailable when no bus has a tracker', async () => {
     api(base);
     render(<App />);
-    expect(((await screen.findByRole('option', { name: 'Bus tracker (no bus has one)' })) as HTMLOptionElement).disabled).toBe(true);
+    expect(((await screen.findByRole('option', { name: 'Fitted GPS unit (no bus has a confirmed unit)' })) as HTMLOptionElement).disabled).toBe(true);
   });
 });

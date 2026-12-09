@@ -12,7 +12,8 @@ import { isId } from '../trips/validation.ts';
 import { sha256 } from './ingest.ts';
 
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
-export type FleetDevice = { id: string; kind: DeviceKind; revokedAt: string | null; lastSeenAt: string | null };
+// activatedAt null = an AIS-140 unit waiting for a Traqbus operator to confirm it.
+export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
 
 const KINDS = new Set<DeviceKind>(['ais140', 'vendor_feed', 'other']);
@@ -31,7 +32,7 @@ export function fleetStore(pool: Pool) {
       requireDispatcher(actor);
       const { rows } = await pool.query<{ id: string; registration: string; devices: FleetDevice[] }>(
         `SELECT v.id, v.registration,
-                coalesce(json_agg(json_build_object('id', d.id, 'kind', d.kind,
+                coalesce(json_agg(json_build_object('id', d.id, 'kind', d.kind, 'activatedAt', d.activated_at,
                   'revokedAt', d.revoked_at, 'lastSeenAt', d.last_seen_at) ORDER BY d.revoked_at NULLS FIRST, d.id)
                   FILTER (WHERE d.id IS NOT NULL), '[]') AS devices
          FROM vehicles v
@@ -66,16 +67,17 @@ export function fleetStore(pool: Pool) {
       const secret = randomBytes(32).toString('base64url');
       try {
         await pool.query(
-          'INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256) VALUES ($1, $2, $3, $4, $5)',
+          `INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at)
+           VALUES ($1, $2, $3, $4, $5, CASE WHEN $4 = 'ais140' THEN NULL ELSE now() END)`,
           [deviceId, actor.schoolId, vehicleId, kind, sha256(secret)],
         );
       } catch (error) {
-        // Device ids are global: say only that it is taken, not where.
-        if (pgCode(error) === '23505') throw new TripProblem(409, 'This device id is already registered');
+        // Device ids are global. Say nothing about who holds it: support resolves real conflicts.
+        if (pgCode(error) === '23505') throw new TripProblem(409, 'This device id cannot be added. Contact Traqbus support.');
         if (pgCode(error) === '23503') throw new TripProblem(404, 'Vehicle not found');
         throw error;
       }
-      const device: FleetDevice = { id: deviceId, kind, revokedAt: null, lastSeenAt: null };
+      const device: FleetDevice = { id: deviceId, kind, activatedAt: kind === 'ais140' ? null : new Date().toISOString(), revokedAt: null, lastSeenAt: null };
       return kind === 'ais140' ? { device } : { device, secret };
     },
 
