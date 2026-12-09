@@ -40,6 +40,21 @@ test('queue sends in order, keeps marks on network failure, drops refused ones',
   assert.equal((await q.pending()).length, 0);
 });
 
+test('a tap while a mark is sending is not lost', async () => {
+  let release;
+  const sent = [];
+  const q = new MarkQueue(memoryMarks(), async m => { if (m.studentId === 'a') await new Promise(r => { release = r; }); sent.push(m.studentId); });
+  await q.add(mark('a', 'boarded', 1));
+  const flushing = q.flush();
+  await new Promise(r => setTimeout(r, 5));
+  await q.add(mark('b', 'boarded', 2)); // tapped while 'a' is in flight
+  release();
+  await flushing;
+  await q.flush();
+  assert.deepEqual(sent, ['a', 'b']);
+  assert.equal((await q.pending()).length, 0);
+});
+
 test('401 and 5xx keep the mark for later', async () => {
   for (const status of [401, 503]) {
     const q = new MarkQueue(memoryMarks(), async () => { throw new ApiError(status, null); });

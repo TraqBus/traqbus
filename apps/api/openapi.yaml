@@ -788,7 +788,8 @@ paths:
         Append-only. The student's state is the latest mark by recordedAt; cleared means unmarked. A repeat of the
         same clientEventId is stored once (offline retry). Guardians are notified when the state changes to boarded
         or dropped. boarded and dropped need a started trip; a completed trip accepts marks until the day after its
-        service date. recordedAt more than a minute in the future is rejected.
+        service date. recordedAt ahead of the server clock is capped to it. Repeating a stored clientEventId
+        returns the current state; reusing it for a different mark is 409.
       requestBody:
         required: true
         content:

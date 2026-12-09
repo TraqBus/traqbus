@@ -80,10 +80,11 @@ export function Boarding({ trip }: { trip: ActiveTrip }) {
             <View style={{ flex: 1 }}>
               <Text style={styles.roll}>Roll {row.rosterNumber}</Text>
               <Text style={[styles.muted, row.state === 'boarded' && { color: color.accent }]}>{stateLabel(row.state)}</Text>
+              {row.state !== null && <Pressable accessibilityRole="button" accessibilityLabel={`Undo for roll ${row.rosterNumber}`} hitSlop={8} onPress={() => void tap(row.studentId, 'cleared')}>
+                <Text style={styles.undo}>Undo</Text></Pressable>}
             </View>
             {next && <Chip tone="accent" label={`${verb(next)} for roll ${row.rosterNumber}`} onPress={() => void tap(row.studentId, next)} />}
             {row.state === null && <Chip tone="quiet" label={`Absent for roll ${row.rosterNumber}`} onPress={() => void tap(row.studentId, 'absent')} />}
-            {row.state !== null && <Chip tone="quiet" label={`Undo for roll ${row.rosterNumber}`} onPress={() => void tap(row.studentId, 'cleared')} />}
           </View>
         );
       })}
@@ -99,6 +100,7 @@ const styles = StyleSheet.create({
   muted: { color: color.muted, fontSize: type.small },
   warn: { color: color.warn, fontSize: type.small, fontWeight: '600' },
   error: { color: color.danger, fontSize: type.small },
+  undo: { color: color.muted, fontSize: type.small, textDecorationLine: 'underline', paddingVertical: 4 },
   chip: { minHeight: 44, minWidth: 64, borderRadius: radius.pill, paddingHorizontal: space(2), alignItems: 'center', justifyContent: 'center', backgroundColor: color.raised },
   chipText: { color: color.text, fontSize: type.small, fontWeight: '800' },
 });

@@ -13,9 +13,9 @@ export type MarkKind = 'boarded' | 'dropped' | 'absent' | 'cleared';
 export type AttendanceState = 'boarded' | 'dropped' | 'absent' | null;
 export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState; at: number | null };
 const KINDS = new Set<MarkKind>(['boarded', 'dropped', 'absent', 'cleared']);
-// Device clocks drift a little; a mark more than a minute ahead is rejected. A mark taken offline
-// may sync after the trip ends: a completed trip accepts marks until the day after its service date.
-const MAX_FUTURE_MS = 60_000;
+// A mark taken offline may sync after the trip ends: a completed trip accepts marks until the day
+// after its service date. A tap time ahead of the server clock is capped to it (a fast phone
+// clock must not lose every mark).
 
 export function attendanceStore(pool: Pool) {
   async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -44,7 +44,7 @@ export function attendanceStore(pool: Pool) {
     async mark(actor: SchoolActor, tripId: string, studentId: string, kind: MarkKind, recordedAt: number,
       clientEventId: string, source: 'manual' | 'qr', now = Date.now()): Promise<{ state: AttendanceState; at: number | null }> {
       if (actor.role !== 'crew') throw new TripProblem(403, 'Action not allowed');
-      if (recordedAt > now + MAX_FUTURE_MS) throw new TripProblem(400, 'Mark time is in the future');
+      recordedAt = Math.min(recordedAt, now);
       return transaction(async client => {
         // Lock the trip row so two marks for one trip serialize (state change and push decided once).
         const trip = await client.query<{ status: string; recent: boolean }>(
@@ -53,6 +53,17 @@ export function attendanceStore(pool: Pool) {
           [actor.schoolId, tripId, actor.userId]);
         const t = trip.rows[0];
         if (!t) throw new TripProblem(404, 'Trip not found');
+        // A retry of a stored tap succeeds even after the window closes; a reused id for another
+        // student or kind is a client bug.
+        const seen = await client.query<{ trip_id: string; student_id: string; kind: string }>(
+          'SELECT trip_id, student_id, kind FROM attendance_events WHERE school_id = $1 AND client_event_id = $2', [actor.schoolId, clientEventId]);
+        if (seen.rows[0]) {
+          const r = seen.rows[0];
+          if (r.trip_id !== tripId || r.student_id !== studentId || r.kind !== kind) throw new TripProblem(409, 'This mark id was already used for a different mark');
+          const current = await latest(client, actor.schoolId, tripId, studentId);
+          const state = !current || current.kind === 'cleared' ? null : current.kind;
+          return { state, at: state ? current!.at : null };
+        }
         if (t.status === 'scheduled' && kind !== 'absent' && kind !== 'cleared') throw new TripProblem(409, 'Start the trip before marking boarding');
         if (t.status === 'completed' && !t.recent) throw new TripProblem(409, 'This trip is closed');
         const onRoster = await client.query('SELECT 1 FROM trip_students WHERE school_id = $1 AND trip_id = $2 AND student_id = $3',

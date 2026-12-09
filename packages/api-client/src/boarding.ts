@@ -31,15 +31,23 @@ export function withPending(rows: AttendanceRow[], pending: Mark[]): AttendanceR
 export type Rejected = { mark: Mark; reason: string };
 
 export class MarkQueue {
-  private sending: Promise<void> | null = null;
+  // Every storage read-modify-write runs on this one chain, so a tap during a send is never
+  // overwritten by the send removing its mark.
+  private chain: Promise<unknown> = Promise.resolve();
+  private flushing: Promise<Rejected[]> | null = null;
+  private locked<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.chain.then(work);
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
   private storage: MarkStorage;
   private send: (mark: Mark) => Promise<unknown>;
   constructor(storage: MarkStorage, send: (mark: Mark) => Promise<unknown>) { this.storage = storage; this.send = send; }
 
-  pending(): Promise<Mark[]> { return this.storage.load(); }
+  pending(): Promise<Mark[]> { return this.locked(() => this.storage.load()); }
 
-  async add(mark: Mark): Promise<void> {
-    await this.storage.save([...(await this.storage.load()), mark]);
+  add(mark: Mark): Promise<void> {
+    return this.locked(async () => this.storage.save([...(await this.storage.load()), mark]));
   }
 
   // Sends queued marks in order. Stops at the first network or server failure (kept for the next
@@ -49,7 +57,7 @@ export class MarkQueue {
     const run = async () => {
       const rejected: Rejected[] = [];
       for (;;) {
-        const [head, ...rest] = await this.storage.load();
+        const [head] = await this.locked(() => this.storage.load());
         if (!head) return rejected;
         try {
           await this.send(head);
@@ -60,13 +68,14 @@ export class MarkQueue {
             rejected.push({ mark: head, reason: body?.error ?? `Refused (${status})` });
           } else return rejected;
         }
-        await this.storage.save(rest);
+        // Remove by id: marks added while this one was sending stay queued.
+        await this.locked(async () => this.storage.save((await this.storage.load()).filter(m => m.clientEventId !== head.clientEventId)));
       }
     };
     // One flush at a time; a second caller waits for the running one and then runs.
-    const previous = this.sending ?? Promise.resolve();
-    let result!: Promise<Rejected[]>;
-    this.sending = previous.then(() => { result = run(); return result.then(() => undefined, () => undefined); });
-    return this.sending.then(() => result);
+    const previous = this.flushing ?? Promise.resolve([]);
+    const result = previous.catch(() => []).then(run);
+    this.flushing = result;
+    return result;
   }
 }

@@ -19,18 +19,25 @@ offer manual or QR boarding (ROADMAP.md). Face and RFID come later and must fit 
   once. A tap older than the latest mark does not change the state, so a late offline sync
   cannot undo a newer mark.
 - **Notifications.** A guardian is pushed when their child's state *changes* to boarded or
-  dropped, once per change. Absent is not pushed for now: an absent push, and an alert for a
+  dropped, once per change. The push is held for 60 s and sent only if the child's latest mark
+  still matches, so a wrong tap undone within a minute never reaches the parent. Absent is not pushed for now: an absent push, and an alert for a
   child who did not get off, need school policy (#149). Push copy names no child, and the time
   is in IST.
 - **When.** Boarded and dropped need a started trip. Absent can be marked before the start. A
-  completed trip accepts marks until the day after its service date (offline sync). A tap more
-  than a minute in the future is refused.
+  completed trip accepts marks until the day after its service date (offline sync). A tap time
+  ahead of the server clock is capped to it, so a fast phone clock does not lose marks. Order is
+  by device clock, so one crew member marking from two devices with skewed clocks can reorder
+  their marks; the pilot uses one device per trip.
 - **Identity on the crew screen.** Roll number only. Traqbus stores no names, so the crew
   matches roll numbers against the school's list. QR cards come next and remove that step:
   the card carries the student id, and the API already takes `source: qr`.
 
 ## Consequences
 
-- A wrong mark sends a push before the crew can undo it. The undo is recorded, but a push
-  already sent is not recalled.
+- Boarding pushes arrive about a minute after the tap. Accuracy beats speed here: a false
+  "boarded" hides a missing child. A wrong mark undone after the hold is not recalled.
+- Undo sits under the student's status, away from the main action, to cut wrong taps.
+- An undo and re-mark outside the hold sends a second push for the same state. That is rare and
+  honest (each is a real change).
+- Revisit if a pilot conductor's wrong-tap rate exceeds 1 in 100 marks.
 - Roll-number-only lists are slow for a large bus. QR scanning (a follow-up PR) is the fix.

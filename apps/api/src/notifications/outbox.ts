@@ -43,6 +43,10 @@ export const EXPIRE_AFTER_MS = 15 * 60_000;
 // A "bus is near" alert minutes late is worse than none: the bus has likely left the stop.
 export const BUS_NEAR_EXPIRE_AFTER_MS = 3 * 60_000;
 
+// Boarding pushes wait this long so a wrong tap can be undone before the parent hears of it;
+// at send time the child's latest mark must still match, or nothing is sent.
+export const ATTENDANCE_HOLD_SECONDS = 60;
+
 export type DispatchResult = { fannedOut: number; sent: number; retrying: number; failed: number; expired: number };
 
 // Step 1: expand new events into one delivery per recipient device (short transaction).
@@ -52,7 +56,10 @@ async function fanOut(pool: Pool): Promise<number> {
     await client.query('BEGIN');
     const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; payload: Record<string, unknown> }>(
       `SELECT id, school_id, trip_id, kind, payload FROM notification_outbox
-       WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
+       WHERE fanned_out_at IS NULL
+         AND (kind NOT IN ('student_boarded', 'student_dropped') OR created_at <= now() - make_interval(secs => $1))
+       ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
+      [ATTENDANCE_HOLD_SECONDS],
     );
     for (const row of rows) {
       if (row.kind === 'student_boarded' || row.kind === 'student_dropped') {
@@ -68,9 +75,13 @@ async function fanOut(pool: Pool): Promise<number> {
              AND m.role = 'guardian' AND m.revoked_at IS NULL
            JOIN push_tokens p ON p.user_id = g.guardian_id
            WHERE ts.school_id = $2 AND ts.trip_id = $3::uuid AND ts.student_id = $5
+             -- Still true now: an undo or a newer mark within the hold cancels this push.
+             AND (SELECT a.kind FROM attendance_events a
+                  WHERE a.school_id = ts.school_id AND a.trip_id = ts.trip_id AND a.student_id = ts.student_id
+                  ORDER BY a.recorded_at DESC, a.id DESC LIMIT 1) = $7
            GROUP BY p.token, p.user_id
            ON CONFLICT (outbox_id, token) DO NOTHING`,
-          [row.id, row.school_id, String(row.trip_id), row.kind, studentId, at],
+          [row.id, row.school_id, String(row.trip_id), row.kind, studentId, at, row.kind === 'student_boarded' ? 'boarded' : 'dropped'],
         );
         await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
         continue;

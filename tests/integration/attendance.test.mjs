@@ -22,7 +22,7 @@ test('attendance: crew marks, guardians told once per change, offline retries de
   const guardian = { userId: 'gA', schoolId: 's1', role: 'guardian' };
   const tripId = randomUUID();
   await trips.publish(disp, tripId, 'crew', ['kidA', 'kidB'], new Date().toISOString().slice(0, 10));
-  const now = Date.now();
+  const now = Date.now() - 600_000; // taps in the recent past (future tap times are capped)
 
   await assert.rejects(store.mark(crew, tripId, 'kidA', 'boarded', now, randomUUID(), 'manual'), /Start the trip/);
   assert.deepEqual(await store.mark(crew, tripId, 'kidB', 'absent', now, randomUUID(), 'manual'), { state: 'absent', at: now }, 'absent can be marked before start');
@@ -35,7 +35,8 @@ test('attendance: crew marks, guardians told once per change, offline retries de
   await assert.rejects(store.mark(other, tripId, 'kidA', 'dropped', now, randomUUID(), 'manual'), /Trip not found/, 'only the trip crew');
   await assert.rejects(store.mark(guardian, tripId, 'kidA', 'dropped', now, randomUUID(), 'manual'), /not allowed/);
   await assert.rejects(store.mark(crew, tripId, 'kidC', 'boarded', now, randomUUID(), 'manual'), /not on this trip/);
-  await assert.rejects(store.mark(crew, tripId, 'kidA', 'boarded', now + 600_000, randomUUID(), 'manual'), /future/);
+  // Reusing a tap id for a different mark is a client bug: refuse it.
+  await assert.rejects(store.mark(crew, tripId, 'kidB', 'boarded', now, tap, 'qr'), /already used/);
 
   // A late offline mark older than the latest does not change state or notify.
   await store.mark(crew, tripId, 'kidA', 'dropped', now + 2000, randomUUID(), 'manual');
@@ -49,11 +50,25 @@ test('attendance: crew marks, guardians told once per change, offline retries de
   assert.deepEqual(snap.attendance, { state: 'dropped', at: now + 2000 });
 
   const sent = [];
-  await dispatchDue(pool, { async send(m) { sent.push(...m); return m.map(() => ({ ok: true })); } });
+  const notifier = { async send(m) { sent.push(...m); return m.map(() => ({ ok: true })); } };
+  await dispatchDue(pool, notifier);
+  assert.ok(!sent.some(m => m.data.kind.startsWith('student_')), 'boarding pushes are held so a wrong tap can be undone');
+  await setup.query("UPDATE notification_outbox SET created_at = created_at - interval '61 seconds'");
+  await dispatchDue(pool, notifier);
   const kinds = sent.filter(m => m.to === 'tok-a').map(m => m.data.kind).sort();
-  assert.deepEqual(kinds, ['student_boarded', 'student_dropped', 'trip_started'], 'one push per state change');
+  // kidA boarded then got off within the hold: only the latest state is pushed.
+  assert.deepEqual(kinds, ['student_dropped', 'trip_started'], 'one push for the state that held');
   assert.ok(!sent.some(m => m.to === 'tok-b' && m.data.kind.startsWith('student_')), 'absent is not pushed');
   assert.ok(sent.every(m => !m.body.includes('kidA') && !m.title.includes('kidA')), 'no child id in push copy');
+
+  // A wrong tap undone within the hold sends nothing.
+  const kidB = { userId: 'gB', schoolId: 's1', role: 'guardian' };
+  await store.mark(crew, tripId, 'kidB', 'boarded', now + 2500, randomUUID(), 'manual');
+  await store.mark(crew, tripId, 'kidB', 'cleared', now + 2600, randomUUID(), 'manual');
+  await setup.query("UPDATE notification_outbox SET created_at = created_at - interval '61 seconds'");
+  await dispatchDue(pool, notifier);
+  assert.ok(!sent.some(m => m.to === 'tok-b' && m.data.kind === 'student_boarded'), 'undone tap is not pushed');
+  assert.equal((await trips.guardianSnapshot(kidB, tripId, 'kidB')).attendance, null);
 
   // Undo: cleared resets to unmarked.
   assert.deepEqual(await store.mark(crew, tripId, 'kidB', 'cleared', now + 3000, randomUUID(), 'manual'), { state: null, at: null });
@@ -67,6 +82,11 @@ test('attendance: crew marks, guardians told once per change, offline retries de
   const got = await http(new Request(`http://x/v1/trips/${tripId}/attendance`));
   assert.equal(got.status, 200);
   assert.equal((await got.json()).students.find(s => s.studentId === 'kidA').state, 'boarded');
+
+  // A fast phone clock is capped at server time instead of refused (else every mark is lost).
+  const fast = await store.mark(crew, tripId, 'kidA', 'dropped', Date.now() + 3_600_000, randomUUID(), 'manual');
+  assert.equal(fast.state, 'dropped');
+  assert.ok(fast.at <= Date.now(), 'capped to server time');
 });
 
 test('attendance copy names no child and shows IST time', () => {

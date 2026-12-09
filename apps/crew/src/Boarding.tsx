@@ -60,10 +60,11 @@ export function Boarding({ identity, tripId }: { identity: Identity; tripId: str
           const next = nextKind(row.state);
           return (
             <li key={row.studentId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #e5e7eb' }}>
-              <span style={{ flex: 1 }}><strong>Roll {row.rosterNumber}</strong> <span style={{ color: '#6b7280' }}>{stateLabel(row.state)}</span></span>
+              <span style={{ flex: 1 }}><strong>Roll {row.rosterNumber}</strong> <span style={{ color: '#6b7280' }}>{stateLabel(row.state)}</span>
+                {row.state !== null && <>{' '}<button type="button" onClick={() => void tap(row.studentId, 'cleared')} aria-label={`Undo mark for roll ${row.rosterNumber}`}
+                  style={{ background: 'none', border: 'none', color: '#6b7280', textDecoration: 'underline', cursor: 'pointer' }}>Undo</button></>}</span>
               {next && <button type="button" onClick={() => void tap(row.studentId, next)} aria-label={`Mark roll ${row.rosterNumber} ${verb(next).toLowerCase()}`}>{verb(next)}</button>}
               {row.state === null && <button type="button" onClick={() => void tap(row.studentId, 'absent')} aria-label={`Mark roll ${row.rosterNumber} absent`}>Absent</button>}
-              {row.state !== null && <button type="button" onClick={() => void tap(row.studentId, 'cleared')} aria-label={`Undo mark for roll ${row.rosterNumber}`}>Undo</button>}
             </li>
           );
         })}
