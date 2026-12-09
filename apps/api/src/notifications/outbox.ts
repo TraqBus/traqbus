@@ -8,7 +8,10 @@ export interface Notifier {
   // message, in order.
   send(messages: PushMessage[]): Promise<PushResult[]>;
 }
-export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near';
+export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped';
+
+// School buses run in India; show times in IST. (Per-school time zones when a school needs it.)
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
 
 // Copy carries no location and no child names; the app fetches details after sign-in.
 // bus_near names the stop (a guardian with children at two stops can tell them apart) and reads
@@ -18,6 +21,12 @@ export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near';
 export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs = 0): { title: string; body: string } {
   if (kind === 'trip_started') return { title: 'Bus has started', body: 'Tap to follow the bus live.' };
   if (kind === 'trip_ended') return { title: 'Trip completed', body: 'The bus has finished this trip.' };
+  if (kind === 'student_boarded' || kind === 'student_dropped') {
+    const at = typeof data.at === 'number' ? `At ${clock(data.at)}.` : '';
+    return kind === 'student_boarded'
+      ? { title: 'Your child boarded the bus', body: `${at} Tap to follow live.`.trim() }
+      : { title: 'Your child got off the bus', body: `${at} Marked by the bus crew.`.trim() };
+  }
   const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : 'your stop';
   const raw = typeof data.etaMinutes === 'number' ? data.etaMinutes - Math.floor(ageMs / 60_000) : null;
   if (raw === null || raw < 1) return { title: `Bus is almost at ${stop}`, body: 'Tap to follow live.' };
@@ -46,6 +55,26 @@ async function fanOut(pool: Pool): Promise<number> {
        WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
     );
     for (const row of rows) {
+      if (row.kind === 'student_boarded' || row.kind === 'student_dropped') {
+        // Addressed to the guardians of one student on this trip (still linked and active).
+        const { studentId, at } = row.payload as { studentId: string; at: number };
+        await client.query(
+          `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
+           SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $3::text,
+                    'studentIds', jsonb_build_array($5::text), 'at', $6::bigint)
+           FROM trip_students ts
+           JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
+           JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
+             AND m.role = 'guardian' AND m.revoked_at IS NULL
+           JOIN push_tokens p ON p.user_id = g.guardian_id
+           WHERE ts.school_id = $2 AND ts.trip_id = $3::uuid AND ts.student_id = $5
+           GROUP BY p.token, p.user_id
+           ON CONFLICT (outbox_id, token) DO NOTHING`,
+          [row.id, row.school_id, String(row.trip_id), row.kind, studentId, at],
+        );
+        await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
+        continue;
+      }
       if (row.kind === 'bus_near') {
         // Addressed to one guardian, decided by the evaluator; still re-checks the link, the
         // membership and that the child's stop on this trip's route is this stop.

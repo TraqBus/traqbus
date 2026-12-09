@@ -7,11 +7,14 @@ const trips = { ok: true, json: async () => ({ trips: [{ tripId: 'trip-1', statu
 
 // Route fetch by URL + method so the geolocation-driven recordFix call (fired from a
 // callback, not in order) resolves correctly.
+let marks: (init: { method?: string; body?: string }) => Promise<unknown> | unknown = () => ({ ok: true, json: async () => ({ state: 'boarded', at: 1 }) });
 function routedFetch() {
   return vi.fn(async (url: string, init?: { method?: string }) => {
     if (url.includes('/start')) return { ok: true, json: async () => ({ status: 'active', captureSession: 'sess-1' }) };
     if (url.includes('/fixes')) return { ok: true, json: async () => ({ outcome: 'recorded' }) };
     if (url.includes('/end')) return { ok: true, json: async () => ({ status: 'completed' }) };
+    if (url.includes('/attendance') && init?.method === 'POST') return marks(init);
+    if (url.includes('/attendance')) return { ok: true, json: async () => ({ students: [{ studentId: 'student-a', rosterNumber: '12', state: null, at: null }] }) };
     if (url.includes('/v1/trips?')) return trips;
     throw new Error(`unexpected ${init?.method} ${url}`);
   });
@@ -32,6 +35,30 @@ beforeEach(() => {
 });
 
 describe('Crew console', () => {
+  it('marks a student boarded at once and keeps the mark while offline', async () => {
+    const sent: string[] = [];
+    let offline = true;
+    marks = init => {
+      if (offline) throw new TypeError('fetch failed');
+      const { kind, recordedAt } = JSON.parse(init.body ?? '{}');
+      sent.push(kind);
+      return { ok: true, json: async () => ({ state: kind, at: recordedAt }) };
+    };
+    vi.stubGlobal('fetch', routedFetch());
+    render(<App />);
+    await screen.findByRole('option', { name: /trip-1/ });
+    await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark roll 12 boarded' }));
+    expect(screen.getByText('On bus')).toBeTruthy();
+    expect(await screen.findByText(/1 mark waiting for signal/)).toBeTruthy();
+    offline = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Mark roll 12 dropped off' }));
+    await waitFor(() => expect(sent).toEqual(['boarded', 'dropped']));
+    expect(screen.getByText('Dropped off')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/waiting for signal/)).toBeNull());
+    expect(screen.getByText('Dropped off')).toBeTruthy(); // the server's answer, not just the local mark
+  });
+
   it('lists a trip, starts it, streams a fix, and ends it', async () => {
     vi.stubGlobal('fetch', routedFetch());
     render(<App />);

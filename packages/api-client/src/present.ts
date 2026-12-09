@@ -22,3 +22,13 @@ export function stopLine(snapshot: Snapshot, fetchedAt: number, now: number): st
 }
 
 export const leadLabel = (minutes: number) => `${minutes} min`;
+
+// The child's boarding mark from the bus crew (ADR 0012). Time in the phone's own locale and zone.
+export function attendanceLine(snapshot: Snapshot): string | null {
+  const a = snapshot.attendance;
+  if (!a) return null;
+  const at = new Date(a.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (a.state === 'boarded') return `On the bus. Boarded at ${at}.`;
+  if (a.state === 'dropped') return `Got off the bus at ${at}.`;
+  return 'Marked absent for this trip by the bus crew.';
+}
