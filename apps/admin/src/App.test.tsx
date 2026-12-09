@@ -262,6 +262,19 @@ describe('Admin app', () => {
     expect((screen.getByRole('option', { name: 'Fitted GPS unit (no bus has a confirmed unit)' }) as HTMLOptionElement).disabled).toBe(true);
   });
 
+  it('prepares printable boarding cards carrying only the student id', async () => {
+    api(base);
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Prepare 1 card' }));
+    const img = await screen.findByRole('img', { name: 'Boarding card QR for roll 7' }) as HTMLImageElement;
+    expect(img.src.startsWith('data:image/svg+xml')).toBe(true);
+    expect(screen.getByText('Roll 7')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }));
+    expect(print).toHaveBeenCalled();
+  });
+
   it('the bus tracker option is unavailable when no bus has a tracker', async () => {
     api(base);
     render(<App />);

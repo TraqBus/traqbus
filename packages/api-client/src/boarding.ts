@@ -79,3 +79,28 @@ export class MarkQueue {
     return result;
   }
 }
+
+// Boarding card QR: a version prefix and the opaque student id. No name, no school: a lost card
+// reveals nothing, and the server still checks the student is on the scanning crew's trip.
+const QR_PREFIX = 'TQB1:';
+export const cardPayload = (studentId: string) => QR_PREFIX + studentId;
+export function parseCard(text: string): string | null {
+  if (!text.startsWith(QR_PREFIX)) return null;
+  const id = text.slice(QR_PREFIX.length);
+  return /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : null;
+}
+
+// What a scan does: the student's next mark, or why nothing happens. The same card read again
+// within a few seconds (the camera sees it on many frames) is ignored.
+export const RESCAN_MS = 4000;
+export type ScanOutcome = { kind: 'mark'; studentId: string; mark: MarkKind; rosterNumber: string }
+  | { kind: 'not-a-card' } | { kind: 'not-on-trip' } | { kind: 'done'; rosterNumber: string } | { kind: 'repeat' };
+export function scanOutcome(text: string, rows: AttendanceRow[], last: { studentId: string; at: number } | null, now: number): ScanOutcome {
+  const studentId = parseCard(text);
+  if (!studentId) return { kind: 'not-a-card' };
+  if (last && last.studentId === studentId && now - last.at < RESCAN_MS) return { kind: 'repeat' };
+  const row = rows.find(r => r.studentId === studentId);
+  if (!row) return { kind: 'not-on-trip' };
+  const mark = nextKind(row.state);
+  return mark ? { kind: 'mark', studentId, mark, rosterNumber: row.rosterNumber } : { kind: 'done', rosterNumber: row.rosterNumber };
+}

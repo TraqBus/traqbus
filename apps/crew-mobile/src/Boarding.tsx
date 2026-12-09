@@ -1,8 +1,9 @@
 // Boarding list on the crew phone (ADR 0012). Taps show at once; unsent marks are kept on the
 // phone and sent in order every few seconds, so a dead zone or an app restart loses nothing.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { MarkQueue, nextKind, stateLabel, withPending, type Rejected } from '../../../packages/api-client/src/boarding.ts';
+import { Modal, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { MarkQueue, nextKind, scanOutcome, stateLabel, withPending, type Rejected } from '../../../packages/api-client/src/boarding.ts';
 import type { AttendanceRow, Mark, MarkKind } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { sqliteMarks, type ActiveTrip } from './store.ts';
@@ -51,14 +52,44 @@ export function Boarding({ trip }: { trip: ActiveTrip }) {
     return () => clearInterval(timer);
   }, [trip.tripId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function tap(studentId: string, kind: MarkKind) {
+  async function tap(studentId: string, kind: MarkKind, source: 'manual' | 'qr' = 'manual') {
     const q = queue.current!;
-    await q.add({ studentId, kind, recordedAt: Date.now(), clientEventId: uuid(), source: 'manual' });
+    await q.add({ studentId, kind, recordedAt: Date.now(), clientEventId: uuid(), source });
     setPending(await q.pending());
     void sync();
   }
 
   const shown = useMemo(() => rows ? withPending(rows, pending) : null, [rows, pending]);
+  const [scanning, setScanning] = useState(false);
+  const [scanNote, setScanNote] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
+  const [permission, requestPermission] = useCameraPermissions();
+  const lastScan = useRef<{ studentId: string; at: number } | null>(null);
+  const lastNote = useRef<{ text: string; at: number } | null>(null);
+  function note(text: string, tone: 'ok' | 'warn') {
+    // The camera reports the same unusable code on every frame; show and buzz once.
+    const now = Date.now();
+    if (lastNote.current && lastNote.current.text === text && now - lastNote.current.at < 4000) return;
+    lastNote.current = { text, at: now };
+    setScanNote({ text, tone });
+    Vibration.vibrate(tone === 'ok' ? 60 : [0, 120, 80, 120]);
+  }
+  function onScan(data: string) {
+    if (!shown) return;
+    const now = Date.now();
+    const outcome = scanOutcome(data, shown, lastScan.current, now);
+    if (outcome.kind === 'repeat') return;
+    if (outcome.kind === 'not-a-card') return note('This is not a Traqbus boarding card.', 'warn');
+    if (outcome.kind === 'not-on-trip') return note('This student is not on this bus. Check the card before letting them on.', 'warn');
+    if (outcome.kind === 'done') return note(`Roll ${outcome.rosterNumber} is already dropped off.`, 'warn');
+    lastScan.current = { studentId: outcome.studentId, at: now };
+    void tap(outcome.studentId, outcome.mark, 'qr');
+    note(`Roll ${outcome.rosterNumber}: ${outcome.mark === 'boarded' ? 'boarded' : 'dropped off'}`, 'ok');
+  }
+  async function openScanner() {
+    const granted = permission?.granted || (await requestPermission()).granted;
+    if (granted) { setScanNote(null); setScanning(true); }
+    else setScanNote({ text: 'Camera is off for Traqbus. Allow it in Settings to scan cards, or mark by roll number below.', tone: 'warn' });
+  }
   if (!shown) return (
     <View style={styles.box}>
       {loadError
@@ -70,6 +101,26 @@ export function Boarding({ trip }: { trip: ActiveTrip }) {
   return (
     <View style={styles.box}>
       <Text style={styles.title}>Students <Text style={styles.muted}>({onBus} on bus)</Text></Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Scan boarding cards" onPress={() => void openScanner()}
+        style={({ pressed }) => [styles.scan, pressed && { opacity: 0.8 }]}>
+        <Text style={styles.scanText}>Scan boarding cards</Text>
+      </Pressable>
+      {!scanning && scanNote && <Text style={scanNote.tone === 'ok' ? styles.ok : styles.warn}>{scanNote.text}</Text>}
+      <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
+        <View style={styles.camWrap}>
+          <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={({ data }) => onScan(data)} />
+          <View style={styles.camPanel}>
+            <Text style={styles.title}>{onBus} on bus</Text>
+            <Text accessibilityLiveRegion="polite" style={scanNote?.tone === 'warn' ? styles.warnBig : styles.okBig}>
+              {scanNote?.text ?? 'Point the camera at a card. Each scan marks the next step: boarded, then dropped off.'}</Text>
+            {pending.length > 0 && <Text style={styles.warn}>{pending.length} waiting for signal</Text>}
+            <Pressable accessibilityRole="button" accessibilityLabel="Done scanning" onPress={() => setScanning(false)} style={styles.scan}>
+              <Text style={styles.scanText}>Done</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
       {pending.length > 0 && <Text accessibilityRole="text" style={styles.warn}>{pending.length} mark{pending.length === 1 ? '' : 's'} waiting for signal. Kept on the phone and sent automatically.</Text>}
       {rejected.map(r => <Text key={r.mark.clientEventId} accessibilityRole="alert" style={styles.error}>
         Roll {shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId}: {verb(r.mark.kind)} was not saved. {r.reason}</Text>)}
@@ -100,6 +151,13 @@ const styles = StyleSheet.create({
   muted: { color: color.muted, fontSize: type.small },
   warn: { color: color.warn, fontSize: type.small, fontWeight: '600' },
   error: { color: color.danger, fontSize: type.small },
+  scan: { minHeight: 52, borderRadius: radius.pill, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center', marginVertical: space(0.5) },
+  scanText: { color: color.accentText, fontSize: type.body, fontWeight: '800' },
+  ok: { color: color.accent, fontSize: type.small, fontWeight: '700' },
+  okBig: { color: color.accent, fontSize: type.body, fontWeight: '800' },
+  warnBig: { color: color.warn, fontSize: type.body, fontWeight: '800' },
+  camWrap: { flex: 1, backgroundColor: '#000', justifyContent: 'flex-end' },
+  camPanel: { backgroundColor: color.surface, padding: space(3), gap: space(1.5), borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
   undo: { color: color.muted, fontSize: type.small, textDecorationLine: 'underline', paddingVertical: 4 },
   chip: { minHeight: 44, minWidth: 64, borderRadius: radius.pill, paddingHorizontal: space(2), alignItems: 'center', justifyContent: 'center', backgroundColor: color.raised },
   chipText: { color: color.text, fontSize: type.small, fontWeight: '800' },

@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { listRoster, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
 import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
+import { CardsPanel } from './CardsPanel.tsx';
 
 const STATUS_LABEL: Record<TripRow['status'], string> = {
   scheduled: 'Scheduled',
@@ -152,6 +153,7 @@ export function App() {
         if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');
       }} />
       <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
+      <CardsPanel students={roster} />
     </main>
   );
 }

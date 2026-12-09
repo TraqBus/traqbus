@@ -63,3 +63,17 @@ test('401 and 5xx keep the mark for later', async () => {
     assert.equal((await q.pending()).length, 1);
   }
 });
+
+test('boarding cards: payload round trip and scan outcomes', async () => {
+  const { cardPayload, parseCard, scanOutcome } = await import('../packages/api-client/src/boarding.ts');
+  assert.equal(parseCard(cardPayload('stu_1')), 'stu_1');
+  assert.equal(parseCard('https://evil.example/x'), null);
+  assert.equal(parseCard('TQB1:../etc'), null);
+  const rows = [{ studentId: 'a', rosterNumber: '7', state: null, at: null }, { studentId: 'b', rosterNumber: '8', state: 'dropped', at: 1 }];
+  assert.deepEqual(scanOutcome('TQB1:a', rows, null, 0), { kind: 'mark', studentId: 'a', mark: 'boarded', rosterNumber: '7' });
+  assert.deepEqual(scanOutcome('TQB1:a', rows, { studentId: 'a', at: 0 }, 1000), { kind: 'repeat' });
+  assert.equal(scanOutcome('TQB1:a', rows, { studentId: 'a', at: 0 }, 5000).kind, 'mark');
+  assert.deepEqual(scanOutcome('TQB1:zz', rows, null, 0), { kind: 'not-on-trip' });
+  assert.deepEqual(scanOutcome('TQB1:b', rows, null, 0), { kind: 'done', rosterNumber: '8' });
+  assert.deepEqual(scanOutcome('hello', rows, null, 0), { kind: 'not-a-card' });
+});
