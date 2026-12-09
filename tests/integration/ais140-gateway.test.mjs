@@ -170,6 +170,8 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     const caps = await q(`SELECT imei, outcome FROM S.gateway_captures ORDER BY id`);
     assert.deepEqual(caps.map(c => c.outcome), ['login', 'health', 'location', 'location', 'location', 'ignored: header XYZ']);
     assert.equal(caps.at(-1).imei, IMEI, 'unparsed packets are tagged with the bound unit');
+    await assert.rejects(setup.query(`DELETE FROM "${schema}".device_events WHERE kind = 'emergency'`), /emergency events are kept/);
+    await setup.query(`DELETE FROM "${schema}".device_events WHERE kind = 'health'`); // health may be purged
     socket.end();
     await once(socket, 'close');
   });

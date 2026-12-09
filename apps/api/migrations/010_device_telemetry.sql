@@ -30,6 +30,16 @@ CREATE TABLE device_events (
 CREATE INDEX device_events_recent ON device_events (school_id, vehicle_id, received_at DESC);
 -- A buffered emergency replayed after reconnect is the same event, not a new one.
 CREATE UNIQUE INDEX device_events_emergency_once ON device_events (device_id, captured_at) WHERE kind = 'emergency';
+-- The 30-day health purge scans only health rows.
+CREATE INDEX device_events_health_age ON device_events (received_at) WHERE kind = 'health';
+-- Emergencies are incident evidence: no role, including the runtime's health purge, may delete one.
+CREATE FUNCTION device_events_keep_emergencies() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.kind = 'emergency' THEN RAISE EXCEPTION 'emergency events are kept'; END IF;
+  RETURN OLD;
+END $$;
+CREATE TRIGGER device_events_keep_emergencies BEFORE DELETE ON device_events
+  FOR EACH ROW EXECUTE FUNCTION device_events_keep_emergencies();
 
 -- Raw packets, recorded only while capture is switched on (GATEWAY_CAPTURE_UNTIL), so a new
 -- vendor's real packet layout can be read before writing its profile. Includes packets from

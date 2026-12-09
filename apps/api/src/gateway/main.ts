@@ -10,7 +10,8 @@ const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Set DATABASE_URL');
 const port = Number(process.env.GATEWAY_PORT ?? 5023);
 const allow = process.env.GATEWAY_ALLOW_ADDRESSES?.split(',').map(s => s.trim()).filter(Boolean);
-const pool = new pg.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5) });
+// Timeouts, so a hung query cannot stall a connection's packets (and a panic behind them).
+const pool = new pg.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 5), statement_timeout: 5000, query_timeout: 6000 });
 // An idle client error must not crash the process; queries report their own failures.
 pool.on('error', error => log('error', { msg: 'pool error', error: String(error) }));
 const store = deviceStore(pool);
