@@ -25,7 +25,8 @@ try {
     [schoolId, vehicleId, registration],
   );
   await client.query(
-    'INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256) VALUES ($1, $2, $3, $4, $5)',
+    // Operator provisioning is trusted: the device is active at once.
+    'INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at) VALUES ($1, $2, $3, $4, $5, now())',
     [deviceId, schoolId, vehicleId, kind, createHash('sha256').update(secret).digest('hex')],
   );
   await client.query('COMMIT');

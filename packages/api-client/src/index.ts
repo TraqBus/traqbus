@@ -23,6 +23,9 @@ export type StopRef = { id: string; name: string };
 export type StopEta = { etaSeconds: number; basis: 'route' | 'direct' };
 // stop and eta: the child's stop on the trip's route and the server's estimate (ADR 0010).
 export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null; stop?: StopRef | null; eta?: StopEta | null };
+export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
+export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
+export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
 export type AlertPreferences = { leadMinutes: number; options: number[]; default: number };
 export type RouteStop = { id: string; name: string; lat: number; lng: number };
 export type Route = { id: string; name: string; version: number; stops: RouteStop[] };
@@ -91,6 +94,14 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     registerPushToken: (s: Session, token: string, platform: 'ios' | 'android' | 'web') =>
       json<{ registered: boolean }>(s, '/v1/push-tokens', 'PUT', { token, platform }),
     removePushToken: (s: Session, token: string) => json<{ removed: boolean }>(s, '/v1/push-tokens', 'DELETE', { token }),
+    // Vehicles and tracking devices (dispatcher). The secret is returned once, never again.
+    listVehicles: async (s: Session) => (await json<{ vehicles: Vehicle[] }>(s, '/v1/vehicles')).vehicles,
+    putVehicle: (s: Session, vehicleId: string, registration: string) =>
+      json<{ vehicle: { id: string; registration: string } }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}`, 'PUT', { registration }),
+    addDevice: (s: Session, vehicleId: string, deviceId: string, kind: DeviceKind) =>
+      json<{ device: FleetDevice; secret?: string }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}/devices`, 'POST', { deviceId, kind }),
+    revokeDevice: (s: Session, vehicleId: string, deviceId: string) =>
+      json<{ revoked: boolean }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}/devices/${encodeURIComponent(deviceId)}/revoke`, 'POST'),
     getAlertPreferences: (s: Session) => json<AlertPreferences>(s, '/v1/alert-preferences'),
     setAlertPreferences: (s: Session, leadMinutes: number) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { leadMinutes }),
     // Routes (dispatcher edits; crew reads). Edits send the loaded version; 409 means reload.

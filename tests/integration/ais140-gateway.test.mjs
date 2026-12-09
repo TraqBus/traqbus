@@ -27,6 +27,8 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
       ('${IMEI}','s1','v1','ais140','${hash('unused')}', NULL),
       ('${OTHER}','s1','v1','ais140','${hash('unused2')}', now()),
       ('vendor1','s1','v1','vendor_feed','${hash('v')}', NULL);
+    UPDATE tracking_devices SET activated_at = now();
+    INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256) VALUES ('861234567890777','s1','v1','ais140','${hash('p')}');
   `);
   const pool = new pg.Pool({ connectionString: schemaUrl(connectionString, schema) });
   t.after(() => pool.end());
@@ -59,15 +61,15 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     await once(socket, 'close');
   });
 
-  await t.test('unknown, revoked and non-AIS-140 ids are disconnected and store nothing', async () => {
+  await t.test('unknown, revoked, pending and non-AIS-140 ids are disconnected and store nothing', async () => {
     const before = (await positions()).length;
-    for (const imei of [OTHER, '869999999999999']) {
+    for (const imei of [OTHER, '869999999999999', '861234567890777']) {
       const socket = await open();
       socket.write(buildPacket({ imei, at: Date.now(), lat: 10, lon: 10 }) + '\r\n');
       await once(socket, 'close');
     }
     assert.equal((await positions()).length, before);
-    assert.deepEqual(events.filter(e => e.msg === 'unknown device').map(e => e.imei), [OTHER, '869999999999999']);
+    assert.deepEqual(events.filter(e => e.msg === 'unknown device').map(e => e.imei), [OTHER, '869999999999999', '861234567890777'], 'a pending (not yet activated) unit is refused');
   });
 
   await t.test('a connection cannot switch to another IMEI; future and no-fix packets are dropped', async () => {

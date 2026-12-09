@@ -18,6 +18,12 @@ export type Identity = Session;
 
 export const publishTrip = (id: Identity, plan: Plan) => client.publishTrip(id, plan);
 export const listTrips = (id: Identity, serviceDate: string) => client.listTrips(id, serviceDate);
+export const listVehicles = (id: Identity) => client.listVehicles(id);
+export const putVehicle = (id: Identity, vehicleId: string, registration: string) => client.putVehicle(id, vehicleId, registration);
+export const addDevice = (id: Identity, vehicleId: string, deviceId: string, kind: DeviceKind) => client.addDevice(id, vehicleId, deviceId, kind);
+export const revokeDevice = (id: Identity, vehicleId: string, deviceId: string) => client.revokeDevice(id, vehicleId, deviceId);
+export type { DeviceKind, FleetDevice, Vehicle } from '../../../packages/api-client/src/index.ts';
+import type { DeviceKind } from '../../../packages/api-client/src/index.ts';
 export const listRoster = (id: Identity) => client.listRoster(id);
 export const listRoutes = (id: Identity) => client.listRoutes(id);
 export const putRoute = (id: Identity, routeId: string, edit: RouteEdit) => client.putRoute(id, routeId, edit);

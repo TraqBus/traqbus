@@ -11,6 +11,7 @@ import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
 import { fixtureAuthenticate, fixtureIdentify, membershipsFor, oidcAuthenticate, oidcIdentify, type Authenticate, type Identify } from './auth.ts';
 import { respond } from './trips/http.ts';
 import { routeHttp, routeStore } from './routes/routes.ts';
+import { fleetHttp, fleetStore } from './devices/fleet.ts';
 import { alertPreferencesHttp } from './notifications/preferences.ts';
 
 const { Pool } = pg;
@@ -72,6 +73,7 @@ export function buildServer(env: Env) {
   const devices = deviceIngestHttp(deviceStore(pool), reportError);
   const pushTokens = pushTokenHttp(pool, authenticate, reportError);
   const routes = routeHttp(routeStore(pool), authenticate, reportError);
+  const fleet = fleetHttp(fleetStore(pool), authenticate, reportError);
   const alertPreferences = alertPreferencesHttp(pool, authenticate, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
@@ -91,6 +93,7 @@ export function buildServer(env: Env) {
     if (path === '/v1/push-tokens') return pushTokens(request);
     if (path === '/v1/alert-preferences') return alertPreferences(request);
     if (path === '/v1/routes' || path.startsWith('/v1/routes/')) return routes(request);
+    if (path === '/v1/vehicles' || path.startsWith('/v1/vehicles/')) return fleet(request);
     // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
     if (path === '/v1/me') {
       if (request.method !== 'GET') return respond(405, { error: 'Method not allowed' });

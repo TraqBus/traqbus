@@ -4,6 +4,22 @@ For schools with an AIS-140 VLTD or an existing GPS vendor. Decision record: ADR
 
 ## 1. Provision
 
+School dispatchers do this in the admin app under **Vehicles and trackers**: add the bus by
+registration, then add its tracker (AIS-140 by 15-digit IMEI; a vendor feed or other tracker gets
+a secret shown once). The same screen shows when each tracker was last heard from and revokes
+one. API: `/v1/vehicles` (OpenAPI).
+
+**AIS-140 activation (operator step).** An AIS-140 unit identifies only by IMEI, so a school could
+otherwise claim another school's unit by typing its IMEI first. A unit added in the app stays
+*pending* (refused by the gateway) until a Traqbus operator checks its installation certificate
+(IMEI, vehicle registration, school) and runs `DATABASE_URL=... node scripts/activate-device.mjs <IMEI>`
+(shows the claim) then again with `--yes`. The API role cannot activate. Vendor feeds and other
+devices hold a secret and are active at once. A taken id answers only "contact Traqbus support". If a pending claim does not match the certificate
+(a school typed another school's IMEI), the operator deletes that pending row (it has no positions)
+and the rightful school adds the unit again.
+
+For support work outside the app (active at once):
+
 ```
 DATABASE_URL=... node scripts/provision-device.mjs <schoolId> <vehicleId> <registration> <deviceId> <ais140|vendor_feed|other>
 ```

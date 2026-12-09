@@ -7,6 +7,9 @@ GRANT SELECT ON schools, school_members, students, guardian_links, identities, s
 GRANT SELECT, INSERT ON trips, trip_students, location_fixes TO traqbus_runtime;
 GRANT UPDATE (status, capture_session, final_sequence) ON trips TO traqbus_runtime;
 GRANT SELECT ON vehicles, tracking_devices TO traqbus_runtime;
+-- Dispatchers register vehicles and provision or revoke devices (#94). No DELETE: history stays.
+GRANT INSERT, UPDATE (registration) ON vehicles TO traqbus_runtime;
+GRANT INSERT (id, school_id, vehicle_id, kind, secret_sha256), UPDATE (revoked_at) ON tracking_devices TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON routes, route_stops, student_stops TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE ON trip_progress TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE ON guardian_alert_preferences TO traqbus_runtime;
