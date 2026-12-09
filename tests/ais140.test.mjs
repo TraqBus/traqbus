@@ -29,7 +29,11 @@ test('framer bounds memory for a packet that never ends', () => {
 
 test('parses a live location packet in the default profile', () => {
   const parsed = parsePacket(buildPacket({ imei: IMEI, at, lat: 26.912345, lon: 75.787321 }));
-  assert.deepEqual(parsed, { kind: 'location', imei: IMEI, capturedAt: at, latitude: 26.912345, longitude: 75.787321, speedKmh: 32.5, live: true, emergency: false });
+  const { fields, ...rest } = parsed;
+  assert.deepEqual(rest, { kind: 'location', imei: IMEI, capturedAt: at, latitude: 26.912345, longitude: 75.787321, speedKmh: 32.5, live: true, emergency: false });
+  assert.equal(fields[0], 'NRM', 'raw fields kept for event records');
+  assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 1, lon: 1, speed: 999 })).speedKmh, null, 'impossible speed dropped, position kept');
+  assert.deepEqual(parsePacket('$HLM,TRQ,' + IMEI + ',87*').fields, ['HLM', 'TRQ', IMEI, '87']);
 });
 
 test('history, emergency, hemisphere and header kinds', () => {
@@ -46,6 +50,8 @@ test('history, emergency, hemisphere and header kinds', () => {
 
 test('rejects no-fix, bad imei, bad dates, null island and bad checksums', () => {
   assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 1, lon: 1, fix: 0 })).reason, 'no gps fix');
+  const panic = parsePacket(buildPacket({ imei: IMEI, at, lat: 0, lon: 0, fix: 0, emergency: 1 }));
+  assert.deepEqual([panic.kind, panic.imei, panic.capturedAt, panic.live], ['emergency', IMEI, at, true], 'a panic is never dropped for its position');
   assert.equal(parsePacket(buildPacket({ imei: '123', at, lat: 1, lon: 1 })).reason, 'imei');
   assert.equal(parsePacket(buildPacket({ imei: IMEI, at, lat: 0, lon: 0 })).reason, 'null island');
   assert.equal(parseTimestamp('31022026', '100000'), null, 'Feb 31');

@@ -11,6 +11,10 @@ export type Ais140Profile = {
   field: FieldMap;
   // Packets with their own layout (the emergency message differs from the location packet).
   byHeader?: Record<string, Partial<FieldMap>>;
+  // Replies some units expect before they keep sending (community reports, not the standard).
+  // Templates with {imei}; sent only to registered units. Unset = send nothing. Set per vendor
+  // from its protocol sheet or a packet capture, never guessed.
+  ack?: Partial<Record<'login' | 'health' | 'location' | 'emergency', string>>;
 };
 export type FieldMap = { header: number; packetStatus?: number; imei: number; gpsFix: number; date: number; time: number;
   datetime?: number; lat: number; latDir: number; lon: number; lonDir: number; speed: number; emergency?: number };
@@ -32,8 +36,10 @@ export const DEFAULT_PROFILE: Ais140Profile = {
 };
 
 export type Parsed =
-  | { kind: 'location'; imei: string; capturedAt: number; latitude: number; longitude: number; speedKmh: number | null; live: boolean; emergency: boolean }
-  | { kind: 'login' | 'health'; imei: string | null }
+  | { kind: 'location'; imei: string; capturedAt: number; latitude: number; longitude: number; speedKmh: number | null; live: boolean; emergency: boolean; fields: string[] }
+  | { kind: 'login' | 'health'; imei: string | null; fields: string[] }
+  // A panic whose position is unusable (no fix, bad coordinates): never dropped for that.
+  | { kind: 'emergency'; imei: string; capturedAt: number | null; live: boolean; fields: string[] }
   | { kind: 'ignored'; reason: string };
 
 const IMEI = /^\d{15}$/;
@@ -72,25 +78,28 @@ export function parsePacket(packet: string, profile: Ais140Profile = DEFAULT_PRO
   const body = packet.slice(1, packet.includes('*') ? packet.lastIndexOf('*') : undefined);
   const f = body.split(',').map(s => s.trim());
   const header = (f[profile.field.header] ?? '').toUpperCase();
+  const fields = f.slice(0, 64).map(v => v.slice(0, 64));
   const imeiAt = (i: number) => (IMEI.test(f[i] ?? '') ? f[i] : null);
-  if (profile.loginHeaders.includes(header)) return { kind: 'login', imei: f.find(v => IMEI.test(v)) ?? null };
-  if (profile.healthHeaders.includes(header)) return { kind: 'health', imei: f.find(v => IMEI.test(v)) ?? null };
+  if (profile.loginHeaders.includes(header)) return { kind: 'login', imei: f.find(v => IMEI.test(v)) ?? null, fields };
+  if (profile.healthHeaders.includes(header)) return { kind: 'health', imei: f.find(v => IMEI.test(v)) ?? null, fields };
   if (!profile.locationHeaders.includes(header)) return { kind: 'ignored', reason: `header ${header}` };
   const p: FieldMap = { ...profile.field, ...profile.byHeader?.[header] };
   const imei = imeiAt(p.imei);
   if (!imei) return { kind: 'ignored', reason: 'imei' };
-  if (f[p.gpsFix] !== '1' && f[p.gpsFix]?.toUpperCase() !== 'A') return { kind: 'ignored', reason: 'no gps fix' };
+  const live = p.packetStatus === undefined || (f[p.packetStatus] ?? 'L').toUpperCase() !== 'H'; // H = history (buffered) packet
+  const emergency = profile.emergencyHeaders.includes(header) || (p.emergency !== undefined && f[p.emergency] === '1');
   const stamp = p.datetime !== undefined ? f[p.datetime] ?? '' : null;
   const capturedAt = stamp !== null ? parseTimestamp(stamp.slice(0, 8), stamp.slice(8, 14)) : parseTimestamp(f[p.date] ?? '', f[p.time] ?? '');
   const latitude = coordinate(f[p.lat] ?? '', f[p.latDir] ?? '', 90, 'S');
   const longitude = coordinate(f[p.lon] ?? '', f[p.lonDir] ?? '', 180, 'W');
-  if (capturedAt === null || latitude === null || longitude === null) return { kind: 'ignored', reason: 'position' };
-  if (latitude === 0 && longitude === 0) return { kind: 'ignored', reason: 'null island' };
+  const fix = f[p.gpsFix] === '1' || f[p.gpsFix]?.toUpperCase() === 'A';
+  const problem = !fix ? 'no gps fix' : capturedAt === null || latitude === null || longitude === null ? 'position'
+    : latitude === 0 && longitude === 0 ? 'null island' : null;
+  if (problem) return emergency ? { kind: 'emergency', imei, capturedAt, live, fields } : { kind: 'ignored', reason: problem };
   const speed = Number(f[p.speed]);
+  const speedOk = Number.isFinite(speed) && f[p.speed] !== '' && speed >= 0 && speed <= 400;
   return {
-    kind: 'location', imei, capturedAt, latitude, longitude,
-    speedKmh: Number.isFinite(speed) && f[p.speed] !== '' ? speed : null,
-    live: p.packetStatus === undefined || (f[p.packetStatus] ?? 'L').toUpperCase() !== 'H', // H = history (buffered) packet
-    emergency: profile.emergencyHeaders.includes(header) || (p.emergency !== undefined && f[p.emergency] === '1'),
+    kind: 'location', imei, capturedAt: capturedAt!, latitude: latitude!, longitude: longitude!,
+    speedKmh: speedOk ? speed : null, live, emergency, fields,
   };
 }
