@@ -67,8 +67,8 @@ export function fleetStore(pool: Pool) {
       const secret = randomBytes(32).toString('base64url');
       try {
         await pool.query(
-          `INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at)
-           VALUES ($1, $2, $3, $4, $5, CASE WHEN $4 = 'ais140' THEN NULL ELSE now() END)`,
+          // No activated_at: a trigger activates secret-holding kinds; AIS-140 waits for an operator.
+          'INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256) VALUES ($1, $2, $3, $4, $5)',
           [deviceId, actor.schoolId, vehicleId, kind, sha256(secret)],
         );
       } catch (error) {

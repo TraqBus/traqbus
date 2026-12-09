@@ -44,6 +44,7 @@ test('fleet: dispatchers register vehicles and provision and revoke devices, sch
   assert.equal(unit.body.secret, undefined);
   assert.equal(await deviceStore(pool).findAis140(IMEI), undefined, 'pending until a Traqbus operator activates it');
   await assert.rejects(pool.query(`UPDATE tracking_devices SET activated_at = now() WHERE id = '${IMEI}'`), /permission denied/, 'the runtime role cannot self-activate');
+  await assert.rejects(pool.query("INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at) VALUES ('861234567890555','s1','bus1','ais140','" + 'a'.repeat(64) + "', now())"), /permission denied/, 'nor activate on insert');
   await setup.query(`UPDATE tracking_devices SET activated_at = now() WHERE id = '${IMEI}'`); // the operator step
   assert.ok(await deviceStore(pool).findAis140(IMEI));
   assert.equal((await call('disp2', 's2', 'dispatcher', 'POST', '/v1/vehicles/bus1/devices', { deviceId: IMEI, kind: 'ais140' })).body.error,

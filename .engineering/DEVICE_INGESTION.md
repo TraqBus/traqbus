@@ -14,7 +14,9 @@ otherwise claim another school's unit by typing its IMEI first. A unit added in 
 *pending* (refused by the gateway) until a Traqbus operator checks its installation certificate
 (IMEI, vehicle registration, school) and runs `DATABASE_URL=... node scripts/activate-device.mjs <IMEI>`
 (shows the claim) then again with `--yes`. The API role cannot activate. Vendor feeds and other
-devices hold a secret and are active at once. A taken id answers only "contact Traqbus support".
+devices hold a secret and are active at once. A taken id answers only "contact Traqbus support". If a pending claim does not match the certificate
+(a school typed another school's IMEI), the operator deletes that pending row (it has no positions)
+and the rightful school adds the unit again.
 
 For support work outside the app (active at once):
 
