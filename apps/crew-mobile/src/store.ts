@@ -1,6 +1,8 @@
 // On-device persistence: the fix queue and the active trip survive app kills and reboots.
 import * as SQLite from 'expo-sqlite';
 import type { FixStore, QueuedFix } from '../../../packages/capture/src/durable.ts';
+import type { MarkStorage } from '../../../packages/api-client/src/boarding.ts';
+import type { Mark } from '../../../packages/api-client/src/index.ts';
 
 export type ActiveTrip = {
   tripId: string; captureSession: string; school: string; user: string;
@@ -18,6 +20,7 @@ function db(): Promise<SQLite.SQLiteDatabase> {
       CREATE TABLE IF NOT EXISTS fixes (session TEXT NOT NULL, sequence INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (session, sequence));
       CREATE TABLE IF NOT EXISTS sequences (session TEXT PRIMARY KEY, last INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS active_trip (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS marks (trip TEXT PRIMARY KEY, body TEXT NOT NULL);
     `);
     return d;
   })();
@@ -59,3 +62,16 @@ export async function saveActiveTrip(trip: ActiveTrip | null): Promise<void> {
   if (trip) await d.runAsync('INSERT INTO active_trip (id, body) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body', [JSON.stringify(trip)]);
   else await d.runAsync('DELETE FROM active_trip WHERE id = 1');
 }
+
+// Boarding marks not yet sent, per trip (ADR 0012). Small (one per tap), so stored as one list.
+export const sqliteMarks = (tripId: string): MarkStorage => ({
+  async load() {
+    const row = await (await db()).getFirstAsync<{ body: string }>('SELECT body FROM marks WHERE trip = ?', [tripId]);
+    return row ? (JSON.parse(row.body) as Mark[]) : [];
+  },
+  async save(marks) {
+    const d = await db();
+    if (marks.length) await d.runAsync('INSERT INTO marks (trip, body) VALUES (?, ?) ON CONFLICT (trip) DO UPDATE SET body = excluded.body', [tripId, JSON.stringify(marks)]);
+    else await d.runAsync('DELETE FROM marks WHERE trip = ?', [tripId]);
+  },
+});

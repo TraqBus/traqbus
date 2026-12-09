@@ -1,7 +1,7 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
-import { CLIENT_STALE_MS, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { attendanceLine, CLIENT_STALE_MS, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
 function shownFreshness(snapshot: Snapshot, fetchedAt: number, now: number): Freshness {
@@ -171,6 +171,7 @@ export function App() {
               {FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label}
             </p>
             <p style={{ margin: '6px 0 0', color: '#6b7280' }}>Trip is {view.snapshot.status}.</p>
+            <StopLine text={attendanceLine(view.snapshot)} />
             <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt))} />
             {view.snapshot.latest && view.snapshot.freshness !== 'completed' && (
               <p style={{ margin: '6px 0 0', color: '#6b7280' }}>

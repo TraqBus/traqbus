@@ -132,3 +132,13 @@ test('route and preference methods hit the right paths', async () => {
   assert.deepEqual(calls.map(x => x.url), ['/v1/routes', '/v1/routes/r%201', '/v1/routes/r%201/assignments/kid', '/v1/alert-preferences']);
   assert.deepEqual(calls.map(x => x.init.method), ['GET', 'PUT', 'PUT', 'PUT']);
 });
+
+test('attendanceLine: boarded, dropped, absent, unmarked', async () => {
+  const { attendanceLine } = await import('../packages/api-client/src/present.ts');
+  const base = { status: 'active', freshness: 'fresh', latest: null };
+  assert.equal(attendanceLine(base), null);
+  assert.equal(attendanceLine({ ...base, attendance: null }), null);
+  assert.match(attendanceLine({ ...base, attendance: { state: 'boarded', at: Date.now() } }), /^On the bus\. Boarded at .+\.$/);
+  assert.match(attendanceLine({ ...base, attendance: { state: 'dropped', at: Date.now() } }), /^Got off the bus at .+\.$/);
+  assert.equal(attendanceLine({ ...base, attendance: { state: 'absent', at: 1 } }), 'Marked absent for this trip by the bus crew.');
+});

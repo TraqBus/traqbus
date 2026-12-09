@@ -31,7 +31,7 @@ describe('Parent viewer', () => {
       '/v1/alert-preferences': prefs,
       '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'active', studentIds: ['student-a'] }] },
       '/v1/trips/trip-1': { status: 'active', freshness: 'fresh', latest: { sequence: 3, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 },
-        stop: { id: 'p', name: 'Park Gate' }, eta: { etaSeconds: 480, basis: 'route' } },
+        stop: { id: 'p', name: 'Park Gate' }, eta: { etaSeconds: 480, basis: 'route' }, attendance: { state: 'boarded', at: Date.now() } },
     });
     render(<App />);
 
@@ -42,6 +42,7 @@ describe('Parent viewer', () => {
     expect(await screen.findByText(/Trip is active/)).toBeTruthy();
     expect(await screen.findByText(/received 5s ago/)).toBeTruthy();
     expect(await screen.findByText('About 8 min to Park Gate')).toBeTruthy();
+    expect(await screen.findByText(/^On the bus\. Boarded at/)).toBeTruthy();
   });
 
   it('shows a completed trip without a live "received ago" line', async () => {

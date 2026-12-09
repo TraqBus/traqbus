@@ -8,7 +8,7 @@ import { api, guardianSession, MAP_STYLE } from './api.ts';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
 import { ageText, effectiveFreshness, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
-import { leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { attendanceLine, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 
 // How early the bus-near alert comes. Chips save immediately; failure keeps the old choice.
 function AlertLead({ school, user }: { school: string; user: string }) {
@@ -178,6 +178,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
             <Text accessibilityLiveRegion="polite" style={[styles.status, { color: tone }]}>{f.label}</Text>
           </View>
         )}
+        {snapshot && attendanceLine(snapshot) && <Text accessibilityLiveRegion="polite" style={styles.stop}>{attendanceLine(snapshot)}</Text>}
         {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{(_, now) => {
           const line = stopLine(snapshot, fetchedAt, now);
           return line ? <Text accessibilityLiveRegion="polite" style={styles.stop}>{line}</Text> : null;

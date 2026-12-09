@@ -8,7 +8,10 @@ export interface Notifier {
   // message, in order.
   send(messages: PushMessage[]): Promise<PushResult[]>;
 }
-export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near';
+export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped';
+
+// School buses run in India; show times in IST. (Per-school time zones when a school needs it.)
+const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
 
 // Copy carries no location and no child names; the app fetches details after sign-in.
 // bus_near names the stop (a guardian with children at two stops can tell them apart) and reads
@@ -18,6 +21,12 @@ export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near';
 export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs = 0): { title: string; body: string } {
   if (kind === 'trip_started') return { title: 'Bus has started', body: 'Tap to follow the bus live.' };
   if (kind === 'trip_ended') return { title: 'Trip completed', body: 'The bus has finished this trip.' };
+  if (kind === 'student_boarded' || kind === 'student_dropped') {
+    const at = typeof data.at === 'number' ? `At ${clock(data.at)}.` : '';
+    return kind === 'student_boarded'
+      ? { title: 'Your child boarded the bus', body: `${at} Tap to follow live.`.trim() }
+      : { title: 'Your child got off the bus', body: `${at} Marked by the bus crew.`.trim() };
+  }
   const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : 'your stop';
   const raw = typeof data.etaMinutes === 'number' ? data.etaMinutes - Math.floor(ageMs / 60_000) : null;
   if (raw === null || raw < 1) return { title: `Bus is almost at ${stop}`, body: 'Tap to follow live.' };
@@ -34,6 +43,10 @@ export const EXPIRE_AFTER_MS = 15 * 60_000;
 // A "bus is near" alert minutes late is worse than none: the bus has likely left the stop.
 export const BUS_NEAR_EXPIRE_AFTER_MS = 3 * 60_000;
 
+// Boarding pushes wait this long so a wrong tap can be undone before the parent hears of it;
+// at send time the child's latest mark must still match, or nothing is sent.
+export const ATTENDANCE_HOLD_SECONDS = 60;
+
 export type DispatchResult = { fannedOut: number; sent: number; retrying: number; failed: number; expired: number };
 
 // Step 1: expand new events into one delivery per recipient device (short transaction).
@@ -43,9 +56,37 @@ async function fanOut(pool: Pool): Promise<number> {
     await client.query('BEGIN');
     const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; payload: Record<string, unknown> }>(
       `SELECT id, school_id, trip_id, kind, payload FROM notification_outbox
-       WHERE fanned_out_at IS NULL ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
+       WHERE fanned_out_at IS NULL
+         AND (kind NOT IN ('student_boarded', 'student_dropped') OR created_at <= now() - make_interval(secs => $1))
+       ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
+      [ATTENDANCE_HOLD_SECONDS],
     );
     for (const row of rows) {
+      if (row.kind === 'student_boarded' || row.kind === 'student_dropped') {
+        // Addressed to the guardians of one student on this trip (still linked and active).
+        const { studentId, at, eventId } = row.payload as { studentId: string; at: number; eventId: string };
+        await client.query(
+          `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
+           SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $3::text,
+                    'studentIds', jsonb_build_array($5::text), 'at', $6::bigint)
+           FROM trip_students ts
+           JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
+           JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
+             AND m.role = 'guardian' AND m.revoked_at IS NULL
+           JOIN push_tokens p ON p.user_id = g.guardian_id
+           WHERE ts.school_id = $2 AND ts.trip_id = $3::uuid AND ts.student_id = $5
+             -- This tap is still the child's latest mark: an undo or any newer mark within the hold
+             -- (including a re-mark of the same kind, which sends its own push) cancels this one.
+             AND (SELECT a.client_event_id FROM attendance_events a
+                  WHERE a.school_id = ts.school_id AND a.trip_id = ts.trip_id AND a.student_id = ts.student_id
+                  ORDER BY a.recorded_at DESC, a.id DESC LIMIT 1) = $7::uuid
+           GROUP BY p.token, p.user_id
+           ON CONFLICT (outbox_id, token) DO NOTHING`,
+          [row.id, row.school_id, String(row.trip_id), row.kind, studentId, at, eventId],
+        );
+        await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
+        continue;
+      }
       if (row.kind === 'bus_near') {
         // Addressed to one guardian, decided by the evaluator; still re-checks the link, the
         // membership and that the child's stop on this trip's route is this stop.

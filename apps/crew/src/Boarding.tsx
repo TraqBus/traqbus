@@ -1,0 +1,74 @@
+// Boarding list for the active trip (ADR 0012). Taps show at once and are queued; the queue
+// retries every few seconds, so marks taken in a dead zone go through when signal returns.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MarkQueue, memoryMarks, nextKind, stateLabel, withPending, type Rejected } from '../../../packages/api-client/src/boarding.ts';
+import type { AttendanceRow, Mark, MarkKind } from '../../../packages/api-client/src/index.ts';
+import { listAttendance, markAttendance, type Identity } from './api.ts';
+
+const RETRY_MS = 5000;
+const verb = (kind: MarkKind) => kind === 'boarded' ? 'Boarded' : kind === 'dropped' ? 'Dropped off' : kind === 'absent' ? 'Absent' : 'Undo';
+
+export function Boarding({ identity, tripId }: { identity: Identity; tripId: string }) {
+  const [rows, setRows] = useState<AttendanceRow[] | null>(null);
+  const [pending, setPending] = useState<Mark[]>([]);
+  const [rejected, setRejected] = useState<Rejected[]>([]);
+  const [loadError, setLoadError] = useState(false);
+  const queue = useRef<MarkQueue | null>(null);
+  // A sent mark leaves the queue, so the server's answer (the student's state now) goes into the list.
+  queue.current ??= new MarkQueue(memoryMarks(), async mark => {
+    const result = await markAttendance(identity, tripId, mark);
+    setRows(current => current?.map(r => r.studentId === mark.studentId ? { ...r, state: result.state, at: result.at } : r) ?? current);
+  });
+
+  async function sync() {
+    const q = queue.current!;
+    const refused = await q.flush();
+    if (refused.length) setRejected(r => [...r, ...refused]);
+    setPending(await q.pending());
+  }
+  async function load() {
+    try { setRows(await listAttendance(identity, tripId)); setLoadError(false); } catch { setLoadError(true); }
+  }
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void sync(), RETRY_MS);
+    return () => clearInterval(timer);
+  }, [tripId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function tap(studentId: string, kind: MarkKind) {
+    const q = queue.current!;
+    await q.add({ studentId, kind, recordedAt: Date.now(), clientEventId: crypto.randomUUID(), source: 'manual' });
+    setPending(await q.pending());
+    void sync();
+  }
+
+  const shown = useMemo(() => rows ? withPending(rows, pending) : null, [rows, pending]);
+  const onBus = shown?.filter(r => r.state === 'boarded').length ?? 0;
+
+  if (!shown) return (
+    <section aria-label="Boarding" style={{ marginTop: 16 }}>
+      {loadError ? <p>Could not load the student list. <button type="button" onClick={() => void load()}>Retry</button></p> : <p>Loading students…</p>}
+    </section>
+  );
+  return (
+    <section aria-label="Boarding" style={{ marginTop: 16 }}>
+      <h2 style={{ fontSize: 18 }}>Students ({onBus} on bus)</h2>
+      {pending.length > 0 && <p role="status" style={{ color: '#92400e' }}>{pending.length} mark{pending.length === 1 ? '' : 's'} waiting for signal. They are kept and sent automatically.</p>}
+      {rejected.map(r => <p key={r.mark.clientEventId} role="alert" style={{ color: '#b91c1c' }}>Roll {shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId}: {verb(r.mark.kind)} was not saved. {r.reason}</p>)}
+      <ul style={{ listStyle: 'none', padding: 0 }}>
+        {shown.map(row => {
+          const next = nextKind(row.state);
+          return (
+            <li key={row.studentId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #e5e7eb' }}>
+              <span style={{ flex: 1 }}><strong>Roll {row.rosterNumber}</strong> <span style={{ color: '#6b7280' }}>{stateLabel(row.state)}</span>
+                {row.state !== null && <>{' '}<button type="button" onClick={() => void tap(row.studentId, 'cleared')} aria-label={`Undo mark for roll ${row.rosterNumber}`}
+                  style={{ background: 'none', border: 'none', color: '#6b7280', textDecoration: 'underline', cursor: 'pointer' }}>Undo</button></>}</span>
+              {next && <button type="button" onClick={() => void tap(row.studentId, next)} aria-label={`Mark roll ${row.rosterNumber} ${verb(next).toLowerCase()}`}>{verb(next)}</button>}
+              {row.state === null && <button type="button" onClick={() => void tap(row.studentId, 'absent')} aria-label={`Mark roll ${row.rosterNumber} absent`}>Absent</button>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

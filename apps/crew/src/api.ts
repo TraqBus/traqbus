@@ -13,7 +13,7 @@ const auth: AuthAdapter = { headers: (s: Session) => (import.meta.env.DEV ? fixt
 const client = createClient({ baseUrl: import.meta.env.VITE_API_URL ?? '', auth });
 
 export type { EndResult, Fix, FixResult, StartResult, TripRow, TripStatus } from '../../../packages/api-client/src/index.ts';
-import type { Fix } from '../../../packages/api-client/src/index.ts';
+import type { Fix, Mark } from '../../../packages/api-client/src/index.ts';
 export type Identity = { school: string; user: string };
 const as = (id: Identity): Session => ({ ...id, role: 'crew' });
 
@@ -21,6 +21,8 @@ export const listTrips = (id: Identity, serviceDate: string) => client.listTrips
 export const startTrip = (id: Identity, tripId: string) => client.startTrip(as(id), tripId);
 export const recordFix = (id: Identity, tripId: string, captureSession: string, fix: Fix) =>
   client.recordFix(as(id), tripId, captureSession, fix);
+export const listAttendance = (id: Identity, tripId: string) => client.listAttendance(as(id), tripId);
+export const markAttendance = (id: Identity, tripId: string, mark: Mark) => client.markAttendance(as(id), tripId, mark);
 export const endTrip = (id: Identity, tripId: string, captureSession: string, finalSequence: number) =>
   client.endTrip(as(id), tripId, captureSession, finalSequence);
 

@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ApiError } from '../packages/api-client/src/index.ts';
+import { MarkQueue, memoryMarks, nextKind, stateLabel, withPending } from '../packages/api-client/src/boarding.ts';
+
+const mark = (studentId, kind, recordedAt) => ({ studentId, kind, recordedAt, clientEventId: `${studentId}-${recordedAt}` });
+
+test('next tap boards, then drops off, then nothing', () => {
+  assert.equal(nextKind(null), 'boarded');
+  assert.equal(nextKind('absent'), 'boarded');
+  assert.equal(nextKind('boarded'), 'dropped');
+  assert.equal(nextKind('dropped'), null);
+  assert.equal(stateLabel(null), 'Not marked');
+});
+
+test('unsent marks apply over server rows by latest time', () => {
+  const rows = [{ studentId: 'a', rosterNumber: '1', state: 'boarded', at: 100 }, { studentId: 'b', rosterNumber: '2', state: null, at: null }];
+  const shown = withPending(rows, [mark('a', 'dropped', 200), mark('a', 'boarded', 50), mark('b', 'boarded', 10), mark('b', 'cleared', 20)]);
+  assert.deepEqual(shown.map(r => [r.studentId, r.state, r.at]), [['a', 'dropped', 200], ['b', null, null]]);
+});
+
+test('queue sends in order, keeps marks on network failure, drops refused ones', async () => {
+  const sent = [];
+  let offline = true;
+  const q = new MarkQueue(memoryMarks(), async m => {
+    if (offline) throw new TypeError('fetch failed');
+    if (m.studentId === 'gone') throw new ApiError(404, { error: 'Student is not on this trip' });
+    sent.push(m.clientEventId);
+  });
+  await q.add(mark('a', 'boarded', 1));
+  await q.add(mark('gone', 'boarded', 2));
+  await q.add(mark('b', 'boarded', 3));
+  assert.deepEqual(await q.flush(), []);
+  assert.equal((await q.pending()).length, 3, 'nothing lost offline');
+  offline = false;
+  const [rejected, again] = await Promise.all([q.flush(), q.flush()]);
+  assert.deepEqual(rejected.map(r => r.reason), ['Student is not on this trip']);
+  assert.deepEqual(again, []);
+  assert.deepEqual(sent, ['a-1', 'b-3'], 'each sent once, in order, even with two flushes at once');
+  assert.equal((await q.pending()).length, 0);
+});
+
+test('a tap while a mark is sending is not lost', async () => {
+  let release;
+  const sent = [];
+  const q = new MarkQueue(memoryMarks(), async m => { if (m.studentId === 'a') await new Promise(r => { release = r; }); sent.push(m.studentId); });
+  await q.add(mark('a', 'boarded', 1));
+  const flushing = q.flush();
+  await new Promise(r => setTimeout(r, 5));
+  await q.add(mark('b', 'boarded', 2)); // tapped while 'a' is in flight
+  release();
+  await flushing;
+  await q.flush();
+  assert.deepEqual(sent, ['a', 'b']);
+  assert.equal((await q.pending()).length, 0);
+});
+
+test('401 and 5xx keep the mark for later', async () => {
+  for (const status of [401, 503]) {
+    const q = new MarkQueue(memoryMarks(), async () => { throw new ApiError(status, null); });
+    await q.add(mark('a', 'boarded', 1));
+    await q.flush();
+    assert.equal((await q.pending()).length, 1);
+  }
+});

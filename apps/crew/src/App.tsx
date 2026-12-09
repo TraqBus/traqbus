@@ -2,6 +2,7 @@ import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { endTrip, listTrips, recordFix, startTrip, type Identity, type TripRow } from './api.ts';
 import { Capture, type Point } from './capture.ts';
+import { Boarding } from './Boarding.tsx';
 
 type Session = { tripId: string; captureSession: string };
 
@@ -161,6 +162,7 @@ export function App() {
             <button type="button" onClick={end} style={{ marginTop: 12 }}>End trip</button>
           </div>
         )}
+        {session && <Boarding identity={identity} tripId={session.tripId} />}
         {done && <p style={{ fontWeight: 600, color: '#374151' }}>Trip ended. Thank you.</p>}
       </section>
     </main>

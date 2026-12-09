@@ -22,7 +22,13 @@ export type LatestFix = {
 export type StopRef = { id: string; name: string };
 export type StopEta = { etaSeconds: number; basis: 'route' | 'direct' };
 // stop and eta: the child's stop on the trip's route and the server's estimate (ADR 0010).
-export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null; stop?: StopRef | null; eta?: StopEta | null };
+// attendance: the child's latest boarding mark on this trip (ADR 0012); null when unmarked.
+export type AttendanceState = 'boarded' | 'dropped' | 'absent';
+export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null; stop?: StopRef | null; eta?: StopEta | null;
+  attendance?: { state: AttendanceState; at: number } | null };
+export type MarkKind = AttendanceState | 'cleared';
+export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState | null; at: number | null };
+export type Mark = { studentId: string; kind: MarkKind; recordedAt: number; clientEventId: string; source?: 'manual' | 'qr' };
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
 export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
@@ -90,6 +96,10 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       json<FixResult>(s, `${trip(tripId)}/fixes`, 'POST', { captureSession, ...fix }),
     endTrip: (s: Session, tripId: string, captureSession: string, finalSequence: number) =>
       json<EndResult>(s, `${trip(tripId)}/end`, 'POST', { captureSession, finalSequence }),
+    // Boarding marks (trip crew marks; crew and dispatchers read). Retry a failed mark with the same clientEventId.
+    listAttendance: async (s: Session, tripId: string) => (await json<{ students: AttendanceRow[] }>(s, `${trip(tripId)}/attendance`)).students,
+    markAttendance: (s: Session, tripId: string, mark: Mark) =>
+      json<{ state: AttendanceState | null; at: number | null }>(s, `${trip(tripId)}/attendance`, 'POST', mark),
     // Guardians register each device for push; remove it on sign-out or account switch.
     registerPushToken: (s: Session, token: string, platform: 'ios' | 'android' | 'web') =>
       json<{ registered: boolean }>(s, '/v1/push-tokens', 'PUT', { token, platform }),

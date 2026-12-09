@@ -755,6 +755,72 @@ paths:
           $ref: '#/components/responses/Error403'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/trips/{tripId}/attendance:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/Trip'
+    - name: traqbus-role
+      in: header
+      required: true
+      schema: { type: string, enum: [crew, dispatcher] }
+      description: crew (the trip's crew) marks and reads; dispatcher reads.
+    get:
+      operationId: listAttendance
+      summary: Boarding state of each student on the trip (ADR 0012)
+      responses:
+        '200':
+          description: One row per student, ordered by roster number.
+          content:
+            application/json:
+              schema: { type: object, required: [students], properties: { students: { type: array, items: { $ref: '#/components/schemas/AttendanceRow' } } } }
+        '404':
+          $ref: '#/components/responses/Error404'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+    post:
+      operationId: markAttendance
+      summary: Mark a student boarded, dropped, absent, or clear the mark (trip crew)
+      description: >-
+        Append-only. The student's state is the latest mark by recordedAt; cleared means unmarked. A repeat of the
+        same clientEventId is stored once (offline retry). Guardians are notified when the state changes to boarded
+        or dropped. boarded and dropped need a started trip; a completed trip accepts marks until the day after its
+        service date. recordedAt ahead of the server clock is capped to it. Repeating a stored clientEventId
+        returns the current state; reusing it for a different mark is 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [studentId, kind, recordedAt, clientEventId]
+              properties:
+                studentId: { $ref: '#/components/schemas/Identifier' }
+                kind: { type: string, enum: [boarded, dropped, absent, cleared] }
+                recordedAt: { type: integer, minimum: 0, description: When the crew tapped, epoch ms. }
+                clientEventId: { $ref: '#/components/schemas/Uuid' }
+                source: { type: string, enum: [manual, qr], default: manual }
+      responses:
+        '200':
+          description: The student's state after this mark.
+          content:
+            application/json:
+              schema: { type: object, required: [state, at], properties: { state: { $ref: '#/components/schemas/AttendanceState' }, at: { type: integer, nullable: true } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
 components:
   securitySchemes:
     BearerAuth:
@@ -800,12 +866,26 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    AttendanceState:
+      type: string
+      nullable: true
+      enum: [boarded, dropped, absent, null]
+      description: Null when unmarked.
+    AttendanceRow:
+      type: object
+      required: [studentId, rosterNumber, state, at]
+      properties:
+        studentId: { $ref: '#/components/schemas/Identifier' }
+        rosterNumber: { type: string }
+        state: { $ref: '#/components/schemas/AttendanceState' }
+        at: { type: integer, nullable: true, description: When the current mark was tapped, epoch ms. }
     FleetDevice:
       type: object
-      required: [id, kind, revokedAt, lastSeenAt]
+      required: [id, kind, activatedAt, revokedAt, lastSeenAt]
       properties:
         id: { type: string }
         kind: { type: string, enum: [ais140, vendor_feed, other] }
+        activatedAt: { type: string, format: date-time, nullable: true, description: Null while an AIS-140 unit waits for a Traqbus operator to confirm it. }
         revokedAt: { type: string, format: date-time, nullable: true }
         lastSeenAt: { type: string, format: date-time, nullable: true }
     Vehicle:
@@ -1046,8 +1126,11 @@ components:
       allOf:
       - $ref: '#/components/schemas/GuardianTripState'
       - type: object
-        required: [stop, eta]
+        required: [stop, eta, attendance]
         properties:
+          attendance:
+            description: The child's latest boarding mark on this trip, or null when unmarked (ADR 0012).
+            oneOf: [{ type: 'null' }, { type: object, required: [state, at], properties: { state: { type: string, enum: [boarded, dropped, absent] }, at: { type: integer } } }]
           stop:
             description: The child's stop on this trip's route, or null when the trip has no route or the child no stop.
             oneOf: [{ type: 'null' }, { type: object, required: [id, name], properties: { id: { $ref: '#/components/schemas/Identifier' }, name: { type: string } } }]

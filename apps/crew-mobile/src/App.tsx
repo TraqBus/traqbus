@@ -5,6 +5,7 @@ import type { TripRow } from '../../../packages/api-client/src/index.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { ago } from './points.ts';
+import { Boarding } from './Boarding.tsx';
 import { loadActiveTrip, saveActiveTrip, type ActiveTrip } from './store.ts';
 import { captureFor, ensurePermissions, flush, serial, startTracking, stopTracking, type PermissionState } from './tracking.ts';
 import { color, radius, space, type } from './theme.ts';
@@ -85,7 +86,7 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
 
   const stale = lastSentAt === null || now - lastSentAt > 30_000;
   return (
-    <View style={styles.center}>
+    <ScrollView contentContainerStyle={styles.activeScroll}>
       <Pulse />
       <Text style={styles.hero}>Trip in progress</Text>
       <Text style={styles.muted}>Parents can see the bus live.</Text>
@@ -97,9 +98,10 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
           <Text style={[styles.statValue, pending > 0 && { color: color.warn }]}>{pending}</Text></View>
       </View>
       {pending > 0 && <Button tone="quiet" label="Retry upload now" onPress={() => void flush(trip)} />}
+      <Boarding trip={trip} />
       <View style={{ height: space(2) }} />
       <Button tone="danger" label="End trip" busy={busy} onPress={end} />
-    </View>
+    </ScrollView>
   );
 }
 
@@ -217,7 +219,7 @@ const styles = StyleSheet.create({
   error: { color: color.danger, marginHorizontal: space(3), marginTop: space(1), fontSize: type.small },
   banner: { backgroundColor: '#2A2111', borderColor: color.warn, borderWidth: 1, borderRadius: radius.md, marginHorizontal: space(3), marginTop: space(1), padding: space(2) },
   bannerText: { color: color.warn, fontSize: type.small, fontWeight: '600' },
-  center: { flex: 1, alignItems: 'stretch', justifyContent: 'center', padding: space(3), gap: space(1.5) },
+  activeScroll: { padding: space(3), gap: space(1.5), paddingBottom: space(6) },
   hero: { color: color.text, fontSize: type.hero, fontWeight: '800', textAlign: 'center', marginTop: space(3) },
   stats: { flexDirection: 'row', gap: space(1.5), marginVertical: space(3) },
   stat: { flex: 1, backgroundColor: color.surface, borderRadius: radius.lg, padding: space(2), borderWidth: 1, borderColor: color.line },
