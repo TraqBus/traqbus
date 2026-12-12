@@ -872,7 +872,7 @@ paths:
     get:
       operationId: listIncidents
       summary: Panic incidents (dispatcher; crew read their own)
-      description: Every open incident and those resolved in the last 24 hours, open first; plus panic presses received late from a unit that was offline (shown, never raised as live). A live panic press on an AIS-140 unit opens an incident, or joins the vehicle's open one if pressed again within 10 minutes (ADR 0011). Parents are never alerted from here. A crew member gets only the open incidents on their own running trips, as CrewIncident items, with no delayed list.
+      description: Every open incident and those resolved in the last 24 hours, open first; plus panic presses received late from a unit that was offline (shown, never raised as live). A live panic press on an AIS-140 unit opens an incident, or joins the vehicle's open one if pressed again within 10 minutes (ADR 0011). Parents are never alerted from here. A crew member gets only the open incidents on their own running trips that a dispatcher has acknowledged (ADR 0011, option b), as CrewIncident items, with no delayed list.
       responses:
         '200':
           description: Incidents.

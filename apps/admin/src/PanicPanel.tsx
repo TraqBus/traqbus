@@ -136,8 +136,11 @@ export function PanicPanel({ identity }: { identity: Identity }) {
             )}
             <p><strong>{t('panic.call112')}</strong></p>
             {i.acknowledgedAt
-              ? <p>{t('panic.acknowledged', { who: who(i.acknowledgedBy), time: time(i.acknowledgedAt) })}</p>
-              : <button type="button" disabled={busy === i.id} onClick={() => void act(i.id, () => acknowledgeIncident(identity, i.id))}>{t('panic.acknowledge')}</button>}
+              ? <p>{t('panic.acknowledged', { who: who(i.acknowledgedBy), time: time(i.acknowledgedAt) })}{i.tripId ? ` ${t('panic.crewAlerted')}` : ''}</p>
+              : <p>
+                  <button type="button" disabled={busy === i.id} onClick={() => void act(i.id, () => acknowledgeIncident(identity, i.id))}>{t('panic.acknowledge')}</button>
+                  {i.tripId ? <> {t('panic.ackAlertsCrew')}</> : null}
+                </p>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginTop: 12 }}>
               <label>{t('panic.closeAs')}{' '}
                 <select value={c.resolution} onChange={e => setChoice({ ...choice, [i.id]: { ...c, resolution: e.target.value as Resolution } })}>

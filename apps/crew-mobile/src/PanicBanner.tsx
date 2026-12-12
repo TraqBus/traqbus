@@ -50,7 +50,7 @@ export function PanicBanner({ school, user }: { school: string; user: string }) 
       <Text style={styles.title}>{t('panic.title')}</Text>
       <Text style={styles.body}>{t('panic.body')}</Text>
       <Text style={styles.body}>{t('panic.presses', { n: i.presses, time })}</Text>
-      <Text style={styles.body}>{i.acknowledgedAt ? t('panic.seen') : t('panic.notSeen')}</Text>
+      <Text style={styles.body}>{t('panic.seen')}</Text>
       <Pressable accessibilityRole="button" onPress={() => void Linking.openURL('tel:112').catch(() => {})} style={styles.call}>
         <Text style={styles.callText}>{t('panic.call112')}</Text>
       </Pressable>

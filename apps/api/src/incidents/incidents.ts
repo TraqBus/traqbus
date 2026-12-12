@@ -2,7 +2,8 @@
 // presses (devices/ingest.ts); here a dispatcher sees them, acknowledges and resolves them. The
 // crew decides whether to escalate (to the transport in-charge or 112): there is no automatic
 // escalation timer (ADR 0011, approval). Parents are never told from here. The crew of the trip
-// sees its open incidents (smaller shape, read only), so they can check the bus and decide.
+// sees its open incidents (smaller shape, read only) once a dispatcher has acknowledged them: a
+// child may press because of the crew, so an adult at the school sees it first (HoE, option b).
 import type { Pool } from 'pg';
 import type { Authenticate } from '../auth.ts';
 import type { SchoolActor } from '../trips/trip.ts';
@@ -73,6 +74,7 @@ export function incidentStore(pool: Pool) {
          JOIN trips t ON t.school_id = i.school_id AND t.id = i.trip_id
          JOIN vehicles v ON v.school_id = i.school_id AND v.id = i.vehicle_id
          WHERE i.school_id = $1 AND t.crew_id = $2 AND t.status = 'active' AND i.resolved_at IS NULL
+           AND i.acknowledged_at IS NOT NULL
          ORDER BY i.opened_at DESC LIMIT 5`, [actor.schoolId, actor.userId]);
       return rows;
     },

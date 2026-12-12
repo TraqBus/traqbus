@@ -56,10 +56,9 @@ test('panic incidents: open, join, buffered, acknowledge, resolve; school-scoped
   assert.deepEqual(delayed.map(d => [d.vehicleId, d.registration, d.capturedAt]), [['bus1', 'DL01AB1234', clock]]);
 
   // Only this school's dispatchers.
-  // The trip's crew sees it (read only, small shape); other crew and parents do not.
-  const crewView = await call('crew', 's1', 'crew', 'GET', '/v1/incidents');
-  assert.deepEqual(crewView.body.incidents.map(i => [i.id, i.registration, i.tripId, i.presses, i.acknowledgedAt, i.acknowledgedBy]),
-    [[first.id, 'DL01AB1234', TRIP, 2, null, undefined]]);
+  // The trip's crew sees nothing until a dispatcher acknowledges (a child may press because of
+  // the crew); other crew and parents never do.
+  assert.deepEqual((await call('crew', 's1', 'crew', 'GET', '/v1/incidents')).body.incidents, [], 'not before the school office has seen it');
   assert.deepEqual((await call('crew2', 's1', 'crew', 'GET', '/v1/incidents')).body.incidents, []);
   assert.equal((await call('mum', 's1', 'guardian', 'GET', '/v1/incidents')).status, 403);
   assert.equal((await call('crew', 's1', 'crew', 'POST', `/v1/incidents/${first.id}/acknowledge`)).status, 403);
@@ -72,6 +71,11 @@ test('panic incidents: open, join, buffered, acknowledge, resolve; school-scoped
   // Acknowledge: the first person and time are kept.
   const ack = await disp('POST', `/v1/incidents/${first.id}/acknowledge`);
   assert.equal(ack.body.incident.acknowledgedBy, 'disp');
+  const crewView = await call('crew', 's1', 'crew', 'GET', '/v1/incidents');
+  assert.deepEqual(crewView.body.incidents.map(i => [i.id, i.registration, i.tripId, i.presses, i.acknowledgedBy]),
+    [[first.id, 'DL01AB1234', TRIP, 2, undefined]], 'acknowledged: the trip crew now see it, without who acknowledged');
+  assert.ok(crewView.body.incidents[0].acknowledgedAt);
+  assert.deepEqual((await call('crew2', 's1', 'crew', 'GET', '/v1/incidents')).body.incidents, [], 'only that trip\'s crew');
   const again = await call('disp3', 's1', 'dispatcher', 'POST', `/v1/incidents/${first.id}/acknowledge`);
   assert.deepEqual([again.status, again.body.incident.acknowledgedBy, again.body.incident.acknowledgedAt], [200, 'disp', ack.body.incident.acknowledgedAt]);
 

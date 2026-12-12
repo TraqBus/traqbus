@@ -64,7 +64,8 @@ Built:
   in English and Hindi.
 
 Built in the second slice:
-- The trip's crew sees open incidents on their own running trip (point 1). GET /v1/incidents
+- The trip's crew sees open, acknowledged incidents on their own running trip (point 1, as
+  decided below: option b). GET /v1/incidents
   returns a small, read-only shape for crew. The crew apps check every 15 seconds on the trip
   screen, show a red banner (check the bus; you decide on the transport in-charge or 112; whether
   the school office has seen it) and a Call 112 button. The phone vibrates when a new incident
@@ -110,6 +111,9 @@ Open for the Head of Engineering (from the first-principles review of the crew a
   - (b) Alert the crew only after a dispatcher acknowledges, so the school office has seen it
     first.
   - (c) Alert the crew after a short delay.
-  PR #174 implements (a) and is held unmerged until this is decided.
+  Decided 2026-12-12 by the Head of Engineering: (b). The crew of the trip are alerted once a
+  dispatcher acknowledges, so an adult at the school sees every press first. The school office
+  app says that acknowledging alerts the crew. Consequence: if nobody in the office acknowledges,
+  the crew are not alerted by Traqbus. The pilot notice says so.
 - Only the trip's crew_id user is alerted (usually one phone). If the driver holds that phone,
   the attendant may never see it. The copy now opens with "If you are driving, stop safely first".

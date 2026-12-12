@@ -40,7 +40,9 @@ Give this to the school in writing before the first trip, and get it acknowledge
   If the app shows "The panic alarm sound is off", click "Turn on alarm sound".
 - The alert does not show who to call yet (https://github.com/TraqBus/traqbus/issues/173). Keep a printed list of crew phone numbers
   next to that computer.
-- The trip's crew also see the alert on their phone: a banner with a Call 112 button on the trip
+- When the school office presses Acknowledge, the trip's crew are alerted on their phone. Until
+  then they are not told by Traqbus, so an adult at the school always sees a press first. If
+  nobody in the office acknowledges, the crew are not alerted. The crew alert is: a banner with a Call 112 button on the trip
   screen, and a notification when the screen is off. Allow Traqbus notifications when the trip
   starts. In silent or Do Not Disturb mode the phone may not vibrate.
 - Parents are not told. The crew decides whether to escalate, to the transport in-charge or 112.

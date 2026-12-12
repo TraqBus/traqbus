@@ -72,14 +72,14 @@ describe('Crew console', () => {
   });
 
   it('shows a panic on this bus during the trip, with a call to 112, in English and Hindi', async () => {
-    panic = [{ id: 'inc1', registration: 'DL01AB1234', tripId: 'trip-1', openedAt: '2026-12-12T02:00:00Z', lastPressAt: '2026-12-12T02:01:00Z', presses: 2, acknowledgedAt: null }];
+    panic = [{ id: 'inc1', registration: 'DL01AB1234', tripId: 'trip-1', openedAt: '2026-12-12T02:00:00Z', lastPressAt: '2026-12-12T02:01:00Z', presses: 2, acknowledgedAt: '2026-12-12T02:02:00Z' }];
     vi.stubGlobal('fetch', routedFetch());
     render(<LangProvider><App /></LangProvider>);
     await screen.findByRole('option', { name: /trip-1/ });
     expect(screen.queryByRole('alert', { name: /Panic/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
     const alert = await screen.findByRole('alert', { name: 'Panic button pressed on this bus' });
-    expect(alert.textContent).toContain('The school office has not seen it yet.');
+    expect(alert.textContent).toContain('The school office has seen it and is responding.');
     expect(screen.getByRole('link', { name: 'Call 112' }).getAttribute('href')).toBe('tel:112');
     await userEvent.selectOptions(screen.getByLabelText('Language'), 'hi');
     expect(screen.getByRole('alert', { name: 'इस बस में पैनिक बटन दबाया गया' })).toBeTruthy();

@@ -347,8 +347,9 @@ describe('Admin app', () => {
     expect(document.title).toBe('PANIC: DL01AB1234');
     expect(screen.getByText(/DL02CD5678: pressed time unknown/)).toBeTruthy();
 
+    expect(within(alert).getByText(/Acknowledging also alerts the crew of this trip/)).toBeTruthy();
     await userEvent.click(within(alert).getByRole('button', { name: 'Acknowledge' }));
-    expect(await within(alert).findByText(/Acknowledged by you at/)).toBeTruthy();
+    expect(await within(alert).findByText(/Acknowledged by you at .*The crew of this trip have been alerted/)).toBeTruthy();
     const close = within(alert).getByRole('button', { name: 'Close incident' }) as HTMLButtonElement;
     expect(close.disabled).toBe(true);
     await userEvent.selectOptions(within(alert).getByRole('combobox', { name: /Close as/ }), 'accidental');

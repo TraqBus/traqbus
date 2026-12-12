@@ -32,7 +32,7 @@ export function PanicBanner({ identity }: { identity: Identity }) {
       <h2 id="crew-panic" style={{ color: '#b91c1c', marginTop: 0 }}>{t('panic.title')}</h2>
       <p>{t('panic.body')}</p>
       <p>{t('panic.presses', { n: i.presses, time })}</p>
-      <p>{i.acknowledgedAt ? t('panic.seen') : t('panic.notSeen')}</p>
+      <p>{t('panic.seen')}</p>
       <a href="tel:112" style={{ display: 'inline-block', background: '#b91c1c', color: '#fff', padding: '10px 18px', borderRadius: 999, fontWeight: 700 }}>{t('panic.call112')}</a>
     </div>
   );
