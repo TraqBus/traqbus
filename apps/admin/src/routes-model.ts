@@ -1,5 +1,6 @@
 // Pure helpers for the route editor (no React), so they are unit tested directly.
 import type { Route, RouteStop } from './api.ts';
+import type { Msg } from './messages.ts';
 
 // A stop as edited: the location is one text field, because pasting "28.6139, 77.2090" from a
 // map app is how a school office will actually enter it.
@@ -27,14 +28,14 @@ export const toDraft = (r: Route): Draft => ({
 
 export const emptyDraft = (): Draft => ({ id: newId(), name: '', stops: [] });
 
-// Validates a draft into API stops, or returns the first problem in plain words.
-export function toStops(draft: Draft): { stops: RouteStop[] } | { problem: string } {
-  if (!draft.name.trim()) return { problem: 'Give the route a name.' };
+// Validates a draft into API stops, or returns the first problem as a message to translate.
+export function toStops(draft: Draft): { stops: RouteStop[] } | { problem: Msg } {
+  if (!draft.name.trim()) return { problem: { key: 'routes.problem.name' } };
   const stops: RouteStop[] = [];
   for (const [i, s] of draft.stops.entries()) {
-    if (!s.name.trim()) return { problem: `Stop ${i + 1} needs a name.` };
+    if (!s.name.trim()) return { problem: { key: 'routes.problem.stopName', vars: { n: i + 1 } } };
     const at = parseLocation(s.location);
-    if (!at) return { problem: `Stop ${i + 1} (${s.name.trim()}) needs a location like 28.6139, 77.2090.` };
+    if (!at) return { problem: { key: 'routes.problem.stopLocation', vars: { n: i + 1, name: s.name.trim() } } };
     stops.push({ id: s.id, name: s.name.trim(), ...at });
   }
   return { stops };
