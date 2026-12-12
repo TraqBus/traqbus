@@ -12,6 +12,8 @@ test('roster import: preview writes nothing, apply is all-or-nothing, re-import 
     INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude) VALUES
       ('s1','r1','p1',0,'Park Gate',12.9,77.5), ('s1','r1','p2',1,'Lake',12.91,77.5), ('s2','x1','z1',0,'Park Gate',1,1)`);
   const store = rosterImport(pool);
+  // As the admin app does: preview, then apply with the preview's fingerprint.
+  const importCsv = async (actor, csv) => store.run(actor, csv, true, (await store.run(actor, csv, false)).planHash);
   const disp = { userId: 'disp', schoolId: 's1', role: 'dispatcher' };
   const count = async (sql) => Number((await setup.query(sql)).rows[0].n);
 
@@ -21,7 +23,8 @@ test('roster import: preview writes nothing, apply is all-or-nothing, re-import 
   assert.equal(preview.applied, false);
   assert.equal(await count("SELECT count(*) n FROM students WHERE school_id = 's1'"), 1, 'preview writes nothing');
 
-  const applied = await store.run(disp, csv, true);
+  await assert.rejects(store.run(disp, csv, true), /Preview the file/);
+  const applied = await store.run(disp, csv, true, preview.planHash);
   assert.equal(applied.applied, true);
   const students = (await setup.query("SELECT id, roster_number FROM students WHERE school_id = 's1' ORDER BY roster_number")).rows;
   assert.deepEqual(students.map(s => s.roster_number), ['101', '102', '103']);
@@ -33,21 +36,29 @@ test('roster import: preview writes nothing, apply is all-or-nothing, re-import 
     ['+919123456789', '+919876543210']);
   assert.equal(await count("SELECT count(*) n FROM students WHERE school_id = 's2'"), 1, 'other school untouched');
 
-  const again = await store.run(disp, csv, true);
+  const again = await importCsv(disp, csv);
   assert.deepEqual(again.summary, { create: 0, update: 0, unchanged: 3, error: 0 }, 're-import is a no-op');
   assert.equal(await count("SELECT count(*) n FROM students WHERE school_id = 's1'"), 3);
 
   // One bad row: nothing is written, and the report says which line.
-  const bad = await store.run(disp, 'roll,phone\n104,9876543210\n105,123\n', true);
+  const bad = await importCsv(disp, 'roll,route,stop\n104,,\n105,Morning,Nowhere\n');
   assert.equal(bad.applied, false);
   assert.deepEqual(bad.rows.filter(r => r.action === 'error').map(r => r.line), [3]);
   assert.equal(await count("SELECT count(*) n FROM students WHERE school_id = 's1' AND roster_number = '104'"), 0, 'all or nothing');
 
-  // Phone column present but blank: contacts for that student are removed. No phone column: kept.
-  await store.run(disp, 'roll\n102\n', true);
+  // A blank phone cell or no phone column keeps contacts; a listed number replaces them.
+  await importCsv(disp, 'roll\n102\n');
+  await importCsv(disp, 'roll,phone\n102,\n');
   assert.equal(await count(`SELECT count(*) n FROM guardian_contacts WHERE student_id = '${id102}'`), 2);
-  await store.run(disp, 'roll,phone\n102,\n', true);
-  assert.equal(await count(`SELECT count(*) n FROM guardian_contacts WHERE student_id = '${id102}'`), 0);
+  await importCsv(disp, 'roll,phone\n102,9000000001\n');
+  assert.equal(await count(`SELECT count(*) n FROM guardian_contacts WHERE student_id = '${id102}'`), 1);
+
+  // The roster changed between preview and apply: refused, nothing unreviewed is written.
+  const drift = 'roll\n200\n201\n';
+  const seen = await store.run(disp, drift, false);
+  await setup.query("INSERT INTO students (school_id, id, roster_number) VALUES ('s1', 'stu_new', '200')");
+  await assert.rejects(store.run(disp, drift, true, seen.planHash), /changed since your preview/);
+  assert.equal(await count("SELECT count(*) n FROM students WHERE school_id = 's1' AND roster_number = '201'"), 0);
 
   await assert.rejects(store.run({ userId: 'crew', schoolId: 's1', role: 'crew' }, csv, false), /not allowed/);
 
@@ -64,7 +75,8 @@ test('roster import: 5000 rows apply within a few seconds', async t => {
   await setup.query(`INSERT INTO schools VALUES ('s1'); INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','disp','dispatcher')`);
   const csv = 'roll,phone\n' + Array.from({ length: 5000 }, (_, i) => `R${i},9${String(100000000 + i)}`).join('\n');
   const started = Date.now();
-  const result = await rosterImport(pool).run({ userId: 'disp', schoolId: 's1', role: 'dispatcher' }, csv, true);
+  const store = rosterImport(pool), actor = { userId: 'disp', schoolId: 's1', role: 'dispatcher' };
+  const result = await store.run(actor, csv, true, (await store.run(actor, csv, false)).planHash);
   const ms = Date.now() - started;
   assert.equal(result.summary.create, 5000);
   assert.ok(ms < 5_000, `took ${ms} ms`);

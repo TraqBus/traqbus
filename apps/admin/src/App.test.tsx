@@ -276,10 +276,10 @@ describe('Admin app', () => {
   });
 
   it('imports a roster CSV: preview, problems block, apply reloads the roster', async () => {
-    const report = (apply: boolean, error = 0) => ({ applied: apply && !error, notInFile: 1,
+    const report = (apply: boolean, error = 0) => ({ applied: apply && !error, notInFile: 1, phonesRemoved: 0, planHash: 'h'.repeat(64),
       summary: { create: 1, update: 0, unchanged: 1, error },
-      rows: error ? [{ line: 3, roll: '9', action: 'error', errors: ['"123" is not a 10-digit Indian mobile number.'], changes: [] }]
-        : [{ line: 2, roll: '8', action: 'create', errors: [], changes: ['New student'] }] });
+      rows: error ? [{ line: 3, roll: '9', action: 'error', errors: ['"123" is not a 10-digit Indian mobile number.'], warnings: [], changes: [] }]
+        : [{ line: 2, roll: '8', action: 'create', errors: [], warnings: [], changes: ['New student'] }] });
     let bad = true;
     const calls = api({ ...base, 'POST /v1/roster/import': (init?: RequestInit) => ({ body: report(JSON.parse(String(init?.body)).apply, bad ? 1 : 0) }) });
     render(<App />);
@@ -295,6 +295,7 @@ describe('Admin app', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Import 1 student' }));
     expect(await screen.findByText('Imported. 1 added, 0 updated.')).toBeTruthy();
     expect(calls.filter(c => c.url.includes('/v1/roster/import')).map(c => (c.body as { apply: boolean }).apply)).toEqual([false, false, true]);
+    expect((calls.filter(c => c.url.includes('/v1/roster/import')).at(-1)?.body as { planHash: string }).planHash).toBe('h'.repeat(64));
     await waitFor(() => expect(calls.filter(c => c.url.startsWith('/v1/students')).length).toBe(before + 1));
   });
 

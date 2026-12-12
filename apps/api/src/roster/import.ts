@@ -3,13 +3,13 @@
 // carried out in one transaction: every valid row or none. Students are added and matched by roll
 // number and never deleted; stop assignments are set for the routes named; guardian phones are
 // replaced per student only when the file has phone columns.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Authenticate } from '../auth.ts';
 import type { SchoolActor } from '../trips/trip.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import { readBody, respond } from '../trips/http.ts';
-import { planImport, type Existing, type Plan } from './plan.ts';
+import { nameKey, planImport, type Existing, type Plan } from './plan.ts';
 
 // 5000 rows of roll, two route/stop pairs and two phones fit well within 2 MB.
 export const IMPORT_BODY_LIMIT = 2_097_152;
@@ -30,7 +30,7 @@ async function load(db: Pool | PoolClient, schoolId: string): Promise<Existing> 
     const route = byRoute.get(r.route_id) ?? { name: r.route_name, stops: new Map(), dupStop: new Set() };
     byRoute.set(r.route_id, route);
     if (r.stop_id && r.stop_name) {
-      const k = r.stop_name.trim().toLowerCase();
+      const k = nameKey(r.stop_name);
       if (route.stops.has(k)) route.dupStop.add(k); else route.stops.set(k, r.stop_id);
     }
   }
@@ -38,7 +38,7 @@ async function load(db: Pool | PoolClient, schoolId: string): Promise<Existing> 
   for (const [id, r] of byRoute) {
     // Two stops with one name on a route cannot be told apart by name: leave that name unmatched.
     for (const k of r.dupStop) r.stops.delete(k);
-    const k = r.name.trim().toLowerCase();
+    const k = nameKey(r.name);
     routeMap.set(k, routeMap.has(k) ? 'ambiguous' : { id, stops: r.stops });
   }
   const contacts = new Map<string, Set<string>>();
@@ -51,16 +51,20 @@ async function load(db: Pool | PoolClient, schoolId: string): Promise<Existing> 
   };
 }
 
-export type ImportResult = Omit<Plan, 'apply'> & { applied: boolean };
+// planHash: a fingerprint of the report the dispatcher saw. Apply must send it back, and is refused
+// if the plan is different now (someone changed the roster in between), so nothing unreviewed is written.
+export type ImportResult = Omit<Plan, 'apply'> & { applied: boolean; planHash: string };
+const hashOf = (p: Omit<Plan, 'apply'>) => createHash('sha256').update(JSON.stringify([p.rows, p.notInFile, p.phonesRemoved])).digest('hex');
 
 export function rosterImport(pool: Pool) {
   return {
-    async run(actor: SchoolActor, csv: string, apply: boolean): Promise<ImportResult> {
+    async run(actor: SchoolActor, csv: string, apply: boolean, expectedHash?: string): Promise<ImportResult> {
       if (actor.role !== 'dispatcher') throw new TripProblem(403, 'Action not allowed');
       if (!apply) {
         const { apply: _, ...report } = planImport(csv, await load(pool, actor.schoolId));
-        return { ...report, applied: false };
+        return { ...report, applied: false, planHash: hashOf(report) };
       }
+      if (!expectedHash) throw new TripProblem(400, 'Preview the file before importing it');
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -71,7 +75,11 @@ export function rosterImport(pool: Pool) {
         // Nothing is written if any row has an error: the dispatcher fixes the file and retries.
         if (plan.fileError || plan.summary.error > 0) {
           await client.query('ROLLBACK');
-          return { ...report, applied: false };
+          return { ...report, applied: false, planHash: hashOf(report) };
+        }
+        if (hashOf(report) !== expectedHash) {
+          await client.query('ROLLBACK');
+          throw new TripProblem(409, 'The roster changed since your preview. Preview the file again.');
         }
         // Set-based writes (one statement each), so a 5000-row file is a handful of round trips.
         const ids = rows.map(r => r.studentId ?? newStudentId());
@@ -107,11 +115,12 @@ export function rosterImport(pool: Pool) {
           }
         }
         await client.query('COMMIT');
-        return { ...report, applied: true };
+        return { ...report, applied: true, planHash: hashOf(report) };
       } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
-        // A roll number added by a concurrent request between plan and insert.
-        if ((error as { code?: string }).code === '23505') throw new TripProblem(409, 'The roster changed during the import. Preview again.');
+        // A concurrent change between plan and write (a roll number added, a stop removed by a route edit).
+        const code = (error as { code?: string }).code;
+        if (code === '23505' || code === '23503') throw new TripProblem(409, 'The roster changed during the import. Preview the file again.');
         throw error;
       } finally {
         client.release();
@@ -127,9 +136,11 @@ export function rosterImportHttp(store: RosterImport, authenticate: Authenticate
       const actor = await authenticate(request);
       if (!actor) return respond(401, { error: 'Sign-in required' });
       if (request.method !== 'POST') return respond(405, { error: 'Method not allowed' });
-      const { csv, apply = false } = await readBody(request, IMPORT_BODY_LIMIT);
-      if (typeof csv !== 'string' || typeof apply !== 'boolean') throw new TripProblem(400, 'Send csv as text and apply as true or false');
-      return respond(200, await store.run(actor, csv, apply));
+      const { csv, apply = false, planHash } = await readBody(request, IMPORT_BODY_LIMIT);
+      if (typeof csv !== 'string' || typeof apply !== 'boolean' || (planHash !== undefined && (typeof planHash !== 'string' || !/^[0-9a-f]{64}$/.test(planHash)))) {
+        throw new TripProblem(400, 'Send csv as text, apply as true or false, and the planHash from the preview');
+      }
+      return respond(200, await store.run(actor, csv, apply, planHash));
     } catch (error) {
       if (error instanceof TripProblem) return respond(error.status, { error: error.message });
       reportError(error);

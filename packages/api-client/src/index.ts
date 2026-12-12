@@ -28,8 +28,8 @@ export type Snapshot = { status: TripStatus; freshness: Freshness; latest: Lates
   attendance?: { state: AttendanceState; at: number } | null };
 export type MarkKind = AttendanceState | 'cleared';
 export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState | null; at: number | null };
-export type ImportRow = { line: number; roll: string; action: 'create' | 'update' | 'unchanged' | 'error'; errors: string[]; changes: string[] };
-export type ImportReport = { applied: boolean; fileError?: string; notInFile: number; rows: ImportRow[];
+export type ImportRow = { line: number; roll: string; action: 'create' | 'update' | 'unchanged' | 'error'; errors: string[]; warnings: string[]; changes: string[] };
+export type ImportReport = { applied: boolean; planHash: string; fileError?: string; notInFile: number; phonesRemoved: number; rows: ImportRow[];
   summary: { create: number; update: number; unchanged: number; error: number } };
 export type Mark = { studentId: string; kind: MarkKind; recordedAt: number; clientEventId: string; source?: 'manual' | 'qr' };
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
@@ -100,7 +100,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     endTrip: (s: Session, tripId: string, captureSession: string, finalSequence: number) =>
       json<EndResult>(s, `${trip(tripId)}/end`, 'POST', { captureSession, finalSequence }),
     // Roster CSV import (dispatcher). apply false previews; apply true writes only if no row has an error.
-    importRoster: (s: Session, csv: string, apply: boolean) => json<ImportReport>(s, '/v1/roster/import', 'POST', { csv, apply }),
+    // Apply sends back the preview's planHash; the server refuses (409) if the plan changed since.
+    importRoster: (s: Session, csv: string, apply: boolean, planHash?: string) => json<ImportReport>(s, '/v1/roster/import', 'POST', { csv, apply, planHash }),
     // Boarding marks (trip crew marks; crew and dispatchers read). Retry a failed mark with the same clientEventId.
     listAttendance: async (s: Session, tripId: string) => (await json<{ students: AttendanceRow[] }>(s, `${trip(tripId)}/attendance`)).students,
     markAttendance: (s: Session, tripId: string, mark: Mark) =>

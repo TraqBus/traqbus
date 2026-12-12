@@ -25,7 +25,7 @@ export const revokeDevice = (id: Identity, vehicleId: string, deviceId: string) 
 export type { DeviceKind, FleetDevice, Vehicle } from '../../../packages/api-client/src/index.ts';
 import type { DeviceKind } from '../../../packages/api-client/src/index.ts';
 export const listRoster = (id: Identity) => client.listRoster(id);
-export const importRoster = (id: Identity, csv: string, apply: boolean) => client.importRoster(id, csv, apply);
+export const importRoster = (id: Identity, csv: string, apply: boolean, planHash?: string) => client.importRoster(id, csv, apply, planHash);
 export const listRoutes = (id: Identity) => client.listRoutes(id);
 export const putRoute = (id: Identity, routeId: string, edit: RouteEdit) => client.putRoute(id, routeId, edit);
 export const deleteRoute = (id: Identity, routeId: string) => client.deleteRoute(id, routeId);
