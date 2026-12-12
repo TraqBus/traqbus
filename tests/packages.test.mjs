@@ -176,6 +176,8 @@ test('languageAction: server choice wins, a local choice is uploaded, otherwise 
   assert.equal(languageAction('en', true), 'adopt');
   assert.equal(languageAction(null, true), 'upload');
   assert.equal(languageAction(null, false), 'ask');
+  assert.equal(languageAction('en', true, true), 'upload', 'a failed save is retried, not overwritten');
+  assert.equal(languageAction('en', false, true), 'adopt', 'nothing chosen here to protect');
 });
 
 test('push copy in Hindi keeps the stop name and minutes', async () => {

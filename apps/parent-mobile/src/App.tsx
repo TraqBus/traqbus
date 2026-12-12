@@ -202,11 +202,11 @@ export default function App() {
 }
 
 function Home() {
-  const { t, lang, chosen, setLang } = useLang();
+  const { t, lang, chosen, unsynced, setLang, adopt, synced } = useLang();
   // Asked once, in both languages, when the parent has never chosen (#117).
   const [askLang, setAskLang] = useState(false);
-  const latest = useRef({ lang, chosen });
-  latest.current = { lang, chosen };
+  const latest = useRef({ lang, chosen, unsynced });
+  latest.current = { lang, chosen, unsynced };
   const [school, setSchool] = useState('school-a');
   const [user, setUser] = useState('guardian-a1');
   const [students, setStudents] = useState<Student[] | null>(null);
@@ -228,15 +228,18 @@ function Home() {
     }
   }, [school, user]);
 
+  // Saved locally either way; a failed save stays marked and is sent again on the next load.
+  const upload = (l: Lang) => void api.setLanguage(guardianSession(school, user), l).then(() => synced(l), () => {});
   const chooseLang = (next: Lang) => {
     setLang(next);
     setAskLang(false);
-    void api.setLanguage(guardianSession(school, user), next).catch(() => {}); // saved locally either way
+    upload(next);
   };
   const onServerLanguage = (server: Lang | null) => {
-    const action = languageAction(server, latest.current.chosen);
-    if (action === 'adopt' && server) setLang(server);
-    else if (action === 'upload') void api.setLanguage(guardianSession(school, user), latest.current.lang).catch(() => {});
+    const { lang: here, chosen: chosenHere, unsynced: pending } = latest.current;
+    const action = languageAction(server, chosenHere, pending);
+    if (action === 'adopt' && server) adopt(server);
+    else if (action === 'upload') upload(here);
     else if (action === 'ask') setAskLang(true);
   };
 

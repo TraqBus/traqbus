@@ -3,9 +3,11 @@
 import { ApiError, type Snapshot } from './index.ts';
 import { locale, translator, type Lang, type Msg } from '../../i18n/src/index.ts';
 
-// The server's language wins when set (every switch is saved there, so it follows the parent across
-// devices). Unset: send a choice already made on this device, else ask once.
-export function languageAction(server: Lang | null, chosenHere: boolean): 'adopt' | 'upload' | 'ask' {
+// A choice made on this device that never reached the server (a save failed offline) is sent again,
+// not overwritten. Otherwise the server's language wins when set (every switch is saved there, so
+// it follows the parent across devices). Unset: send a choice already made here, else ask once.
+export function languageAction(server: Lang | null, chosenHere: boolean, unsynced = false): 'adopt' | 'upload' | 'ask' {
+  if (chosenHere && unsynced) return 'upload';
   return server ? 'adopt' : chosenHere ? 'upload' : 'ask';
 }
 

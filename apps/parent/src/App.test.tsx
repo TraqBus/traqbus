@@ -166,4 +166,15 @@ describe('Parent viewer', () => {
     expect(JSON.parse(String(calls.find(c => c.init?.method === 'PUT')?.init?.body))).toEqual({ language: 'hi' });
     expect(screen.queryByText('Which language do you prefer? You can change it any time.')).toBeNull();
   });
+
+  it('a switch that failed to save is sent again on the next load, not undone by the server', async () => {
+    localStorage.setItem('traqbus.lang', 'hi');
+    localStorage.setItem('traqbus.lang.unsynced', '1');
+    const calls = api({ '/v1/students': students, '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, language: 'hi' } : { ...prefs, language: 'en' }) });
+    render(<LangProvider><App /></LangProvider>);
+    await vi.waitFor(() => expect(calls.some(c => c.init?.method === 'PUT')).toBe(true));
+    expect(JSON.parse(String(calls.find(c => c.init?.method === 'PUT')?.init?.body))).toEqual({ language: 'hi' });
+    expect(screen.getByText('आपके बच्चे की बस')).toBeTruthy();
+    await vi.waitFor(() => expect(localStorage.getItem('traqbus.lang.unsynced')).toBeNull());
+  });
 });

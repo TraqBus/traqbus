@@ -80,20 +80,23 @@ export function App() {
   const [childrenLoading, setChildrenLoading] = useState(true);
   // Ticks while a trip is shown, so the ETA counts down and the client staleness guard applies.
   const [now, setNow] = useState(Date.now());
-  const { lang, t, chosen, setLang } = useLang();
+  const { lang, t, chosen, unsynced, setLang, adopt, synced } = useLang();
   // Asked once, in both languages, when the parent has never chosen (#117).
   const [askLang, setAskLang] = useState(false);
-  const latest = useRef({ lang, chosen });
-  latest.current = { lang, chosen };
+  const latest = useRef({ lang, chosen, unsynced });
+  latest.current = { lang, chosen, unsynced };
+  // Saved locally either way; a failed save stays marked and is sent again on the next load.
+  const upload = (l: Lang) => void setLanguage(identity, l).then(() => synced(l), () => {});
   function chooseLang(next: Lang) {
     setLang(next);
     setAskLang(false);
-    void setLanguage(identity, next).catch(() => {}); // saved locally either way; retried on the next switch
+    upload(next);
   }
   function onServerLanguage(server: Lang | null) {
-    const action = languageAction(server, latest.current.chosen);
-    if (action === 'adopt' && server) setLang(server);
-    else if (action === 'upload') void setLanguage(identity, latest.current.lang).catch(() => {});
+    const { lang: here, chosen: chosenHere, unsynced: pending } = latest.current;
+    const action = languageAction(server, chosenHere, pending);
+    if (action === 'adopt' && server) adopt(server);
+    else if (action === 'upload') upload(here);
     else if (action === 'ask') setAskLang(true);
   }
   useEffect(() => {
