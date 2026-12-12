@@ -142,3 +142,30 @@ test('attendanceLine: boarded, dropped, absent, unmarked', async () => {
   assert.match(attendanceLine({ ...base, attendance: { state: 'dropped', at: Date.now() } }), /^Got off the bus at .+\.$/);
   assert.equal(attendanceLine({ ...base, attendance: { state: 'absent', at: 1 } }), 'Marked absent for this trip by the bus crew.');
 });
+
+test('i18n: every Hindi key exists, placeholders match, language picked from preferences', async () => {
+  const { translator, pickLang } = await import('../packages/i18n/src/index.ts');
+  const src = (await import('node:fs')).readFileSync(new URL('../packages/i18n/src/index.ts', import.meta.url), 'utf8');
+  const keys = [...src.matchAll(/^\s+'([a-z]+\.[A-Za-z]+)': /gm)].map(m => m[1]);
+  const unique = [...new Set(keys)];
+  const en = translator('en'), hi = translator('hi');
+  for (const key of unique) {
+    const vars = name => [...name.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
+    assert.deepEqual(vars(hi(key)), vars(en(key)), `placeholders differ for ${key}`);
+    assert.ok(!/[—–]/.test(en(key) + hi(key)), `no dashes in ${key}`);
+  }
+  assert.equal(en('stop.about', { n: 8, stop: 'Park Gate' }), 'About 8 min to Park Gate');
+  assert.equal(hi('stop.about', { n: 8, stop: 'Park Gate' }), 'Park Gate तक करीब 8 मिनट');
+  assert.equal(en('stop.about', { n: 8 }), 'About 8 min to {stop}', 'a missing variable stays visible');
+  assert.equal(pickLang(['hi-IN', 'en-US']), 'hi');
+  assert.equal(pickLang(['ta-IN', 'en-GB']), 'en');
+  assert.equal(pickLang([undefined, 'fr']), 'en');
+});
+
+test('present: Hindi lines for stop and attendance', async () => {
+  const { stopLine, attendanceLine, leadLabel } = await import('../packages/api-client/src/present.ts');
+  const base = { status: 'active', freshness: 'fresh', latest: null, stop: { id: 'p', name: 'Park Gate' }, eta: { etaSeconds: 480, basis: 'route' } };
+  assert.equal(stopLine(base, 0, 0, 'hi'), 'Park Gate तक करीब 8 मिनट');
+  assert.equal(leadLabel(10, 'hi'), '10 मिनट');
+  assert.match(attendanceLine({ ...base, attendance: { state: 'boarded', at: Date.now() } }, 'hi'), /^बस में सवार हैं। सवार होने का समय: .+।$/);
+});

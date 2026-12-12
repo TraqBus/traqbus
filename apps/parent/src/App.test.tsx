@@ -39,10 +39,19 @@ describe('Parent viewer', () => {
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
 
     expect(await screen.findByText('Live')).toBeTruthy();
-    expect(await screen.findByText(/Trip is active/)).toBeTruthy();
+    expect(await screen.findByText('Trip in progress.')).toBeTruthy();
     expect(await screen.findByText(/received 5s ago/)).toBeTruthy();
     expect(await screen.findByText('About 8 min to Park Gate')).toBeTruthy();
     expect(await screen.findByText(/^On the bus\. Boarded at/)).toBeTruthy();
+
+    // Switch to Hindi: the same view reads in Hindi, and the choice is remembered.
+    await userEvent.selectOptions(screen.getByLabelText('Language'), 'hi');
+    expect(await screen.findByText('लाइव')).toBeTruthy();
+    expect(screen.getByText('Park Gate तक करीब 8 मिनट')).toBeTruthy();
+    expect(screen.getByText(/^बस में सवार हैं।/)).toBeTruthy();
+    expect(localStorage.getItem('traqbus.lang')).toBe('hi');
+    expect(document.documentElement.lang).toBe('hi');
+    localStorage.removeItem('traqbus.lang');
   });
 
   it('shows a completed trip without a live "received ago" line', async () => {

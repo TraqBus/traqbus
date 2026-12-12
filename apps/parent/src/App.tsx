@@ -2,6 +2,14 @@ import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
 import { attendanceLine, CLIENT_STALE_MS, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { isLang, LANGS, pickLang, translator, type Key, type Lang, type T } from '../../../packages/i18n/src/index.ts';
+
+// The reader's language: their saved choice, else the browser's preference (#117).
+const LANG_KEY = 'traqbus.lang';
+function initialLang(): Lang {
+  const saved = globalThis.localStorage?.getItem(LANG_KEY);
+  return isLang(saved) ? saved : pickLang(globalThis.navigator?.languages ?? []);
+}
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
 function shownFreshness(snapshot: Snapshot, fetchedAt: number, now: number): Freshness {
@@ -13,7 +21,7 @@ function StopLine({ text }: { text: string | null }) {
 }
 
 // How early the bus-near alert comes. Loads the saved value; saving is immediate.
-function AlertLead({ identity }: { identity: Identity }) {
+function AlertLead({ identity, t, lang }: { identity: Identity; t: T; lang: Lang }) {
   const [prefs, setPrefs] = useState<{ leadMinutes: number; options: number[] } | null>(null);
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -27,8 +35,8 @@ function AlertLead({ identity }: { identity: Identity }) {
   if (loadFailed) {
     return (
       <p role="status" style={{ marginTop: 16, color: '#6b7280' }}>
-        Alert timing is unavailable right now.{' '}
-        <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button>
+        {t('alert.unavailable')}{' '}
+        <button type="button" onClick={() => setAttempt(n => n + 1)}>{t('action.retry')}</button>
       </p>
     );
   }
@@ -44,23 +52,23 @@ function AlertLead({ identity }: { identity: Identity }) {
   }
   return (
     <section aria-label="Alert timing" style={{ marginTop: 16 }}>
-      <label>Alert me{' '}
+      <label>{t('alert.prompt')}{' '}
         <select value={prefs.leadMinutes} onChange={e => void choose(Number(e.target.value))} disabled={state === 'saving'}>
-          {prefs.options.map(m => <option key={m} value={m}>{leadLabel(m)}</option>)}
-        </select>{' '}before the bus reaches the stop
+          {prefs.options.map(m => <option key={m} value={m}>{leadLabel(m, lang)}</option>)}
+        </select>
       </label>
       <span role="status" style={{ marginLeft: 8, color: state === 'failed' ? '#b91c1c' : '#6b7280' }}>
-        {state === 'saved' ? 'Saved' : state === 'failed' ? 'Could not save, try again' : ''}
+        {state === 'saved' ? t('status.saved') : state === 'failed' ? t('status.couldNotSave') : ''}
       </span>
     </section>
   );
 }
 
-const FRESHNESS: Record<Freshness, { label: string; color: string }> = {
-  fresh: { label: 'Live', color: '#065f46' },
-  stale: { label: 'Delayed — last heard a while ago', color: '#92400e' },
-  unavailable: { label: 'Not reporting yet', color: '#6b7280' },
-  completed: { label: 'Trip completed', color: '#374151' },
+const FRESHNESS: Record<Freshness, { label: Key; color: string }> = {
+  fresh: { label: 'fresh.fresh', color: '#065f46' },
+  stale: { label: 'fresh.stale', color: '#92400e' },
+  unavailable: { label: 'fresh.unavailable', color: '#6b7280' },
+  completed: { label: 'fresh.completed', color: '#374151' },
 };
 
 export function App() {
@@ -78,6 +86,10 @@ export function App() {
   const [childrenLoading, setChildrenLoading] = useState(true);
   // Ticks while a trip is shown, so the ETA counts down and the client staleness guard applies.
   const [now, setNow] = useState(Date.now());
+  const [lang, setLang] = useState<Lang>(initialLang);
+  const t = translator(lang);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  function chooseLang(next: Lang) { setLang(next); globalThis.localStorage?.setItem(LANG_KEY, next); }
   useEffect(() => {
     if (!view || view === 'no-trip') return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -135,7 +147,12 @@ export function App() {
 
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
-      <h1>Your child's bus</h1>
+      <h1>{t('app.title')}</h1>
+      <label style={{ float: 'right', marginTop: -48 }}>{t('lang.label')}{' '}
+        <select value={lang} onChange={e => chooseLang(e.target.value as Lang)}>
+          {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
+        </select>
+      </label>
 
       <SchoolPicker />
       {import.meta.env.DEV && (
@@ -150,32 +167,32 @@ export function App() {
       <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error}</p>
 
       <section aria-label="Child and date">
-        <label>Child{' '}
+        <label>{t('child.label')}{' '}
           <select value={selected} onChange={e => setSelected(e.target.value)} aria-label="Select child" disabled={childrenLoading}>
-            {childrenLoading && <option value="">Loading children…</option>}
+            {childrenLoading && <option value="">{t('children.loading')}</option>}
             {(children ?? []).map(child => <option key={child.studentId} value={child.studentId}>{child.studentId} (#{child.rosterNumber})</option>)}
           </select>
         </label>{' '}
-        <label>Date <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} /></label>{' '}
-        <button type="button" onClick={viewTrip} disabled={loading || !selected}>{loading ? 'Loading…' : "View today's trip"}</button>
-        {children && children.length === 0 && <p>No children are linked to this account.</p>}
+        <label>{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} /></label>{' '}
+        <button type="button" onClick={viewTrip} disabled={loading || !selected}>{loading ? t('status.loading') : t('trip.view')}</button>
+        {children && children.length === 0 && <p>{t('children.none')}</p>}
       </section>
 
-      <AlertLead identity={identity} />
+      <AlertLead identity={identity} t={t} lang={lang} />
 
       <section aria-label="Trip status" aria-live="polite" style={{ marginTop: 24 }}>
-        {view === 'no-trip' && <p>No trip for your child on {serviceDate}.</p>}
+        {view === 'no-trip' && <p>{t('trip.noneOn', { date: serviceDate })}</p>}
         {view && view !== 'no-trip' && (
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
             <p style={{ margin: 0, fontWeight: 600, color: FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].color }}>
-              {FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label}
+              {t(FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label)}
             </p>
-            <p style={{ margin: '6px 0 0', color: '#6b7280' }}>Trip is {view.snapshot.status}.</p>
-            <StopLine text={attendanceLine(view.snapshot)} />
-            <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt))} />
+            <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t(`trip.${view.snapshot.status}`)}</p>
+            <StopLine text={attendanceLine(view.snapshot, lang)} />
+            <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt), lang)} />
             {view.snapshot.latest && view.snapshot.freshness !== 'completed' && (
               <p style={{ margin: '6px 0 0', color: '#6b7280' }}>
-                Last position received {Math.round(view.snapshot.latest.receiveAgeMs / 1000)}s ago.
+                {t('trip.lastPosition', { n: Math.round(view.snapshot.latest.receiveAgeMs / 1000) })}
               </p>
             )}
           </div>

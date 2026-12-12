@@ -7,11 +7,25 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0B0F14",
-    "ios": { "bundleIdentifier": "tech.traqbus.parent", "supportsTablet": false },
-    "android": { "package": "tech.traqbus.parent", "permissions": ["POST_NOTIFICATIONS"] },
+    "ios": {
+      "bundleIdentifier": "tech.traqbus.parent",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "tech.traqbus.parent",
+      "permissions": [
+        "POST_NOTIFICATIONS"
+      ]
+    },
     "plugins": [
       "@maplibre/maplibre-react-native",
-      ["expo-notifications", { "color": "#38E8B0" }]
+      [
+        "expo-notifications",
+        {
+          "color": "#38E8B0"
+        }
+      ],
+      "expo-localization"
     ]
   }
 }
