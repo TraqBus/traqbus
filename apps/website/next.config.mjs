@@ -2,6 +2,8 @@
 /** @type {import('next').NextConfig} */
 const config = {
   output: 'export',
+  // /hi/ is written as hi/index.html, so any static host serves it without rewrites.
+  trailingSlash: true,
   images: { unoptimized: true },
   poweredByHeader: false,
   reactStrictMode: true,
