@@ -1,6 +1,11 @@
 # 0012: Boarding and drop-off marks
 
-Status: proposed 2026-12-09. Built in #115; approval pending the Head of Engineering.
+Status: approved 2026-12-12 by the Head of Engineering (60 second hold kept). Built in #115.
+
+Related request at approval: the bus-near alert should reach parents about 10 to 15 minutes before
+the bus reaches their stop, and parents should be able to choose it by distance from the stop as
+well as by time. Lead times of 5 to 30 minutes are already a parent choice (ADR 0010); the
+distance option is tracked separately.
 
 ## Context
 

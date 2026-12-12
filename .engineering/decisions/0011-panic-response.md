@@ -1,6 +1,6 @@
 # 0011: Panic button response
 
-Status: proposed, awaiting Head of Engineering.
+Status: approved 2026-12-12 by the Head of Engineering, with one change to point 2 (see Approval).
 
 ## Context
 
@@ -31,6 +31,14 @@ children.
 7. **Not an emergency service.** Schools are told in writing that Traqbus does not replace 112 or
    the state control room, and staff should call 112 for a real emergency.
 8. **Phone-only buses** (no hardware) get the same flow from an in-app crew SOS (not built).
+
+## Approval (2026-12-12)
+
+- Point 1 approved: dispatchers and that trip's crew only, never parents.
+- Point 2 changed: no automatic escalation timer for now. The crew decides whether to escalate
+  (for example to the transport in-charge or 112). Acknowledgement by a dispatcher is still recorded.
+  Revisit automatic escalation after the pilot, with real false-alarm rates.
+- Points 3 to 8 approved as proposed.
 
 ## Consequences
 
