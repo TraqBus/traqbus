@@ -53,6 +53,9 @@ const hasher = (key: string) => (code: string) => createHmac('sha256', key).upda
 const SELECT = `
   SELECT i.id, i.role, i.student_id AS "studentId", s.roster_number AS "rosterNumber", i.phone, i.name,
          CASE WHEN i.claimed_at IS NOT NULL THEN 'claimed' WHEN i.revoked_at IS NOT NULL THEN 'revoked'
+              -- Made by a dispatcher the school has since removed: no longer works (see claim).
+              WHEN NOT EXISTS (SELECT 1 FROM school_members m WHERE m.school_id = i.school_id AND m.user_id = i.created_by
+                AND m.role = 'dispatcher' AND m.revoked_at IS NULL) THEN 'revoked'
               WHEN i.expires_at <= now() THEN 'expired' ELSE 'pending' END AS status,
          i.created_at AS "createdAt", i.created_by AS "createdBy", i.expires_at AS "expiresAt",
          i.claimed_at AS "claimedAt", i.revoked_at AS "revokedAt"
@@ -117,19 +120,23 @@ export function invitationStore(pool: Pool, codeKey: string) {
     async bulk(actor: SchoolActor, studentIds?: string[], replacePending = false): Promise<{ invites: { invitation: Invitation; code: string }[] }> {
       requireDispatcher(actor);
       const made = await inTransaction(pool, async client => {
-        if (replacePending) {
-          await client.query(
-            `UPDATE invitations SET revoked_at = now(), revoked_by = $3
-             WHERE school_id = $1 AND role = 'guardian' AND claimed_at IS NULL AND revoked_at IS NULL
-               AND ($2::text[] IS NULL OR student_id = ANY($2))`, [actor.schoolId, studentIds ?? null, actor.userId]);
-        }
+        // Phones with a used invite are never reissued; with replacePending, pending ones are.
         const { rows: contacts } = await client.query<{ student_id: string; phone: string }>(
           `SELECT c.student_id, c.phone FROM guardian_contacts c
            WHERE c.school_id = $1 AND ($2::text[] IS NULL OR c.student_id = ANY($2))
              AND NOT EXISTS (SELECT 1 FROM invitations i
                WHERE i.school_id = c.school_id AND i.student_id = c.student_id AND i.phone = c.phone
-                 AND i.revoked_at IS NULL AND (i.claimed_at IS NOT NULL OR i.expires_at > now()))
-           ORDER BY c.student_id, c.phone LIMIT $3`, [actor.schoolId, studentIds ?? null, BULK_LIMIT]);
+                 AND i.revoked_at IS NULL AND (i.claimed_at IS NOT NULL OR (NOT $4 AND i.expires_at > now())))
+           ORDER BY c.student_id, c.phone LIMIT $3`, [actor.schoolId, studentIds ?? null, BULK_LIMIT, replacePending]);
+        if (replacePending && contacts.length) {
+          // Cancel exactly the pending invites being reissued, never more than are replaced.
+          await client.query(
+            `UPDATE invitations i SET revoked_at = now(), revoked_by = $2
+             FROM unnest($3::text[], $4::text[]) AS t(student_id, phone)
+             WHERE i.school_id = $1 AND i.student_id = t.student_id AND i.phone = t.phone
+               AND i.claimed_at IS NULL AND i.revoked_at IS NULL`,
+            [actor.schoolId, actor.userId, contacts.map(c => c.student_id), contacts.map(c => c.phone)]);
+        }
         const rows = contacts.map(c => ({ ...c, id: randomUUID(), code: newCode() }));
         if (rows.length) {
           await client.query(

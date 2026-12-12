@@ -53,7 +53,9 @@ request from that person; no session has to expire first. Other memberships the 
    WHERE school_id = '<school>' AND id IN ('<id>', ...) AND claimed_at IS NULL AND revoked_at IS NULL;
    ```
 
-   Removing a dispatcher needs no step here: codes they made stop working with them.
+   Removing a dispatcher cancels the codes they made (the school office list shows them as
+   cancelled). If they had printed slips that parents have not used yet, another dispatcher reissues
+   them: bulk invite with "replace pending".
 
 5. Check: a request made with that person's token now gets 401. From the apps, they see a "signed
    out" or "no access" screen on their next action.

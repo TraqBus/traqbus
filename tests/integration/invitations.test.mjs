@@ -201,6 +201,7 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
   const byTemp = (await as('temp', 's1', 'dispatcher')('POST', '/v1/invitations', { role: 'crew', name: 'Mahesh' })).body;
   await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'temp'");
   assert.equal((await claim('user_mahesh', byTemp.code)).body.reason, 'cancelled');
+  assert.equal((await disp('GET', '/v1/invitations')).body.invitations.find(i => i.id === byTemp.invitation.id).status, 'revoked', 'the office sees it as cancelled too');
 });
 
 test('invitations: bulk invites every roster phone without a live invite, once', async t => {
