@@ -17,3 +17,4 @@ Append each new decision here with its status. An accepted ADR records who appro
 - [ADR 0011 · Panic button response](0011-panic-response.md) · approved 2026-12-12; dispatchers and crew only, crew decides whether to escalate (no automatic timer for now), resolution.
 - [ADR 0012 · Boarding and drop-off marks](0012-boarding.md) · approved 2026-12-12; crew-only append-only marks with offline queue, guardian push on change to boarded or dropped, absent not pushed yet.
 - [ADR 0013 · Roster CSV import](0013-roster-import.md) · approved 2026-12-12; preview then all-or-nothing apply, matched by roll number, never deletes, guardian phones kept as contacts for invitations.
+- [ADR 0014 · Invitations and first sign-in](0014-invitations.md) · proposed 2026-12-12; dispatcher invites parent (student + roster phone) or crew (name), one-time 14-day code handed over by the school, claim maps the login and grants access in one transaction. Open: bind parents to a verified phone.

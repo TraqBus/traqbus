@@ -32,3 +32,12 @@ GRANT USAGE ON SEQUENCE notification_outbox_id_seq, notification_deliveries_id_s
 -- dispatchers. No DELETE; a trigger keeps resolved incidents and acknowledgements unchanged.
 GRANT SELECT, INSERT (school_id, id, vehicle_id, device_id, trip_id, latitude, longitude, last_latitude, last_longitude) ON panic_incidents TO traqbus_runtime;
 GRANT UPDATE (presses, last_press_at, last_latitude, last_longitude, acknowledged_at, acknowledged_by, resolved_at, resolved_by, resolution, note) ON panic_incidents TO traqbus_runtime;
+-- Invitations (ADR 0014): dispatchers create and revoke; a signed-in person claims one, which maps
+-- their login and grants the membership and guardian link. No DELETE; a trigger keeps the record.
+GRANT SELECT, INSERT (school_id, id, role, student_id, phone, name, code_hash, created_by, expires_at) ON invitations TO traqbus_runtime;
+GRANT UPDATE (claimed_at, claimed_by, revoked_at, revoked_by) ON invitations TO traqbus_runtime;
+GRANT INSERT (issuer, subject, user_id), UPDATE (disabled_at) ON identities TO traqbus_runtime; -- UPDATE: for FOR SHARE in the claim
+GRANT INSERT (school_id, user_id, role, display_name), UPDATE (revoked_at, display_name) ON school_members TO traqbus_runtime;
+-- DELETE: a removed parent re-invited for one child loses the links to the others (ADR 0014).
+-- A trigger stops this role adding or restoring dispatchers (016_invitations.sql).
+GRANT INSERT (school_id, student_id, guardian_id), DELETE ON guardian_links TO traqbus_runtime;
