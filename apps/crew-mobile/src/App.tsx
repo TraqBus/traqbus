@@ -5,6 +5,7 @@ import type { TripRow } from '../../../packages/api-client/src/index.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { PanicBanner } from './PanicBanner.tsx';
+import { askNotificationPermission } from './panicAlert.ts';
 import { ago } from './points.ts';
 import { Boarding } from './Boarding.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
@@ -169,6 +170,7 @@ function Home() {
       const trip: ActiveTrip = { tripId, captureSession, school, user, lastCapturedAt: 0, lastSentAt: null };
       await saveActiveTrip(trip);
       await startTracking(lang);
+      void askNotificationPermission(lang);
       setActive(trip);
     } catch (e) {
       setError(problem(e));

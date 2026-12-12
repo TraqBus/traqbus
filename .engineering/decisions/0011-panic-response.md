@@ -68,7 +68,11 @@ Built in the second slice:
   returns a small, read-only shape for crew. The crew apps check every 15 seconds on the trip
   screen, show a red banner (check the bus; you decide on the transport in-charge or 112; whether
   the school office has seen it) and a Call 112 button. The phone vibrates when a new incident
-  appears. This is in-app only: it reaches the crew while the trip screen is open.
+  appears. With the screen off, the background location task (which runs on every crew trip)
+  checks at most every 15 s after its upload, and posts a high-priority notification on a
+  "panic" channel. The channel vibrates and shows on the lock screen. One incident alerts once
+  across the banner and the notification. Notification permission is asked at trip start;
+  refusing it leaves the banner. Not yet verified on a real phone: see the pilot notice.
 
 Not built yet:
 - Dispatcher push or SMS. The alert reaches a dispatcher only while the school office app is

@@ -7,6 +7,7 @@ import * as TaskManager from 'expo-task-manager';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { DurableCapture } from '../../../packages/capture/src/durable.ts';
 import { api, crewSession } from './api.ts';
+import { checkPanic } from './panicAlert.ts';
 import { toPoints, type RawLocation } from './points.ts';
 import { loadActiveTrip, saveActiveTrip, sqliteFixStore, type ActiveTrip } from './store.ts';
 
@@ -66,6 +67,8 @@ TaskManager.defineTask<{ locations: RawLocation[] }>(LOCATION_TASK, async ({ dat
     if (points.length) await saveActiveTrip({ ...current, lastCapturedAt: points.at(-1)!.capturedAt });
   });
   await flush(trip).catch(() => 'blocked');
+  // Panic on this bus, with the screen off (ADR 0011). Never throws, and runs after the upload.
+  await checkPanic(trip);
 });
 
 export type PermissionState = 'granted' | 'foreground-only' | 'denied';
