@@ -169,7 +169,7 @@ describe('Parent viewer', () => {
 
   it('a switch that failed to save is sent again on the next load, not undone by the server', async () => {
     localStorage.setItem('traqbus.lang', 'hi');
-    localStorage.setItem('traqbus.lang.unsynced', '1');
+    localStorage.setItem('traqbus.lang.unsynced', 'school-a/guardian-a1');
     const calls = api({ '/v1/students': students, '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, language: 'hi' } : { ...prefs, language: 'en' }) });
     render(<LangProvider><App /></LangProvider>);
     await vi.waitFor(() => expect(calls.some(c => c.init?.method === 'PUT')).toBe(true));

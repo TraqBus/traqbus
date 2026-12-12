@@ -6,7 +6,8 @@ import { isLang, pickLang, translator, type Lang, type T } from '../../../packag
 
 const KEY = 'traqbus.lang';
 // Set while a choice made here has not yet been saved on the server, so a failed save (offline) is
-// retried instead of being overwritten by the server's older value.
+// retried instead of being overwritten by the server's older value. Holds the account (school and
+// user) the choice was made under: the server keeps one language per school membership.
 const UNSYNCED = 'traqbus.lang.unsynced';
 function read(key: string): string | null {
   try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; }
@@ -17,25 +18,25 @@ function write(key: string, value: string | null) {
 const saved = (): Lang | null => { const v = read(KEY); return isLang(v) ? v : null; };
 
 // chosen: the reader picked a language on this device (not just the browser default).
-// unsynced: that choice is not yet on the server. setLang(lang) is the reader's own choice;
-// adopt(lang) takes the server's value; synced(lang) records a successful save of lang.
-type Ctx = { lang: Lang; t: T; chosen: boolean; unsynced: boolean; setLang: (lang: Lang) => void; adopt: (lang: Lang) => void; synced: (lang: Lang) => void };
-const LangContext = createContext<Ctx>({ lang: 'en', t: translator('en'), chosen: false, unsynced: false, setLang: () => {}, adopt: () => {}, synced: () => {} });
+// unsyncedFor: the account whose choice is not yet on the server, if any. setLang(lang, account) is
+// the reader's own choice; adopt(lang) takes the server's value; synced(lang) records a save of lang.
+type Ctx = { lang: Lang; t: T; chosen: boolean; unsyncedFor: string | null; setLang: (lang: Lang, account: string) => void; adopt: (lang: Lang) => void; synced: (lang: Lang) => void };
+const LangContext = createContext<Ctx>({ lang: 'en', t: translator('en'), chosen: false, unsyncedFor: null, setLang: () => {}, adopt: () => {}, synced: () => {} });
 
 export function LangProvider({ children }: { children: ReactNode }) {
   const [chosen, setChosen] = useState(() => saved() !== null);
-  const [unsynced, setUnsynced] = useState(() => read(UNSYNCED) === '1');
+  const [unsyncedFor, setUnsyncedFor] = useState<string | null>(() => read(UNSYNCED));
   const [lang, setLangState] = useState<Lang>(() => saved() ?? pickLang(globalThis.navigator?.languages ?? []));
   const current = useRef(lang);
   current.current = lang;
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
   const value = useMemo<Ctx>(() => ({
-    lang, t: translator(lang), chosen, unsynced,
-    setLang: next => { setLangState(next); setChosen(true); setUnsynced(true); write(KEY, next); write(UNSYNCED, '1'); },
-    adopt: next => { setLangState(next); setChosen(true); setUnsynced(false); write(KEY, next); write(UNSYNCED, null); },
+    lang, t: translator(lang), chosen, unsyncedFor,
+    setLang: (next, account) => { setLangState(next); setChosen(true); setUnsyncedFor(account); write(KEY, next); write(UNSYNCED, account); },
+    adopt: next => { setLangState(next); setChosen(true); setUnsyncedFor(null); write(KEY, next); write(UNSYNCED, null); },
     // Only if the reader has not switched again since that save started.
-    synced: done => { if (done === current.current) { setUnsynced(false); write(UNSYNCED, null); } },
-  }), [lang, chosen, unsynced]);
+    synced: done => { if (done === current.current) { setUnsyncedFor(null); write(UNSYNCED, null); } },
+  }), [lang, chosen, unsyncedFor]);
   return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
 }
 

@@ -202,11 +202,11 @@ export default function App() {
 }
 
 function Home() {
-  const { t, lang, chosen, unsynced, setLang, adopt, synced } = useLang();
+  const { t, lang, chosen, unsyncedFor, setLang, adopt, synced } = useLang();
   // Asked once, in both languages, when the parent has never chosen (#117).
   const [askLang, setAskLang] = useState(false);
-  const latest = useRef({ lang, chosen, unsynced });
-  latest.current = { lang, chosen, unsynced };
+  const latest = useRef({ lang, chosen, unsyncedFor });
+  latest.current = { lang, chosen, unsyncedFor };
   const [school, setSchool] = useState('school-a');
   const [user, setUser] = useState('guardian-a1');
   const [students, setStudents] = useState<Student[] | null>(null);
@@ -231,13 +231,14 @@ function Home() {
   // Saved locally either way; a failed save stays marked and is sent again on the next load.
   const upload = (l: Lang) => void api.setLanguage(guardianSession(school, user), l).then(() => synced(l), () => {});
   const chooseLang = (next: Lang) => {
-    setLang(next);
+    setLang(next, `${school}/${user}`);
     setAskLang(false);
     upload(next);
   };
   const onServerLanguage = (server: Lang | null) => {
-    const { lang: here, chosen: chosenHere, unsynced: pending } = latest.current;
-    const action = languageAction(server, chosenHere, pending);
+    const { lang: here, chosen: chosenHere, unsyncedFor: pendingFor } = latest.current;
+    // A choice still waiting to be saved counts only for the account it was made under.
+    const action = languageAction(server, chosenHere, pendingFor === `${school}/${user}`);
     if (action === 'adopt' && server) adopt(server);
     else if (action === 'upload') upload(here);
     else if (action === 'ask') setAskLang(true);

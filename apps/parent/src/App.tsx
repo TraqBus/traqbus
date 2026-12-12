@@ -80,7 +80,9 @@ export function App() {
   const [childrenLoading, setChildrenLoading] = useState(true);
   // Ticks while a trip is shown, so the ETA counts down and the client staleness guard applies.
   const [now, setNow] = useState(Date.now());
-  const { lang, t, chosen, unsynced, setLang, adopt, synced } = useLang();
+  const { lang, t, chosen, unsyncedFor, setLang, adopt, synced } = useLang();
+  const account = `${identity.school}/${identity.user}`;
+  const unsynced = unsyncedFor === account;
   // Asked once, in both languages, when the parent has never chosen (#117).
   const [askLang, setAskLang] = useState(false);
   const latest = useRef({ lang, chosen, unsynced });
@@ -88,7 +90,7 @@ export function App() {
   // Saved locally either way; a failed save stays marked and is sent again on the next load.
   const upload = (l: Lang) => void setLanguage(identity, l).then(() => synced(l), () => {});
   function chooseLang(next: Lang) {
-    setLang(next);
+    setLang(next, account);
     setAskLang(false);
     upload(next);
   }
