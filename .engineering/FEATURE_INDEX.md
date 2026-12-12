@@ -10,6 +10,7 @@ Use the [coverage CSV](../base_docs/Traqbus_Architecture_Pack/Feature_Coverage.c
 | Guardian live bus view | F037 | Guardian experience · proposed |
 | Manual delay, delay reason | F122, F132 | Trip execution · optional in pilot |
 | Pickup/drop attendance | F008, F020 | Attendance · deferred module |
+| Panic button, SOS, emergency incident | | Incidents · [ADR 0011](decisions/0011-panic-response.md) · opened in [device ingest](../apps/api/src/devices/ingest.ts) (recordEvent) · [API](../apps/api/src/incidents/incidents.ts) · [school office panel](../apps/admin/src/PanicPanel.tsx) · [integration cases](../tests/integration/incidents.test.mjs). Crew notification, push/SMS and crew SOS pending. |
 
 When code lands, add links to each feature’s normal UI/route or command entry point, owning module, contract, and behavior test. Link the relevant ADR if the feature relies on a decision that may surprise a maintainer. Use one row per workflow rather than one row per field. Update links in the same change that moves or adds the entry point.
 

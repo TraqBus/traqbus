@@ -38,6 +38,11 @@ export type { Route, RouteEdit, RouteStop, StopAssignment, Student } from '../..
 import type { RouteEdit, StopAssignment } from '../../../packages/api-client/src/index.ts';
 
 export type { ImportReport, Membership } from '../../../packages/api-client/src/index.ts';
+export const listIncidents = (id: Identity) => client.listIncidents(id);
+export const acknowledgeIncident = (id: Identity, incidentId: string) => client.acknowledgeIncident(id, incidentId);
+export const resolveIncident = (id: Identity, incidentId: string, resolution: Resolution, note?: string) => client.resolveIncident(id, incidentId, resolution, note);
+export type { DelayedPanic, Incident, Resolution } from '../../../packages/api-client/src/index.ts';
+import type { Resolution } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).
 export const loadMemberships = async () =>
   (await client.memberships({ school: '', user: '', role: 'dispatcher' })).filter(m => m.role === 'dispatcher');

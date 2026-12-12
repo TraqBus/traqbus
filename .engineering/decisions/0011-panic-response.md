@@ -46,3 +46,27 @@ This needs an incident record (#97), dispatcher push and SMS, and a per-school e
 contact. SMS needs a provider (MSG91 or similar; DLT registration in India takes days). Until
 this is approved and built, a panic reaches only the state backend and our logs. The pilot
 schools must be told this plainly.
+
+## Implementation (first slice, PR on feat/panic-incidents)
+
+Built:
+- Incidents (migration 015). A live panic press opens one, or joins the vehicle's open
+  incident if that was last pressed within 10 minutes (point 5). It happens in the same
+  statement that stores the press, so neither is stored without the other. A press after
+  resolution opens a new incident.
+- Buffered presses are listed as delayed and never raised as live (point 4).
+- `GET /v1/incidents`, `POST .../acknowledge` and `POST .../resolve`, for dispatchers only
+  (point 3). Resolution is genuine, accidental or test, with an optional note.
+- The record is kept: no deletes, a resolved incident is never changed, and an acknowledgement
+  keeps its first person and time. A trigger enforces this; runtime grants are column-level.
+- School office app: a red alert at the top, checked every 10 seconds, with the bus in the tab
+  title. It has acknowledge and close controls, a last-position link and the 112 line (point 7),
+  in English and Hindi.
+
+Not built yet:
+- Notifying the trip's crew (point 1).
+- Dispatcher push or SMS. The alert reaches a dispatcher only while the school office app is
+  open. Schools must be told this plainly (see Consequences).
+- Our own on-call alert when nobody has acknowledged (point 6).
+- The crew SOS for phone-only buses (point 8).
+- Incident timeline (#97).

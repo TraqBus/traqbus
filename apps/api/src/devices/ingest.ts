@@ -84,14 +84,37 @@ export function deviceStore(pool: Pool) {
     touch,
 
     // Panic and health packets. A replayed (buffered) emergency is stored once.
+    // A new live panic also opens an incident for the dispatchers, or joins the vehicle's open one
+    // if it was last pressed within 10 minutes (ADR 0011). One statement, so the press and its
+    // incident commit together: a failure stores neither, no ACK is sent and the unit resends.
+    // A buffered panic is evidence only and opens nothing (ADR 0011, point 4).
     async recordEvent(deviceId: string, device: Device, event: DeviceEvent): Promise<boolean> {
-      const { rowCount } = await pool.query(
-        `INSERT INTO device_events (device_id, school_id, vehicle_id, kind, captured_at, live, latitude, longitude, fields)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         ON CONFLICT (device_id, captured_at) WHERE kind = 'emergency' DO NOTHING`,
-        [deviceId, device.schoolId, device.vehicleId, event.kind, event.capturedAt, event.live, event.latitude, event.longitude, event.fields],
+      const { rows } = await pool.query<{ stored: number }>(
+        `WITH ev AS (
+           INSERT INTO device_events (device_id, school_id, vehicle_id, kind, captured_at, live, latitude, longitude, fields)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           ON CONFLICT (device_id, captured_at) WHERE kind = 'emergency' DO NOTHING
+           RETURNING id
+         ), joined AS (
+           UPDATE panic_incidents SET presses = presses + 1, last_press_at = now(),
+             latitude = coalesce($7, latitude), longitude = coalesce($8, longitude)
+           WHERE $10::boolean AND EXISTS (SELECT 1 FROM ev) AND school_id = $2 AND vehicle_id = $3
+             AND resolved_at IS NULL AND last_press_at > now() - interval '10 minutes'
+           RETURNING id
+         ), opened AS (
+           INSERT INTO panic_incidents (school_id, id, vehicle_id, device_id, trip_id, latitude, longitude)
+           SELECT $2, gen_random_uuid(), $3, $1,
+             (SELECT t.id FROM trips t WHERE t.school_id = $2 AND t.vehicle_id = $3 AND t.status = 'active'
+              ORDER BY t.service_date DESC LIMIT 1),
+             $7, $8
+           WHERE $10::boolean AND EXISTS (SELECT 1 FROM ev) AND NOT EXISTS (SELECT 1 FROM joined)
+           RETURNING id
+         )
+         SELECT (SELECT count(*) FROM ev)::int AS stored, (SELECT count(*) FROM opened)::int AS opened`,
+        [deviceId, device.schoolId, device.vehicleId, event.kind, event.capturedAt, event.live, event.latitude, event.longitude, event.fields,
+          event.kind === 'emergency' && event.live],
       );
-      return (rowCount ?? 0) > 0;
+      return (rows[0]?.stored ?? 0) > 0;
     },
 
     async capture(entry: Capture) {
