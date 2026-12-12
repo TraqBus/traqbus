@@ -60,3 +60,13 @@ office, once with the app in front and once with it in a background tab. Time ho
 from the press to a call to the crew. If it takes more than 2 minutes, if nobody notices, or if the
 background-tab alert takes more than 60 seconds to appear, SMS to dispatchers becomes the next
 step, ahead of crew notification.
+
+## Invitations: before printing slips (ADR 0014)
+
+- Do not print parent slips until the parent app accepts codes and native sign-in works (#109).
+  Codes expire 14 days after they are made, not after they are handed out.
+- ADR 0014 question 1 (code only, code plus verified phone, or phone OTP with no code) may remove
+  parent codes altogether. Decide it, after a trial with about 20 real invites, before a full print run.
+- Crew codes are not affected by that decision.
+- Set `INVITE_CODE_KEY` on the server first (staging.md). Changing it later cancels every
+  unused code.

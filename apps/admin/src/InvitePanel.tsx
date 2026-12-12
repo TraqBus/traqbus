@@ -1,27 +1,40 @@
 // Invite parents and crew (ADR 0014). A code is shown once, when made, so new codes stay on screen
-// until the dispatcher confirms they are printed or saved, and leaving the page asks first. Slips
-// print in English and Hindi together, whatever the screen language.
+// until the dispatcher confirms they are printed or saved: they survive a school switch or reload in
+// this tab (sessionStorage), leaving the page asks first, and codes that were since cancelled or
+// replaced drop out so they are never printed. Slips print in English and Hindi together.
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { adminT } from '../../../packages/i18n/src/admin.ts';
 import { locale } from '../../../packages/i18n/src/index.ts';
 import { bulkInvitations, createInvitation, listInvitations, revokeInvitation, type Identity, type Invitation, type IssuedInvite } from './api.ts';
 import { useLang } from './lang.tsx';
 
+const SHOW = 200;
 const en = adminT('en');
 const hi = adminT('hi');
 
+// For Excel: a BOM so Hindi names open correctly; every cell quoted; a leading = + - @ made text
+// (no formulas from a typed name, and phones keep their +91).
 export function csvOf(issued: IssuedInvite[]): string {
-  const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`;
   const rows = issued.map(({ invitation: i, code }) =>
     [i.role, i.rosterNumber ?? '', i.phone ?? '', i.name ?? '', code, i.expiresAt.slice(0, 10)].map(cell).join(','));
-  return ['role,roll,phone,name,code,valid_until', ...rows].join('\n') + '\n';
+  return '\uFEFF' + ['role,roll,phone,name,code,valid_until', ...rows].join('\r\n') + '\r\n';
 }
 
 export function InvitePanel({ identity }: { identity: Identity }) {
   const { t, lang } = useLang();
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [issued, setIssued] = useState<IssuedInvite[]>([]);
+  const unsavedKey = `traqbus.invites.unsaved.${identity.school}.${identity.user}`;
+  const [issued, setIssued] = useState<IssuedInvite[]>(() => {
+    try { return JSON.parse(sessionStorage.getItem(unsavedKey) ?? '[]') as IssuedInvite[]; } catch { return []; }
+  });
+  useEffect(() => {
+    if (issued.length) sessionStorage.setItem(unsavedKey, JSON.stringify(issued));
+    else sessionStorage.removeItem(unsavedKey);
+  }, [issued, unsavedKey]);
+  const [filter, setFilter] = useState('');
   const [crewName, setCrewName] = useState('');
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -29,8 +42,12 @@ export function InvitePanel({ identity }: { identity: Identity }) {
 
   const load = useCallback(async () => {
     try {
-      setInvitations(await listInvitations(identity));
+      const list = await listInvitations(identity);
+      setInvitations(list);
       setLoadFailed(false);
+      // A code cancelled or replaced since it was made must not be printed.
+      const status = new Map(list.map(i => [i.id, i.status]));
+      setIssued(prev => prev.filter(x => status.get(x.invitation.id) !== 'revoked'));
     } catch {
       setLoadFailed(true);
     }
@@ -77,6 +94,10 @@ export function InvitePanel({ identity }: { identity: Identity }) {
     URL.revokeObjectURL(url);
   }
 
+  function done() {
+    if (window.confirm(t('invite.done.confirm', { n: issued.length }))) setIssued([]);
+  }
+
   const date = (iso: string, l = lang) => new Date(iso).toLocaleDateString(locale(l), { day: 'numeric', month: 'short', year: 'numeric' });
   const who = (i: Invitation) => (i.role === 'crew'
     ? t('invite.who.crew', { name: i.name ?? '' })
@@ -89,14 +110,38 @@ export function InvitePanel({ identity }: { identity: Identity }) {
     if (i.role === 'guardian' && !seenPair.has(pair)) { seenPair.add(pair); latest.add(i.id); }
   }
   const count = (status: Invitation['status'][]) => (invitations ?? []).filter(i => status.includes(i.status)).length;
+  const needle = filter.trim().toLowerCase();
+  const matching = (invitations ?? []).filter(i => !needle || [i.rosterNumber, i.phone, i.name].some(v => v?.toLowerCase().includes(needle)));
+  const shown = matching.slice(0, SHOW);
+  const slips = (
+    <>{issued.map(({ invitation: i, code }) => (
+      <article key={i.id} aria-label={code} className="invite-slip">
+        <div style={{ fontWeight: 700 }}>{en('invite.slip.app')}</div>
+        <div>{i.role === 'crew' ? en('invite.slip.crew', { name: i.name ?? '' }) : en('invite.slip.roll', { roll: i.rosterNumber ?? '' })}</div>
+        <div lang="hi">{i.role === 'crew' ? hi('invite.slip.crew', { name: i.name ?? '' }) : hi('invite.slip.roll', { roll: i.rosterNumber ?? '' })}</div>
+        <div style={{ fontFamily: 'monospace', fontSize: 22, fontWeight: 700, letterSpacing: 2, margin: '8px 0' }}>{code}</div>
+        <div>{en('invite.slip.steps')}</div>
+        <div lang="hi">{hi('invite.slip.steps')}</div>
+        <div style={{ color: '#4b5563' }}>{en('invite.slip.valid', { date: date(i.expiresAt, 'en') })}</div>
+        <div lang="hi" style={{ color: '#4b5563' }}>{hi('invite.slip.valid', { date: date(i.expiresAt, 'hi') })}</div>
+      </article>
+    ))}</>
+  );
 
   return (
     <section aria-label={t('invite.title')} style={{ marginTop: 32 }}>
-      <style>{`@media print {
-        body * { visibility: hidden; }
-        #invite-slips, #invite-slips * { visibility: visible; }
-        #invite-slips { position: absolute; left: 0; top: 0; }
-      }`}</style>
+      {/* Printing shows only the slips, two 90 mm columns on A4, nothing else of the page (so a long
+          list does not print as blank pages). The print copy is a direct child of body. */}
+      <style>{`
+        .invite-slip { border: 1px dashed #9ca3af; border-radius: 8px; padding: 10px; break-inside: avoid; font-size: 13px; }
+        #invite-print { display: none; }
+        @media print {
+          @page { size: A4; margin: 10mm; }
+          body > *:not(#invite-print) { display: none !important; }
+          #invite-print { display: grid !important; grid-template-columns: repeat(2, 90mm); gap: 6mm; }
+          #invite-print, #invite-print * { visibility: visible !important; }
+        }`}</style>
+      {issued.length > 0 && createPortal(<div id="invite-print" aria-hidden="true">{slips}</div>, document.body)}
       <h2>{t('invite.title')}</h2>
       <p style={{ color: '#6b7280', marginTop: 0 }}>{t('invite.help')}</p>
       <p>
@@ -113,24 +158,11 @@ export function InvitePanel({ identity }: { identity: Identity }) {
       {issued.length > 0 && (
         <div style={{ border: '2px solid #b45309', borderRadius: 8, padding: 12, marginTop: 16 }}>
           <h3 style={{ marginTop: 0 }}>{t('invite.issued.title', { n: issued.length })}</h3>
-          <p role="alert" style={{ color: '#92400e', fontWeight: 600 }}>{t('invite.issued.warning')}</p>
+          <p role="status" style={{ color: '#92400e', fontWeight: 600 }}>{t('invite.issued.warning')}</p>
           <button type="button" onClick={() => window.print()}>{t('invite.print')}</button>{' '}
           <button type="button" onClick={download}>{t('invite.download')}</button>{' '}
-          <button type="button" onClick={() => setIssued([])}>{t('invite.done')}</button>
-          <div id="invite-slips" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 300px)', gap: 12, marginTop: 16 }}>
-            {issued.map(({ invitation: i, code }) => (
-              <article key={i.id} aria-label={code} style={{ border: '1px dashed #9ca3af', borderRadius: 8, padding: 10, breakInside: 'avoid', fontSize: 13 }}>
-                <div style={{ fontWeight: 700 }}>{en('invite.slip.app')}</div>
-                <div>{i.role === 'crew' ? en('invite.slip.crew', { name: i.name ?? '' }) : en('invite.slip.roll', { roll: i.rosterNumber ?? '' })}</div>
-                <div lang="hi">{i.role === 'crew' ? hi('invite.slip.crew', { name: i.name ?? '' }) : hi('invite.slip.roll', { roll: i.rosterNumber ?? '' })}</div>
-                <div style={{ fontFamily: 'monospace', fontSize: 22, fontWeight: 700, letterSpacing: 2, margin: '8px 0' }}>{code}</div>
-                <div>{en('invite.slip.steps')}</div>
-                <div lang="hi">{hi('invite.slip.steps')}</div>
-                <div style={{ color: '#4b5563' }}>{en('invite.slip.valid', { date: date(i.expiresAt, 'en') })}</div>
-                <div lang="hi" style={{ color: '#4b5563' }}>{hi('invite.slip.valid', { date: date(i.expiresAt, 'hi') })}</div>
-              </article>
-            ))}
-          </div>
+          <button type="button" onClick={done}>{t('invite.done')}</button>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 300px)', gap: 12, marginTop: 16 }}>{slips}</div>
         </div>
       )}
 
@@ -139,18 +171,20 @@ export function InvitePanel({ identity }: { identity: Identity }) {
       {invitations && invitations.length === 0 && <p>{t('invite.list.empty')}</p>}
       {invitations && invitations.length > 0 && <>
         <p>{t('invite.list.summary', { pending: count(['pending']), claimed: count(['claimed']), closed: count(['expired', 'revoked']) })}</p>
+        <label>{t('invite.search')} <input type="search" value={filter} onChange={e => setFilter(e.target.value)} /></label>
+        {matching.length > shown.length && <p role="status">{t('invite.showing', { shown: shown.length, total: matching.length })}</p>}
         <table>
           <thead><tr><th>{t('invite.col.who')}</th><th>{t('invite.col.status')}</th><th>{t('invite.col.expires')}</th><th /></tr></thead>
           <tbody>
-            {invitations.map(i => (
+            {shown.map(i => (
               <tr key={i.id}>
                 <td>{who(i)}</td>
                 <td>{t(`invite.status.${i.status}`)}</td>
                 <td>{i.status === 'pending' ? date(i.expiresAt) : ''}</td>
                 <td>
-                  {i.status === 'pending' && <button type="button" disabled={busy} onClick={() => void run(async () => { await revokeInvitation(identity, i.id); })}>{t('invite.cancel')}</button>}
+                  {i.status === 'pending' && <button type="button" aria-label={t('invite.cancel.for', { who: who(i) })} disabled={busy} onClick={() => void run(async () => { await revokeInvitation(identity, i.id); })}>{t('invite.cancel')}</button>}
                   {latest.has(i.id) && i.status !== 'claimed' && i.studentId && i.phone && (
-                    <>{' '}<button type="button" disabled={busy} onClick={() => void run(async () => [await createInvitation(identity, { role: 'guardian', studentId: i.studentId!, phone: i.phone! })])}>{t('invite.newCode')}</button></>
+                    <>{' '}<button type="button" aria-label={t('invite.newCode.for', { who: who(i) })} disabled={busy} onClick={() => void run(async () => [await createInvitation(identity, { role: 'guardian', studentId: i.studentId!, phone: i.phone! })])}>{t('invite.newCode')}</button></>
                   )}
                 </td>
               </tr>
