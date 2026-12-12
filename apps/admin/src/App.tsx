@@ -5,6 +5,7 @@ import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
+import { InvitePanel } from './InvitePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
@@ -196,6 +197,7 @@ export function App() {
       }} />
       <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
       <ImportPanel identity={identity} onImported={() => setRosterVersion(v => v + 1)} />
+      <InvitePanel identity={identity} />
       <CardsPanel students={roster} />
     </main>
   );

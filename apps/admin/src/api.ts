@@ -4,6 +4,7 @@
 import { createClient, type AuthAdapter, type Session } from '../../../packages/api-client/src/index.ts';
 import { bearerAuth } from '../../../packages/api-client/src/bearer.ts';
 import { fixtureAuth } from '../../../packages/api-client/src/fixture.ts';
+import type { NewInvite } from '../../../packages/api-client/src/index.ts';
 
 type TokenSource = () => Promise<string | null>;
 let getToken: TokenSource = async () => null;
@@ -42,6 +43,11 @@ export const listIncidents = (id: Identity) => client.listIncidents(id);
 export const acknowledgeIncident = (id: Identity, incidentId: string) => client.acknowledgeIncident(id, incidentId);
 export const resolveIncident = (id: Identity, incidentId: string, resolution: Resolution, note?: string) => client.resolveIncident(id, incidentId, resolution, note);
 export type { DelayedPanic, Incident, Resolution } from '../../../packages/api-client/src/index.ts';
+export const listInvitations = (id: Identity) => client.listInvitations(id);
+export const createInvitation = (id: Identity, invite: NewInvite) => client.createInvitation(id, invite);
+export const bulkInvitations = (id: Identity, options?: { studentIds?: string[]; replacePending?: boolean }) => client.bulkInvitations(id, options);
+export const revokeInvitation = (id: Identity, invitationId: string) => client.revokeInvitation(id, invitationId);
+export type { Invitation, IssuedInvite, NewInvite } from '../../../packages/api-client/src/index.ts';
 import type { Resolution } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).
 export const loadMemberships = async () =>

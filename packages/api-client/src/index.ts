@@ -42,6 +42,17 @@ export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | 
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
 // Panic incidents (ADR 0011): dispatchers only.
 export type Resolution = 'genuine' | 'accidental' | 'test';
+// Invitations (ADR 0014). The code is returned once, when made; lists never include it.
+export type InviteStatus = 'pending' | 'claimed' | 'expired' | 'revoked';
+export type Invitation = {
+  id: string; role: 'guardian' | 'crew'; studentId: string | null; rosterNumber: string | null; phone: string | null; name: string | null;
+  status: InviteStatus; createdAt: string; createdBy: string; expiresAt: string; claimedAt: string | null; revokedAt: string | null;
+};
+export type IssuedInvite = { invitation: Invitation; code: string };
+export type NewInvite = { role: 'guardian'; studentId: string; phone: string; name?: string } | { role: 'crew'; name: string };
+export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled';
+export type ClaimResult = { schoolId: string; role: 'guardian' | 'crew'; studentId: string | null };
+
 export type Incident = {
   id: string; vehicleId: string; registration: string; tripId: string | null; crewId: string | null;
   openedAt: string; lastPressAt: string; presses: number; latitude: number | null; longitude: number | null; lastLatitude: number | null; lastLongitude: number | null;
@@ -141,6 +152,12 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       (await json<{ incident: Incident }>(s, `/v1/incidents/${encodeURIComponent(id)}/acknowledge`, 'POST')).incident,
     resolveIncident: async (s: Session, id: string, resolution: Resolution, note?: string) =>
       (await json<{ incident: Incident }>(s, `/v1/incidents/${encodeURIComponent(id)}/resolve`, 'POST', { resolution, ...(note ? { note } : {}) })).incident,
+    listInvitations: async (s: Session) => (await json<{ invitations: Invitation[] }>(s, '/v1/invitations')).invitations,
+    createInvitation: (s: Session, invite: NewInvite) => json<IssuedInvite>(s, '/v1/invitations', 'POST', invite),
+    bulkInvitations: async (s: Session, options: { studentIds?: string[]; replacePending?: boolean } = {}) =>
+      (await json<{ invites: IssuedInvite[] }>(s, '/v1/invitations/bulk', 'POST', options)).invites,
+    revokeInvitation: async (s: Session, id: string) =>
+      (await json<{ invitation: Invitation }>(s, `/v1/invitations/${encodeURIComponent(id)}/revoke`, 'POST')).invitation,
     getAlertPreferences: (s: Session) => json<AlertPreferences>(s, '/v1/alert-preferences'),
     setAlertPreferences: (s: Session, leadMinutes: number) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { leadMinutes }),
     setLanguage: (s: Session, language: Lang) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { language }),
