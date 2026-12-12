@@ -5,6 +5,8 @@
 import { ClerkFailed, ClerkProvider, RedirectToSignIn, Show, useAuth } from '@clerk/react';
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadMemberships, setTokenSource, type Membership } from './api.ts';
+import { useLang } from './lang.tsx';
+import type { CrewKey } from '../../../packages/i18n/src/crew.ts';
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
 
@@ -14,11 +16,12 @@ const SchoolsContext = createContext<Schools | null>(null);
 export const useMemberships = () => useContext(SchoolsContext)?.memberships ?? null;
 export const useActiveSchool = () => useContext(SchoolsContext)?.school ?? null;
 
-function Notice({ text, onRetry }: { text: string; onRetry?: () => void }) {
+function Notice({ text, onRetry }: { text: CrewKey; onRetry?: () => void }) {
+  const { t } = useLang();
   return (
     <main role="alert" style={{ fontFamily: 'system-ui, sans-serif', padding: 32, maxWidth: 520 }}>
-      <p>{text}</p>
-      {onRetry && <button onClick={onRetry}>Try again</button>}
+      <p>{t(text)}</p>
+      {onRetry && <button onClick={onRetry}>{t('action.tryAgain')}</button>}
     </main>
   );
 }
@@ -45,9 +48,9 @@ function TokenBridge({ children }: { children: ReactNode }) {
     );
     return () => { live = false; };
   }, [isLoaded, userId, attempt]);
-  if (failed) return <Notice text="We could not load your school. Check your connection." onRetry={() => setAttempt(n => n + 1)} />;
+  if (failed) return <Notice text="gate.loadFailed" onRetry={() => setAttempt(n => n + 1)} />;
   if (!memberships) return null;
-  if (memberships.length === 0) return <Notice text="Your account is not linked to a school for this app yet. Ask your school office for an invitation." />;
+  if (memberships.length === 0) return <Notice text="gate.notLinked" />;
   // Keyed on the school: switching remounts the app, so no data from the previous school stays on screen.
   return (
     <SchoolsContext.Provider value={{ memberships, school, setSchool }}>
@@ -60,11 +63,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (!publishableKey) {
     if (import.meta.env.DEV) return <>{children}</>;
     // A production build without sign-in configured must not pretend to work.
-    return <Notice text="Sign-in is not configured for this build." />;
+    return <Notice text="gate.notConfigured" />;
   }
   return (
     <ClerkProvider publishableKey={publishableKey}>
-      <ClerkFailed><Notice text="Sign-in is unavailable right now. Please try again shortly." /></ClerkFailed>
+      <ClerkFailed><Notice text="gate.unavailable" /></ClerkFailed>
       <Show when="signed-in"><TokenBridge>{children}</TokenBridge></Show>
       <Show when="signed-out"><RedirectToSignIn /></Show>
     </ClerkProvider>
@@ -74,9 +77,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
 // Shown only when the user belongs to more than one school.
 export function SchoolPicker() {
   const schools = useContext(SchoolsContext);
+  const { t } = useLang();
   if (!schools || schools.memberships.length < 2) return null;
   return (
-    <label>School{' '}
+    <label>{t('school.label')}{' '}
       <select value={schools.school} onChange={e => schools.setSchool(e.target.value)}>
         {schools.memberships.map(m => <option key={m.schoolId} value={m.schoolId}>{m.schoolId}</option>)}
       </select>

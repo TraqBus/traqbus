@@ -21,10 +21,19 @@ function db(): Promise<SQLite.SQLiteDatabase> {
       CREATE TABLE IF NOT EXISTS sequences (session TEXT PRIMARY KEY, last INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS active_trip (id INTEGER PRIMARY KEY CHECK (id = 1), body TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS marks (trip TEXT PRIMARY KEY, body TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     return d;
   })();
   return opened;
+}
+
+// Small device settings (the crew member's language).
+export async function loadSetting(key: string): Promise<string | null> {
+  return (await (await db()).getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', [key]))?.value ?? null;
+}
+export async function saveSetting(key: string, value: string): Promise<void> {
+  await (await db()).runAsync('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', [key, value]);
 }
 
 // The stored body is the exact JSON that is sent, so retries are byte-identical.

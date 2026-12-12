@@ -3,6 +3,8 @@
 // mark carries its own clientEventId, so a resend after a lost response is stored once.
 import type { AttendanceRow, AttendanceState, Mark, MarkKind } from './index.ts';
 import { ApiError } from './index.ts';
+import type { Lang } from '../../i18n/src/index.ts';
+import { crewT, type CrewKey } from '../../i18n/src/crew.ts';
 
 export interface MarkStorage { load(): Promise<Mark[]>; save(marks: Mark[]): Promise<void> }
 export const memoryMarks = (): MarkStorage => { let kept: Mark[] = []; return { async load() { return kept; }, async save(m) { kept = m; } }; };
@@ -12,8 +14,11 @@ export function nextKind(state: AttendanceState | null): MarkKind | null {
   return state === null || state === 'absent' ? 'boarded' : state === 'boarded' ? 'dropped' : null;
 }
 
-export const stateLabel = (state: AttendanceState | null) =>
-  state === 'boarded' ? 'On bus' : state === 'dropped' ? 'Dropped off' : state === 'absent' ? 'Absent' : 'Not marked';
+export const stateLabel = (state: AttendanceState | null, lang: Lang = 'en') =>
+  crewT(lang)(state === 'boarded' ? 'state.boarded' : state === 'dropped' ? 'state.dropped' : state === 'absent' ? 'state.absent' : 'state.none');
+// The crew's word for a mark ("Boarded", "Undo").
+export const markKey = (kind: MarkKind): CrewKey =>
+  kind === 'boarded' ? 'mark.boarded' : kind === 'dropped' ? 'mark.dropped' : kind === 'absent' ? 'mark.absent' : 'mark.undo';
 
 // Server rows with the unsent marks applied on top (latest recordedAt wins, as on the server).
 export function withPending(rows: AttendanceRow[], pending: Mark[]): AttendanceRow[] {
@@ -123,8 +128,9 @@ export function shouldAnnounce(last: { key: string; at: number } | null, text: s
 
 // Before ending a trip: children still marked on the bus. A swapped card at drop-off leaves the
 // child who really got off marked on board, so this list is where a swap shows up.
-export function stillOnBusText(rolls: string[]): string | null {
+export function stillOnBusText(rolls: string[], lang: Lang = 'en'): string | null {
   if (!rolls.length) return null;
-  const shown = rolls.slice(0, 12).map(r => `Roll ${r}`).join(', ');
-  return `Still marked on the bus: ${shown}${rolls.length > 12 ? ` and ${rolls.length - 12} more` : ''}. Check the seats before ending.`;
+  const t = crewT(lang);
+  const shown = rolls.slice(0, 12).map(roll => t('board.roll', { roll })).join(', ');
+  return t('still.list', { rolls: rolls.length > 12 ? t('still.more', { rolls: shown, n: rolls.length - 12 }) : shown });
 }

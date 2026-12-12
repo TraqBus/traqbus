@@ -1,5 +1,7 @@
 // Background tracking. Android runs this as a foreground service (persistent notification), so
 // tracking continues with the screen off or the app in the background, which the web app cannot do.
+import type { Lang } from '../../../packages/i18n/src/index.ts';
+import { crewT } from '../../../packages/i18n/src/crew.ts';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
@@ -77,7 +79,11 @@ export async function ensurePermissions(): Promise<PermissionState> {
   return bg.status === 'granted' ? 'granted' : 'foreground-only';
 }
 
-export async function startTracking(): Promise<void> {
+// lang: the crew member's language, for the ongoing notification Android shows while tracking.
+// The notification keeps the language the trip started in: restarting the service mid-trip to
+// relabel it could stop tracking if the restart fails (permission revoked), which matters more.
+export async function startTracking(lang: Lang = 'en'): Promise<void> {
+  const t = crewT(lang);
   if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) return;
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: Location.Accuracy.High,
@@ -89,8 +95,8 @@ export async function startTracking(): Promise<void> {
     activityType: Location.ActivityType.AutomotiveNavigation,
     showsBackgroundLocationIndicator: true,
     foregroundService: {
-      notificationTitle: 'Trip in progress',
-      notificationBody: 'Sharing the bus location with parents until you end the trip.',
+      notificationTitle: t('notify.title'),
+      notificationBody: t('notify.body'),
       killServiceOnDestroy: false,
     },
   });

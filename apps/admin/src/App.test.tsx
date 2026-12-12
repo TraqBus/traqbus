@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
+import { LangProvider } from './lang.tsx';
 
 type Handler = (init?: RequestInit, url?: string) => { status?: number; body: unknown };
 const res = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
@@ -59,11 +60,20 @@ describe('Admin app', () => {
     expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ routeId: 'r1' });
   });
 
+  it('a refused publish says why, in the server\'s words after the translated line', async () => {
+    api({ ...base, '/v1/routes': { routes: [morning] }, 'POST /v1/trips': () => ({ status: 422, body: { error: 'Vehicle is unavailable' } }), '/v1/trips?': { trips: [] } });
+    render(<App />);
+    await screen.findByRole('option', { name: 'Morning A' });
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText(/Check what you entered and try again\. \(Vehicle is unavailable\)/)).toBeTruthy();
+  });
+
   it('shows an error when the board load fails', async () => {
     api({ ...base, '/v1/trips?': () => ({ status: 401, body: {} }) });
     render(<App />);
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByText(/401/)).toBeTruthy();
+    expect(await screen.findByText('Your session has ended. Sign in again.')).toBeTruthy();
+    expect(screen.queryByText(/Request failed/)).toBeNull();
   });
 
   it('creates a route from typed stops, pasted as "lat, lng", and rejects a bad location', async () => {
@@ -94,7 +104,8 @@ describe('Admin app', () => {
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save route' }));
-    expect(await screen.findByText(/Route changed since it was loaded/)).toBeTruthy();
+    expect(await screen.findByText(/Someone else changed this route after you opened it/)).toBeTruthy();
+    expect(screen.queryByText(/Route changed since it was loaded/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Reload the latest version' })).toBeTruthy();
     expect(calls.find(c => c.method === 'PUT')?.body).toMatchObject({ version: 3 });
   });
@@ -123,7 +134,7 @@ describe('Admin app', () => {
       'PUT /v1/routes/id-1': (init?: RequestInit) => ({ body: { route: { ...JSON.parse(String(init?.body)), id: 'id-1', version: 1 } } }) });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Copy Morning A as the return route' }));
-    expect(await screen.findByText(/Created Morning A \(return\) with 1 students at the same stops/)).toBeTruthy();
+    expect(await screen.findByText(/Created Morning A \(return\)\. Students copied to the same stops: 1\./)).toBeTruthy();
     const puts = calls.filter(c => c.method === 'PUT');
     expect(puts[0].body).toMatchObject({ name: 'Morning A (return)', stops: [{ id: 's' }, { id: 'p' }] });
     expect(puts[0].body).not.toHaveProperty('version');
@@ -157,7 +168,7 @@ describe('Admin app', () => {
       'DELETE /v1/routes/r1': () => (++call === 1 ? { status: 409, body: { error: 'Unassign these students before deleting the route', students: [{ studentId: 'kid', stopId: 'p' }] } } : { body: { archived: true } }) });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Morning A' }));
-    expect(await screen.findByText('Move these students off Morning A first: roll 7.')).toBeTruthy();
+    expect(await screen.findByText('Move these students (roll numbers) off Morning A first: 7.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Delete Morning A' }));
     expect(await screen.findByText('Morning A is archived (it has trip history).')).toBeTruthy();
   });
@@ -303,5 +314,21 @@ describe('Admin app', () => {
     api(base);
     render(<App />);
     expect(((await screen.findByRole('option', { name: 'Fitted GPS unit (no bus has a confirmed unit)' })) as HTMLOptionElement).disabled).toBe(true);
+  });
+
+  it('switches to Hindi from the header and remembers the choice', async () => {
+    localStorage.clear();
+    api({ ...base, '/v1/routes': { routes: [morning] } });
+    render(<LangProvider><App /></LangProvider>);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'hi');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Traqbus एडमिन');
+    expect(screen.getByRole('button', { name: 'प्रकाशित करें' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Morning A बदलें' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'रूट और स्टॉप' })).toBeTruthy();
+    expect(screen.getByLabelText('CSV फ़ाइल')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'CSV टेम्पलेट डाउनलोड करें।' })).toBeTruthy();
+    expect(document.documentElement.lang).toBe('hi');
+    expect(localStorage.getItem('traqbus.admin.lang')).toBe('hi');
+    localStorage.clear();
   });
 });

@@ -180,7 +180,6 @@ const hi: Record<Key, string> = {
   'gate.unavailable': 'साइन इन अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
 };
 
-const CATALOGS: Record<Lang, Record<Key, string>> = { en, hi };
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string;
 // A message kept as a key, translated when shown, so a language switch re-translates it.
@@ -188,9 +187,19 @@ export type Msg = { key: Key; vars?: Record<string, string | number> };
 
 // {name} placeholders; a missing variable stays visible rather than silently disappearing.
 export function translator(lang: Lang): T {
-  const catalog = CATALOGS[lang];
-  return (key, vars) => catalog[key].replace(/\{(\w+)\}/g, (m, name: string) => (vars && name in vars ? String(vars[name]) : m));
+  return translatorFor({ en, hi }, lang);
 }
+
+// Each app keeps its own catalog file (crew.ts, admin.ts, ...) built the same way: an English
+// object "as const" and a Hindi Record over its keys, so a missing Hindi string fails typecheck.
+// The shared parity test (tests/packages.test.mjs) checks every catalog file in this folder.
+export type Catalog<K extends string> = { en: Record<K, string>; hi: Record<K, string> };
+export type Translate<K extends string> = (key: K, vars?: Record<string, string | number>) => string;
+export function translatorFor<K extends string>(catalog: Catalog<K>, lang: Lang): Translate<K> {
+  const table = catalog[lang];
+  return (key, vars) => table[key].replace(/\{(\w+)\}/g, (m, name: string) => (vars && name in vars ? String(vars[name]) : m));
+}
+export const guardian: Catalog<Key> = { en, hi };
 
 // The first supported language in the user's preference list (browser or phone settings).
 export function pickLang(preferred: readonly (string | null | undefined)[]): Lang {

@@ -4,6 +4,24 @@ import { endTrip, listTrips, recordFix, startTrip, type Identity, type TripRow }
 import { Capture, type Point } from './capture.ts';
 import { Boarding } from './Boarding.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
+import { ApiError } from '../../../packages/api-client/src/index.ts';
+import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
+import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
+import { useLang } from './lang.tsx';
+
+// Errors are kept as a key (translated when shown) or as the browser's own location message.
+// detail: the server's own reason (English), shown after the translated line in every language,
+// because it often says what to do ("Trip is not active").
+type Problem = { key: CrewKey; vars?: Record<string, string | number>; detail?: string };
+function problem(error: unknown): Problem {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return { key: 'error.signIn' };
+    const detail = (error.body as { error?: unknown } | null)?.error;
+    return { key: 'error.generic', vars: { status: error.status }, detail: typeof detail === 'string' ? detail : undefined };
+  }
+  return { key: 'error.offline' };
+}
+const show = (t: CrewT, p: Problem | null) => (p ? t(p.key, p.vars) + (p.detail ? ` ${p.detail}` : '') : '');
 
 type Session = { tripId: string; captureSession: string };
 
@@ -20,21 +38,22 @@ export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [sent, setSent] = useState(0);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Problem | null>(null);
+  const { lang, t, setLang } = useLang();
 
   const capture = useRef<Capture | null>(null);
   const watchId = useRef<number | null>(null);
   const wakeLock = useRef<WakeLockSentinel | null>(null);
 
   async function loadTrips() {
-    setError('');
+    setError(null);
     setTripsLoading(true);
     try {
       const rows = await listTrips(identity, serviceDate);
       setTrips(rows);
       setSelected(rows[0]?.tripId ?? '');
     } catch (loadError) {
-      setError(message(loadError));
+      setError(problem(loadError));
     } finally {
       setTripsLoading(false);
     }
@@ -73,13 +92,13 @@ export function App() {
       const result = await capture.current.offer(point);
       if (result === 'sent') setSent(capture.current.committed);
     } catch (sendError) {
-      setError(message(sendError));
+      setError(problem(sendError));
     }
   }
 
   async function start() {
     if (!selected) return;
-    setError('');
+    setError(null);
     setDone(false);
     setSent(0);
     try {
@@ -88,7 +107,7 @@ export function App() {
       setSession(active);
       capture.current = new Capture(fix => recordFix(identity, active.tripId, active.captureSession, fix).then(() => undefined));
       if (!navigator.geolocation) {
-        setError('This device has no location access. Fixes cannot be sent.');
+        setError({ key: 'error.noGeo' });
         return;
       }
       void holdScreen();
@@ -99,20 +118,20 @@ export function App() {
           capturedAt: Math.max(0, Math.round(position.timestamp)),
         }),
         positionError => setError(positionError.code === positionError.TIMEOUT
-          ? 'Still finding GPS. Make sure you have a clear view of the sky.'
-          : `Location error: ${positionError.message}`),
+          ? { key: 'error.gpsTimeout' }
+          : { key: 'error.location', vars: { message: positionError.message } }),
         { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 },
       );
     } catch (startError) {
-      setError(message(startError));
+      setError(problem(startError));
     }
   }
 
   const onBus = useRef<string[]>([]);
   async function end() {
     if (!session || !capture.current) return;
-    const still = stillOnBusText(onBus.current);
-    if (still && !window.confirm(`${still}\n\nEnd the trip anyway?`)) return;
+    const still = stillOnBusText(onBus.current, lang);
+    if (still && !window.confirm(`${still}\n\n${t('trip.endAnyway')}`)) return;
     stopWatch();
     try {
       // Drain any in-flight/latched fix so finalSequence matches the server's count/max.
@@ -121,58 +140,61 @@ export function App() {
       setDone(true);
       setSession(null);
     } catch (endError) {
-      setError(message(endError));
+      setError(problem(endError));
     }
   }
 
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
-      <h1>Crew console</h1>
+      <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <h1 style={{ margin: '0.67em 0' }}>{t('app.title')}</h1>
+        <label>{t('lang.label')}{' '}
+          <select value={lang} onChange={e => setLang(e.target.value as Lang)}>
+            {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
+          </select>
+        </label>
+      </header>
 
       <SchoolPicker />
       {import.meta.env.DEV && (
         <section aria-label="Dev identity" style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 16 }}>
-          <strong>Dev sign-in</strong> (crew) —{' '}
+          <strong>Dev sign-in</strong> (crew){' '}
           <label>school <input value={identity.school} onChange={e => setIdentity({ ...identity, school: e.target.value })} /></label>{' '}
           <label>user <input value={identity.user} onChange={e => setIdentity({ ...identity, user: e.target.value })} /></label>{' '}
           <button type="button" onClick={loadTrips}>Reload</button>
         </section>
       )}
 
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error}</p>
+      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{show(t, error)}</p>
 
-      <section aria-label="Trip and date">
-        <label>Trip{' '}
-          <select value={selected} onChange={e => setSelected(e.target.value)} aria-label="Select trip" disabled={tripsLoading || !!session}>
-            {tripsLoading && <option value="">Loading trips…</option>}
-            {(trips ?? []).map(trip => <option key={trip.tripId} value={trip.tripId}>{trip.tripId} ({trip.status}, {trip.studentIds.length} students)</option>)}
+      <section aria-label={`${t('trip.label')}, ${t('date.label')}`}>
+        <label>{t('trip.label')}{' '}
+          <select value={selected} onChange={e => setSelected(e.target.value)} disabled={tripsLoading || !!session}>
+            {tripsLoading && <option value="">{t('trips.loading')}</option>}
+            {(trips ?? []).map(trip => <option key={trip.tripId} value={trip.tripId}>{t('trip.option', { id: trip.tripId, status: t(`trip.${trip.status}`), n: trip.studentIds.length })}</option>)}
           </select>
         </label>{' '}
-        <label>Date <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} disabled={!!session} /></label>
-        {trips && trips.length === 0 && <p>No trips assigned to you on {serviceDate}.</p>}
+        <label>{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} disabled={!!session} /></label>
+        {trips && trips.length === 0 && <p>{t('trips.noneOn', { date: serviceDate })}</p>}
       </section>
 
-      <section aria-label="Capture" aria-live="polite" style={{ marginTop: 24 }}>
+      <section aria-label={t('capture.sharing')} aria-live="polite" style={{ marginTop: 24 }}>
         {!session && !done && (
-          <button type="button" onClick={start} disabled={!selected}>Start trip and share location</button>
+          <button type="button" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
         )}
         {session && (
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
-            <p style={{ margin: 0, fontWeight: 600, color: '#065f46' }}>Sharing location</p>
-            <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{sent} location{sent === 1 ? '' : 's'} sent.</p>
+            <p style={{ margin: 0, fontWeight: 600, color: '#065f46' }}>{t('capture.sharing')}</p>
+            <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t('capture.sent', { n: sent })}</p>
             <p style={{ margin: '6px 0 0', color: '#92400e', fontSize: 14 }}>
-              Keep this screen on and the app open. Location stops if the phone locks or the app is backgrounded.
+              {t('capture.keepOn')}
             </p>
-            <button type="button" onClick={end} style={{ marginTop: 12 }}>End trip</button>
+            <button type="button" onClick={end} style={{ marginTop: 12 }}>{t('trip.end')}</button>
           </div>
         )}
         {session && <Boarding identity={identity} tripId={session.tripId} onBusRolls={rolls => { onBus.current = rolls; }} />}
-        {done && <p style={{ fontWeight: 600, color: '#374151' }}>Trip ended. Thank you.</p>}
+        {done && <p style={{ fontWeight: 600, color: '#374151' }}>{t('trip.ended')}</p>}
       </section>
     </main>
   );
-}
-
-function message(error: unknown): string {
-  return String(error instanceof Error ? error.message : error);
 }

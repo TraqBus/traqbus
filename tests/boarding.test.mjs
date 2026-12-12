@@ -96,4 +96,6 @@ test('end-of-trip check lists children still marked on the bus', async () => {
   assert.equal(stillOnBusText([]), null);
   assert.equal(stillOnBusText(['12', '30']), 'Still marked on the bus: Roll 12, Roll 30. Check the seats before ending.');
   assert.match(stillOnBusText(Array.from({ length: 15 }, (_, i) => String(i))), /and 3 more\. Check the seats/);
+  assert.equal(stillOnBusText(['12'], 'hi'), 'अभी भी बस में दर्ज: रोल 12। खत्म करने से पहले सीटें देख लें।');
+  assert.equal(stateLabel(null, 'hi'), 'निशान नहीं');
 });

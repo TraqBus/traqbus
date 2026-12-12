@@ -5,14 +5,38 @@ import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
+import { useLang } from './lang.tsx';
+import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
+import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
+import type { AdminKey } from '../../../packages/i18n/src/admin.ts';
 
-const STATUS_LABEL: Record<TripRow['status'], string> = {
-  scheduled: 'Scheduled',
-  active: 'Active',
-  completed: 'Completed',
+const STATUS_LABEL: Record<TripRow['status'], AdminKey> = {
+  scheduled: 'trip.scheduled',
+  active: 'trip.active',
+  completed: 'trip.completed',
 };
 
+// A service date (YYYY-MM-DD) in the reader's language. Read as a local date, not UTC midnight.
+function formatDate(date: string, lang: Lang): string {
+  const [y, m, d] = date.split('-').map(Number);
+  if (!y || !m || !d) return date;
+  return new Date(y, m - 1, d).toLocaleDateString(locale(lang), { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// The header language choice, with native names so each reader finds their own.
+function LangPicker() {
+  const { lang, t, setLang } = useLang();
+  return (
+    <label>{t('lang.label')}{' '}
+      <select value={lang} onChange={e => { if (isLang(e.target.value)) setLang(e.target.value); }}>
+        {LANGS.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export function App() {
+  const { lang, t } = useLang();
   // Dev identity. The hosted build replaces this with a real Clerk session; the
   // whole bar below is gated on import.meta.env.DEV so it is stripped from prod.
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
@@ -21,9 +45,9 @@ export function App() {
   const [serviceDate, setServiceDate] = useState('2026-11-28');
   const [crewId, setCrewId] = useState('crew-a');
   const [studentIds, setStudentIds] = useState('student-a');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<Msg | null>(null);
   const [trips, setTrips] = useState<TripRow[] | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Msg | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [routes, setRoutes] = useState<Route[]>([]);
@@ -33,13 +57,13 @@ export function App() {
   const [vehicleId, setVehicleId] = useState('');
   const tracked = vehicles.filter(hasActiveDevice);
   const [roster, setRoster] = useState<Student[]>([]);
-  const [rosterNote, setRosterNote] = useState('');
+  const [rosterNote, setRosterNote] = useState<Msg | null>(null);
   const [rosterVersion, setRosterVersion] = useState(0);
   useEffect(() => {
     let live = true;
     listRoster(identity).then(
-      r => { if (live) { setRoster(r.students); setRosterNote(r.truncated ? 'Only the first 5000 students are shown.' : ''); } },
-      () => { if (live) { setRoster([]); setRosterNote('Could not load the student list; assignments are unavailable.'); } },
+      r => { if (live) { setRoster(r.students); setRosterNote(r.truncated ? msg('roster.truncated', { n: 5000 }) : null); } },
+      () => { if (live) { setRoster([]); setRosterNote(msg('roster.loadFailed')); } },
     );
     return () => { live = false; };
   }, [identity.school, identity.user, identity.role, rosterVersion]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,28 +72,39 @@ export function App() {
     event.preventDefault();
     if (publishing) return;
     setPublishing(true);
-    setMessage('');
-    setError('');
+    setMessage(null);
+    setError(null);
+    let published = false;
     try {
       const students = studentIds.split(',').map(s => s.trim()).filter(Boolean);
       const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students, ...(routeId ? { routeId } : {}),
         ...(source === 'device' ? { locationSource: 'device' as const, vehicleId } : {}) });
-      if (result.status === 201) setMessage(`Published trip ${result.body.tripId} (confirmed).`);
-      else if (result.status === 200) setMessage(`Identical trip already published (${result.body.tripId}).`);
-      else setError(result.body.error ?? `Publish failed (${result.status}).`);
+      published = result.status === 201 || result.status === 200;
+      if (result.status === 201) setMessage(msg('publish.done', { id: result.body.tripId ?? '' }));
+      else if (result.status === 200) setMessage(msg('publish.same', { id: result.body.tripId ?? '' }));
+      else {
+        // The server's reason names what is wrong ("Vehicle is unavailable"); a 409 has its own wording.
+        const reason = (result.body as { error?: unknown }).error;
+        const m = statusMsg(result.status, 'publish.conflict');
+        setError(result.status !== 409 && typeof reason === 'string' && reason ? { ...m, detail: reason.length > 200 ? reason.slice(0, 199) + '…' : reason } : m);
+      }
+    } catch (publishError) {
+      setError(errorMsg(publishError));
     } finally {
       setPublishing(false);
     }
-    await loadBoard();
+    // Refresh the board only after a publish: loading it clears the error line, which would hide why
+    // a publish was refused.
+    if (published) await loadBoard();
   }
 
   async function loadBoard() {
     setLoading(true);
-    setError('');
+    setError(null);
     try {
       setTrips(await listTrips(identity, serviceDate));
     } catch (loadError) {
-      setError(String(loadError instanceof Error ? loadError.message : loadError));
+      setError(errorMsg(loadError));
     } finally {
       setLoading(false);
     }
@@ -77,15 +112,18 @@ export function App() {
 
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 720, margin: '0 auto', padding: 24 }}>
-      <h1>Traqbus Admin</h1>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <h1>{t('app.title')}</h1>
+        <LangPicker />
+      </header>
 
       <SchoolPicker />
       {import.meta.env.DEV && (
-        <section aria-label="Dev identity" style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 20 }}>
-          <strong>Dev sign-in</strong> (fixture) —{' '}
-          <label>school <input value={identity.school} onChange={e => setIdentity({ ...identity, school: e.target.value })} /></label>{' '}
-          <label>user <input value={identity.user} onChange={e => setIdentity({ ...identity, user: e.target.value })} /></label>{' '}
-          <label>role{' '}
+        <section aria-label={t('dev.region')} style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 20 }}>
+          <strong>{t('dev.title')}</strong>{' '}
+          <label>{t('dev.school')} <input value={identity.school} onChange={e => setIdentity({ ...identity, school: e.target.value })} /></label>{' '}
+          <label>{t('dev.user')} <input value={identity.user} onChange={e => setIdentity({ ...identity, user: e.target.value })} /></label>{' '}
+          <label>{t('dev.role')}{' '}
             <select value={identity.role} onChange={e => setIdentity({ ...identity, role: e.target.value as Identity['role'] })}>
               <option value="dispatcher">dispatcher</option>
               <option value="crew">crew</option>
@@ -95,53 +133,53 @@ export function App() {
         </section>
       )}
 
-      <section aria-label="Publish a dated trip">
-        <h2>Publish a dated trip</h2>
+      <section aria-label={t('publish.title')}>
+        <h2>{t('publish.title')}</h2>
         <form onSubmit={onPublish}>
-          <label>Service date <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} required /></label>{' '}
-          <label>Crew <input value={crewId} onChange={e => setCrewId(e.target.value)} required /></label>{' '}
-          <label>Students <input value={studentIds} onChange={e => setStudentIds(e.target.value)} required /></label>{' '}
-          <label>Route{' '}
+          <label>{t('publish.date')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} required /></label>{' '}
+          <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required /></label>{' '}
+          <label>{t('publish.students')} <input value={studentIds} onChange={e => setStudentIds(e.target.value)} required /></label>{' '}
+          <label>{t('publish.route')}{' '}
             <select value={routeId} onChange={e => setRouteId(e.target.value)}>
-              <option value="">No route (no stop ETAs)</option>
+              <option value="">{t('publish.noRoute')}</option>
               {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </label>{' '}
-          <label>Location from{' '}
+          <label>{t('publish.source')}{' '}
             <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
-              <option value="phone">Crew phone (default)</option>
-              <option value="device" disabled={tracked.length === 0}>Fitted GPS unit{tracked.length === 0 ? ' (no bus has a confirmed unit)' : ''}</option>
+              <option value="phone">{t('publish.sourcePhone')}</option>
+              <option value="device" disabled={tracked.length === 0}>{t(tracked.length === 0 ? 'publish.sourceDeviceNone' : 'publish.sourceDevice')}</option>
             </select>
           </label>{' '}
           {source === 'device' && (
-            <label>Bus{' '}
+            <label>{t('publish.bus')}{' '}
               <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} required>
-                <option value="">Choose a bus</option>
+                <option value="">{t('publish.chooseBus')}</option>
                 {tracked.map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
               </select>
             </label>
           )}{' '}
-          <button type="submit" disabled={publishing || (source === 'device' && !vehicleId)}>{publishing ? 'Publishing…' : 'Publish'}</button>
+          <button type="submit" disabled={publishing || (source === 'device' && !vehicleId)}>{t(publishing ? 'publish.busy' : 'publish.submit')}</button>
         </form>
-        <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{message}</p>
+        <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
       </section>
 
-      <section aria-label="Trip board" style={{ marginTop: 24 }}>
-        <h2 id="board-heading">Trips on {serviceDate}{' '}
-          <button type="button" onClick={loadBoard} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
+      <section aria-label={t('board.region')} style={{ marginTop: 24 }}>
+        <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}{' '}
+          <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>
         </h2>
-        <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{error}</p>
-        {trips && trips.length === 0 && <p>No trips published for this date.</p>}
+        <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
+        {trips && trips.length === 0 && <p>{t('board.empty')}</p>}
         {trips && trips.length > 0 && (
           <table aria-labelledby="board-heading">
-            <caption style={{ textAlign: 'left' }}>Published trips and their current status.</caption>
-            <thead><tr><th>Trip</th><th>Status</th><th>Students</th></tr></thead>
+            <caption style={{ textAlign: 'left' }}>{t('board.caption')}</caption>
+            <thead><tr><th>{t('board.trip')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th></tr></thead>
             <tbody>
               {trips.map(trip => (
                 <tr key={trip.tripId}>
                   <td>{trip.tripId.slice(0, 8)}</td>
-                  <td>{STATUS_LABEL[trip.status]}</td>
-                  <td>{trip.studentIds.join(', ') || '—'}</td>
+                  <td>{t(STATUS_LABEL[trip.status])}</td>
+                  <td>{trip.studentIds.join(', ') || t('board.none')}</td>
                 </tr>
               ))}
             </tbody>
@@ -149,7 +187,7 @@ export function App() {
         )}
       </section>
 
-      {rosterNote && <p role="status" style={{ marginTop: 32, color: '#92400e' }}>{rosterNote}</p>}
+      {rosterNote && <p role="status" style={{ marginTop: 32, color: '#92400e' }}>{show(t, rosterNote)}</p>}
       <FleetPanel identity={identity} onVehicles={list => {
         setVehicles(list);
         if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');

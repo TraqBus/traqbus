@@ -7,13 +7,14 @@ import {
   type Identity, type Route, type StopAssignment, type Student,
 } from './api.ts';
 import { emptyDraft, move, newId, reversedCopy, toDraft, toStops, type Draft } from './routes-model.ts';
+import { useLang } from './lang.tsx';
+import { errorMsg, msg, serverReason, show, type Msg } from './messages.ts';
 
 type Stranded = { studentId: string; stopId: string }[];
-const errorText = (e: unknown) =>
-  e instanceof ApiError ? ((e.body as { error?: string } | null)?.error ?? `Request failed (${e.status})`) : String(e instanceof Error ? e.message : e);
 const studentsIn = (e: unknown) => (e instanceof ApiError ? (e.body as { students?: Stranded } | null)?.students : undefined);
 
 export function RoutesPanel({ identity, students, onRoutes }: { identity: Identity; students: Student[]; onRoutes?: (routes: Route[]) => void }) {
+  const { t } = useLang();
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -22,11 +23,15 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [focusStop, setFocusStop] = useState<string | null>(null);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [message, setMessage] = useState<Msg | null>(null);
+  const [error, setError] = useState<Msg | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const roll = useMemo(() => new Map(students.map(s => [s.studentId, s.rosterNumber])), [students]);
-  const who = (ids: string[]) => ids.map(id => (roll.has(id) ? `roll ${roll.get(id)}` : id)).join(', ');
+  // A list of students by roll number; an id not in the roster is shown as is.
+  const who = (ids: string[]) => ids.map(id => (roll.has(id) ? t('student.roll', { roll: roll.get(id)! }) : id)).join(', ');
+  // For stored messages: roll numbers only (data, not words), so a language switch cannot leave
+  // "roll" in the old language. The message itself says they are roll numbers.
+  const rolls = (ids: string[]) => ids.map(id => roll.get(id) ?? id).join(', ');
 
   // Returns the fresh list, or null if loading failed (the error is shown).
   async function load(): Promise<Route[] | null> {
@@ -36,15 +41,15 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
       onRoutes?.(list);
       return list;
     } catch (e) {
-      setError(errorText(e));
+      setError(errorMsg(e));
       return null;
     }
   }
   useEffect(() => { void load(); }, [identity.school, identity.user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function open(next: Draft | null): boolean {
-    if (dirty && !window.confirm('Discard your unsaved changes to this route?')) return false;
-    setDraft(next); setDirty(false); setStranded(null); setReassign({}); setStale(false); setMessage(''); setError('');
+    if (dirty && !window.confirm(t('routes.discardConfirm'))) return false;
+    setDraft(next); setDirty(false); setStranded(null); setReassign({}); setStale(false); setMessage(null); setError(null);
     return true;
   }
 
@@ -55,8 +60,8 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
     if (!list || !draft) return;
     const current = list.find(r => r.id === draft.id);
     setDirty(false); setStranded(null); setReassign({});
-    if (current) { setDraft(toDraft(current)); setError(''); setMessage('Loaded the latest version.'); }
-    else { setDraft(null); setError('This route was deleted or archived by someone else.'); }
+    if (current) { setDraft(toDraft(current)); setError(null); setMessage(msg('routes.reloaded')); }
+    else { setDraft(null); setError(msg('routes.gone')); }
   }
 
   async function save() {
@@ -66,7 +71,7 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
     // Only send moves for stops still being removed, to stops that still exist.
     const keep = new Set(checked.stops.map(s => s.id));
     const moves = Object.fromEntries(Object.entries(reassign).filter(([from, to]) => !keep.has(from) && keep.has(to)));
-    setBusy(true); setError(''); setMessage('');
+    setBusy(true); setError(null); setMessage(null);
     try {
       const saved = await putRoute(identity, draft.id, {
         name: draft.name.trim(), stops: checked.stops, version: draft.version,
@@ -74,7 +79,7 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
       });
       setStranded(null); setReassign({}); setDirty(false);
       setDraft(toDraft(saved));
-      setMessage(`Saved ${saved.name}.`);
+      setMessage(msg('routes.saved', { name: saved.name }));
       await load();
     } catch (e) {
       const students = studentsIn(e);
@@ -82,7 +87,8 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
         if (students?.length) setStranded(students);
         else setStale(true);
       }
-      setError(students?.length ? `Students on removed stops: ${who(students.map(s => s.studentId))}. Choose where they go below.` : errorText(e));
+      setError(students?.length ? msg('routes.stranded', { students: rolls(students.map(s => s.studentId)) })
+        : errorMsg(e, e instanceof ApiError && serverReason(e)?.startsWith('Route is archived') ? 'routes.archivedConflict' : 'routes.stale'));
     } finally {
       setBusy(false);
     }
@@ -101,10 +107,10 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
       const carried = await listAssignments(identity, route.id);
       if (carried.length) await putAssignments(identity, saved.id, carried);
       setDraft(toDraft(saved));
-      setMessage(`Created ${saved.name} with ${carried.length} students at the same stops, in reverse order. Check the stop order and each student's stop.`);
+      setMessage(msg('routes.copied', { name: saved.name, n: carried.length }));
     } catch (e) {
-      if (saved) { setDraft(toDraft(saved)); setError(`${saved.name} was created, but students were not copied (${errorText(e)}). Assign them below.`); }
-      else { setDraft(null); setError(errorText(e)); }
+      if (saved) { setDraft(toDraft(saved)); setError(msg('routes.copyPartial', { name: saved.name })); }
+      else { setDraft(null); setError(errorMsg(e)); }
     } finally {
       setBusy(false);
       await load();
@@ -112,16 +118,16 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   }
 
   async function remove(route: Route) {
-    if (!window.confirm(`Delete route ${route.name}? Past trips keep their record.`)) return;
-    setBusy(true); setError(''); setMessage('');
+    if (!window.confirm(t('routes.deleteConfirm', { name: route.name }))) return;
+    setBusy(true); setError(null); setMessage(null);
     try {
       const outcome = await deleteRoute(identity, route.id);
-      setMessage(outcome.archived ? `${route.name} is archived (it has trip history).` : `${route.name} deleted.`);
+      setMessage(msg(outcome.archived ? 'routes.archived' : 'routes.deleted', { name: route.name }));
       if (draft?.id === route.id) { setDraft(null); setDirty(false); }
       await load();
     } catch (e) {
       const students = studentsIn(e);
-      setError(students?.length ? `Move these students off ${route.name} first: ${who(students.map(s => s.studentId))}.` : errorText(e));
+      setError(students?.length ? msg('routes.deleteBlocked', { name: route.name, students: rolls(students.map(s => s.studentId)) }) : errorMsg(e));
     } finally {
       setBusy(false);
       heading.current?.focus();
@@ -136,56 +142,55 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   const savedRoute = draft ? routes?.find(r => r.id === draft.id) : undefined;
 
   return (
-    <section aria-label="Routes and stops" style={{ marginTop: 32 }}>
-      <h2 ref={heading} tabIndex={-1}>Routes and stops</h2>
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{error}</p>
-      <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{message}</p>
-      {stale && <p><button type="button" onClick={() => void reload()}>Reload the latest version</button> (your unsaved edits will be lost)</p>}
+    <section aria-label={t('routes.title')} style={{ marginTop: 32 }}>
+      <h2 ref={heading} tabIndex={-1}>{t('routes.title')}</h2>
+      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
+      <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
+      {stale && <p><button type="button" onClick={() => void reload()}>{t('routes.reload')}</button> {t('routes.reloadNote')}</p>}
 
-      {routes && routes.length === 0 && <p>No routes yet.</p>}
+      {routes && routes.length === 0 && <p>{t('routes.none')}</p>}
       {routes && routes.length > 0 && (
-        <ul aria-label="Routes" style={{ paddingLeft: 18 }}>
+        <ul aria-label={t('routes.list')} style={{ paddingLeft: 18 }}>
           {routes.map(r => (
             <li key={r.id} style={{ margin: '4px 0' }}>
-              <strong>{r.name}</strong> ({r.stops.length} stops){' '}
-              <button type="button" onClick={() => open(toDraft(r))} aria-label={`Edit ${r.name}`}>Edit</button>{' '}
-              <button type="button" onClick={() => void copyReturn(r)} disabled={busy} aria-label={`Copy ${r.name} as the return route`}>Copy as return</button>{' '}
-              <button type="button" onClick={() => void remove(r)} disabled={busy} aria-label={`Delete ${r.name}`}>Delete</button>
+              <strong>{r.name}</strong> {t('routes.stopCount', { n: r.stops.length })}{' '}
+              <button type="button" onClick={() => open(toDraft(r))} aria-label={t('routes.editLabel', { name: r.name })}>{t('action.edit')}</button>{' '}
+              <button type="button" onClick={() => void copyReturn(r)} disabled={busy} aria-label={t('routes.copyLabel', { name: r.name })}>{t('routes.copy')}</button>{' '}
+              <button type="button" onClick={() => void remove(r)} disabled={busy} aria-label={t('routes.deleteLabel', { name: r.name })}>{t('action.delete')}</button>
             </li>
           ))}
         </ul>
       )}
-      <button type="button" onClick={() => open(emptyDraft())}>New route</button>
+      <button type="button" onClick={() => open(emptyDraft())}>{t('routes.new')}</button>
 
       {draft && (
-        <form aria-label="Route editor" onSubmit={e => { e.preventDefault(); void save(); }}
+        <form aria-label={t('routes.editor')} onSubmit={e => { e.preventDefault(); void save(); }}
           style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16, marginTop: 16 }}>
-          <label>Route name <input value={draft.name} onChange={e => edit({ name: e.target.value })} maxLength={120} required /></label>
-          <p style={{ color: '#6b7280', margin: '8px 0' }}>
-            Location: in Google Maps, right-click the stop and click the numbers at the top of the menu to copy them, then paste here (for example 28.6139, 77.2090).
-          </p>
-          <ol aria-label="Stops in order" style={{ paddingLeft: 18 }}>
+          <label>{t('routes.name')} <input value={draft.name} onChange={e => edit({ name: e.target.value })} maxLength={120} required /></label>
+          <p style={{ color: '#6b7280', margin: '8px 0' }}>{t('routes.locationHelp')}</p>
+          <ol aria-label={t('routes.stopsInOrder')} style={{ paddingLeft: 18 }}>
             {draft.stops.map((s, i) => (
               <li key={s.id} style={{ margin: '6px 0' }}>
-                <label>Stop {i + 1} name <input value={s.name} onChange={e => editStop(i, { name: e.target.value })} maxLength={120} autoFocus={s.id === focusStop} /></label>{' '}
-                <label>Stop {i + 1} location <input value={s.location} onChange={e => editStop(i, { location: e.target.value })} placeholder="28.6139, 77.2090" /></label>{' '}
-                <button type="button" onClick={() => edit({ stops: move(draft.stops, i, i - 1) })} disabled={i === 0} aria-label={`Move stop ${i + 1} up`}>Up</button>{' '}
-                <button type="button" onClick={() => edit({ stops: move(draft.stops, i, i + 1) })} disabled={i === draft.stops.length - 1} aria-label={`Move stop ${i + 1} down`}>Down</button>{' '}
-                <button type="button" onClick={() => edit({ stops: draft.stops.filter((_, j) => j !== i) })} aria-label={`Remove stop ${i + 1}${s.name ? ` (${s.name})` : ''}`}>Remove</button>
+                <label>{t('routes.stopName', { n: i + 1 })} <input value={s.name} onChange={e => editStop(i, { name: e.target.value })} maxLength={120} autoFocus={s.id === focusStop} /></label>{' '}
+                <label>{t('routes.stopLocation', { n: i + 1 })} <input value={s.location} onChange={e => editStop(i, { location: e.target.value })} placeholder="28.6139, 77.2090" /></label>{' '}
+                <button type="button" onClick={() => edit({ stops: move(draft.stops, i, i - 1) })} disabled={i === 0} aria-label={t('routes.upLabel', { n: i + 1 })}>{t('routes.up')}</button>{' '}
+                <button type="button" onClick={() => edit({ stops: move(draft.stops, i, i + 1) })} disabled={i === draft.stops.length - 1} aria-label={t('routes.downLabel', { n: i + 1 })}>{t('routes.down')}</button>{' '}
+                <button type="button" onClick={() => edit({ stops: draft.stops.filter((_, j) => j !== i) })}
+                  aria-label={s.name ? t('routes.removeNamedLabel', { n: i + 1, name: s.name }) : t('routes.removeLabel', { n: i + 1 })}>{t('routes.remove')}</button>
               </li>
             ))}
           </ol>
           <button type="button" disabled={draft.stops.length >= 100}
-            onClick={() => { const id = newId(); setFocusStop(id); edit({ stops: [...draft.stops, { id, name: '', location: '' }] }); }}>Add stop</button>
+            onClick={() => { const id = newId(); setFocusStop(id); edit({ stops: [...draft.stops, { id, name: '', location: '' }] }); }}>{t('routes.addStop')}</button>
 
           {stranded && (
             <fieldset style={{ marginTop: 12 }}>
-              <legend>Students are on stops you removed. Choose where they go:</legend>
+              <legend>{t('routes.strandedLegend')}</legend>
               {removedStops.map(stopId => (
                 <p key={stopId}>
-                  <label>{who(stranded.filter(s => s.stopId === stopId).map(s => s.studentId))} move to{' '}
+                  <label>{t('routes.moveTo', { students: who(stranded.filter(s => s.stopId === stopId).map(s => s.studentId)) })}{' '}
                     <select value={reassign[stopId] ?? ''} onChange={e => setReassign({ ...reassign, [stopId]: e.target.value })}>
-                      <option value="">Choose a stop</option>
+                      <option value="">{t('routes.chooseStop')}</option>
                       {remaining.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
                   </label>
@@ -195,8 +200,8 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
           )}
 
           <p>
-            <button type="submit" disabled={busy || (!!stranded && removedStops.some(id => !reassign[id] || !remaining.some(s => s.id === reassign[id])))}>{busy ? 'Saving…' : 'Save route'}</button>{' '}
-            <button type="button" onClick={() => open(null)}>Close</button>
+            <button type="submit" disabled={busy || (!!stranded && removedStops.some(id => !reassign[id] || !remaining.some(s => s.id === reassign[id])))}>{t(busy ? 'routes.saving' : 'routes.save')}</button>{' '}
+            <button type="button" onClick={() => open(null)}>{t('action.close')}</button>
           </p>
         </form>
       )}
@@ -209,8 +214,9 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
 // Which stop each student boards at on this route. Single changes save immediately; the bulk
 // action re-reads the server's assignments first so it does not undo someone else's change.
 function Assignments({ identity, route, students }: { identity: Identity; route: Route; students: Student[] }) {
+  const { t } = useLang();
   const [assigned, setAssigned] = useState<Record<string, string> | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Msg | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [bulkStop, setBulkStop] = useState('');
@@ -222,7 +228,7 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
     setAssigned(null); setLoadFailed(false);
     listAssignments(identity, route.id).then(
       list => { if (live) setAssigned(toMap(list)); },
-      e => { if (live) { setLoadFailed(true); setError(`Could not load students on this route: ${errorText(e)}`); } },
+      () => { if (live) { setLoadFailed(true); setError(msg('assign.loadFailed')); } },
     );
     return () => { live = false; };
   }, [route.id, route.version, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -232,7 +238,7 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
   const shown = needle ? sorted.filter(s => s.rosterNumber.toLowerCase().includes(needle) || s.studentId.toLowerCase().includes(needle)) : sorted;
 
   async function change(studentId: string, stopId: string) {
-    setSaving(studentId); setError('');
+    setSaving(studentId); setError(null);
     try {
       if (stopId) await assignStudent(identity, route.id, studentId, stopId);
       else await unassignStudent(identity, route.id, studentId);
@@ -242,7 +248,7 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
         return next;
       });
     } catch (e) {
-      setError(errorText(e));
+      setError(errorMsg(e));
     } finally {
       setSaving(null);
     }
@@ -251,48 +257,48 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
   async function setAllShown() {
     if (!bulkStop || shown.length === 0) return;
     const stopName = route.stops.find(s => s.id === bulkStop)?.name ?? bulkStop;
-    if (!window.confirm(`Put ${shown.length} students on ${stopName}?`)) return;
-    setSaving('*'); setError('');
+    if (!window.confirm(t('assign.bulkConfirm', { n: shown.length, stop: stopName }))) return;
+    setSaving('*'); setError(null);
     try {
       const current = toMap(await listAssignments(identity, route.id));
       for (const s of shown) current[s.studentId] = bulkStop;
       const list = Object.entries(current).map(([studentId, stopId]) => ({ studentId, stopId }));
       setAssigned(toMap(await putAssignments(identity, route.id, list)));
     } catch (e) {
-      setError(errorText(e));
+      setError(errorMsg(e));
     } finally {
       setSaving(null);
     }
   }
 
-  if (route.stops.length === 0) return <p>Add stops and save before assigning students.</p>;
+  if (route.stops.length === 0) return <p>{t('assign.needStops')}</p>;
   const count = assigned ? Object.keys(assigned).length : 0;
   return (
-    <section aria-label={`Students on ${route.name}`} style={{ marginTop: 16 }}>
-      <h3>Students on {route.name} ({count} assigned)</h3>
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error}</p>
-      {loadFailed ? <p><button type="button" onClick={() => { setError(''); setAttempt(a => a + 1); }}>Retry</button></p> : !assigned ? <p>Loading…</p> : students.length === 0 ? <p>No students in this school yet.</p> : (
+    <section aria-label={t('assign.region', { name: route.name })} style={{ marginTop: 16 }}>
+      <h3>{t('assign.title', { name: route.name, n: count })}</h3>
+      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{show(t, error)}</p>
+      {loadFailed ? <p><button type="button" onClick={() => { setError(null); setAttempt(a => a + 1); }}>{t('action.retry')}</button></p> : !assigned ? <p>{t('status.loading')}</p> : students.length === 0 ? <p>{t('assign.noStudents')}</p> : (
         <>
           <p>
-            <label>Find by roll number <input value={filter} onChange={e => setFilter(e.target.value)} /></label>{' '}
-            <label>Set all {shown.length} shown to{' '}
+            <label>{t('assign.find')} <input value={filter} onChange={e => setFilter(e.target.value)} /></label>{' '}
+            <label>{t('assign.setAll', { n: shown.length })}{' '}
               <select value={bulkStop} onChange={e => setBulkStop(e.target.value)}>
-                <option value="">Choose a stop</option>
+                <option value="">{t('routes.chooseStop')}</option>
                 {route.stops.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
               </select>
             </label>{' '}
-            <button type="button" onClick={() => void setAllShown()} disabled={!bulkStop || shown.length === 0 || saving !== null}>Apply</button>
+            <button type="button" onClick={() => void setAllShown()} disabled={!bulkStop || shown.length === 0 || saving !== null}>{t('action.apply')}</button>
           </p>
           <table>
-            <thead><tr><th>Roll no.</th><th>Stop</th></tr></thead>
+            <thead><tr><th>{t('assign.rollNo')}</th><th>{t('assign.stop')}</th></tr></thead>
             <tbody>
               {shown.map(s => (
                 <tr key={s.studentId}>
                   <td>{s.rosterNumber}</td>
                   <td>
-                    <select aria-label={`Stop for roll ${s.rosterNumber}`} value={assigned[s.studentId] ?? ''} disabled={saving !== null}
+                    <select aria-label={t('assign.stopFor', { roll: s.rosterNumber })} value={assigned[s.studentId] ?? ''} disabled={saving !== null}
                       onChange={e => void change(s.studentId, e.target.value)}>
-                      <option value="">Not on this route</option>
+                      <option value="">{t('assign.notOnRoute')}</option>
                       {route.stops.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}
                     </select>
                   </td>
