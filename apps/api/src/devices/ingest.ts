@@ -84,14 +84,55 @@ export function deviceStore(pool: Pool) {
     touch,
 
     // Panic and health packets. A replayed (buffered) emergency is stored once.
+    // A new live panic also opens an incident for the dispatchers, or joins the vehicle's open one
+    // if it was last pressed within 10 minutes (ADR 0011). One transaction, so the press and its
+    // incident commit together: a failure stores neither, no ACK is sent and the unit resends.
+    // A buffered panic is evidence only and opens nothing (ADR 0011, point 4).
     async recordEvent(deviceId: string, device: Device, event: DeviceEvent): Promise<boolean> {
-      const { rowCount } = await pool.query(
-        `INSERT INTO device_events (device_id, school_id, vehicle_id, kind, captured_at, live, latitude, longitude, fields)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         ON CONFLICT (device_id, captured_at) WHERE kind = 'emergency' DO NOTHING`,
-        [deviceId, device.schoolId, device.vehicleId, event.kind, event.capturedAt, event.live, event.latitude, event.longitude, event.fields],
-      );
-      return (rowCount ?? 0) > 0;
+      const alarm = event.kind === 'emergency' && event.live;
+      // Live panics take a per-vehicle lock first, so two presses at once (two units, or a
+      // reconnect) cannot both open an incident. The lock is its own statement: a lock inside the
+      // CTE would not refresh the snapshot the join reads.
+      const client = alarm ? await pool.connect() : null;
+      const db = client ?? pool;
+      try {
+        if (client) {
+          await client.query('BEGIN');
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['panic:' + device.schoolId + ':' + device.vehicleId]);
+        }
+        const { rows } = await db.query<{ stored: number }>(
+          `WITH ev AS (
+             INSERT INTO device_events (device_id, school_id, vehicle_id, kind, captured_at, live, latitude, longitude, fields)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (device_id, captured_at) WHERE kind = 'emergency' DO NOTHING
+             RETURNING id
+           ), joined AS (
+             UPDATE panic_incidents SET presses = presses + 1, last_press_at = now(),
+               last_latitude = coalesce($7, last_latitude), last_longitude = coalesce($8, last_longitude)
+             WHERE $10::boolean AND EXISTS (SELECT 1 FROM ev) AND school_id = $2 AND vehicle_id = $3
+               AND resolved_at IS NULL AND last_press_at > now() - interval '10 minutes'
+             RETURNING id
+           ), opened AS (
+             INSERT INTO panic_incidents (school_id, id, vehicle_id, device_id, trip_id, latitude, longitude, last_latitude, last_longitude)
+             SELECT $2, gen_random_uuid(), $3, $1,
+               -- The trip only when exactly one is running on this bus; otherwise none, never a guess.
+               (SELECT CASE WHEN count(*) = 1 THEN min(t.id::text)::uuid END FROM trips t
+                WHERE t.school_id = $2 AND t.vehicle_id = $3 AND t.status = 'active'),
+               $7, $8, $7, $8
+             WHERE $10::boolean AND EXISTS (SELECT 1 FROM ev) AND NOT EXISTS (SELECT 1 FROM joined)
+             RETURNING id
+           )
+           SELECT (SELECT count(*) FROM ev)::int AS stored, (SELECT count(*) FROM opened)::int AS opened`,
+          [deviceId, device.schoolId, device.vehicleId, event.kind, event.capturedAt, event.live, event.latitude, event.longitude, event.fields, alarm],
+        );
+        if (client) await client.query('COMMIT');
+        return (rows[0]?.stored ?? 0) > 0;
+      } catch (error) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client?.release();
+      }
     },
 
     async capture(entry: Capture) {

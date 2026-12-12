@@ -5,6 +5,7 @@ import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
+import { PanicPanel } from './PanicPanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
 import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -116,6 +117,7 @@ export function App() {
         <h1>{t('app.title')}</h1>
         <LangPicker />
       </header>
+      {identity.role === 'dispatcher' && <PanicPanel identity={identity} />}
 
       <SchoolPicker />
       {import.meta.env.DEV && (

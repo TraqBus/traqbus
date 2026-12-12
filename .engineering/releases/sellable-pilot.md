@@ -27,3 +27,25 @@ The five business modules are deferred. Maintain their [future boundaries](../FU
 - Rehearse deployment, restore and rollback. Verify privacy/access gates, signing/distribution, observable health, and owned support. Track review and distribution dependencies up front.
 
 [First build contract](../TRIP_SLICE.md) · [Topology ballot](../decisions/0002-product-topology.md) · [Design workflow](../DESIGN.md)
+
+## Panic alerts: what the pilot school must be told (ADR 0011)
+
+Give this to the school in writing before the first trip, and get it acknowledged.
+
+- A panic press on a fitted AIS-140 unit shows a red alert in the school office app, with a
+  repeating alarm until someone presses Acknowledge. It appears only while the app is open in a
+  browser. Traqbus does not send an SMS or a phone notification for it yet.
+- Keep the school office app open on one computer, with sound on, during trip hours, in the
+  front tab. Browsers slow down background tabs, which can delay the alert by up to a minute.
+  If the app shows "The panic alarm sound is off", click "Turn on alarm sound".
+- The alert does not show who to call yet (https://github.com/TraqBus/traqbus/issues/173). Keep a printed list of crew phone numbers
+  next to that computer.
+- Parents are not told. The crew decides whether to escalate, to the transport in-charge or 112.
+- Traqbus is not an emergency service. For a real emergency, call 112.
+- Phone-only buses (no fitted unit) have no panic button in Traqbus yet.
+
+Before go-live, run a dry press at the pilot school during a morning trip without warning the
+office, once with the app in front and once with it in a background tab. Time how long it takes
+from the press to a call to the crew. If it takes more than 2 minutes, if nobody notices, or if the
+background-tab alert takes more than 60 seconds to appear, SMS to dispatchers becomes the next
+step, ahead of crew notification.

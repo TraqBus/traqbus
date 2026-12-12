@@ -14,6 +14,7 @@ import { routeHttp, routeStore } from './routes/routes.ts';
 import { fleetHttp, fleetStore } from './devices/fleet.ts';
 import { ATTENDANCE_PATH, attendanceHttp, attendanceStore } from './trips/attendance.ts';
 import { rosterImport, rosterImportHttp } from './roster/import.ts';
+import { INCIDENTS_PATH, incidentHttp, incidentStore } from './incidents/incidents.ts';
 import { alertPreferencesHttp } from './notifications/preferences.ts';
 
 const { Pool } = pg;
@@ -78,6 +79,7 @@ export function buildServer(env: Env) {
   const pushTokens = pushTokenHttp(pool, authenticate, reportError);
   const routes = routeHttp(routeStore(pool), authenticate, reportError);
   const fleet = fleetHttp(fleetStore(pool), authenticate, reportError);
+  const incidents = incidentHttp(incidentStore(pool), authenticate, reportError);
   const alertPreferences = alertPreferencesHttp(pool, authenticate, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
@@ -100,6 +102,7 @@ export function buildServer(env: Env) {
     if (path === '/v1/vehicles' || path.startsWith('/v1/vehicles/')) return fleet(request);
     if (ATTENDANCE_PATH.test(path)) return attendance(request);
     if (path === '/v1/roster/import') return roster(request);
+    if (INCIDENTS_PATH.test(path)) return incidents(request);
     // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
     if (path === '/v1/me') {
       if (request.method !== 'GET') return respond(405, { error: 'Method not allowed' });

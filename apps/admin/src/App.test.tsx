@@ -28,8 +28,11 @@ function api(routes: Record<string, Handler | unknown>) {
 const park = { id: 'p', name: 'Park Gate', lat: 28.61, lng: 77.2 };
 const school = { id: 's', name: 'School', lat: 28.62, lng: 77.21 };
 const morning = { id: 'r1', name: 'Morning A', version: 3, stops: [park, school] };
-const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] } };
+const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] }, '/v1/incidents': { incidents: [], delayed: [] } };
 const bus = { id: 'v1', registration: 'DL01AB1234', devices: [] as unknown[] };
+const incident = { id: 'inc1', vehicleId: 'v1', registration: 'DL01AB1234', tripId: 't1', crewId: 'crew', openedAt: '2026-12-12T02:00:00Z',
+  lastPressAt: '2026-12-12T02:01:00Z', presses: 3, latitude: 26.9, longitude: 75.8, lastLatitude: 26.91, lastLongitude: 75.81, acknowledgedAt: null, acknowledgedBy: null,
+  resolvedAt: null, resolvedBy: null, resolution: null, note: null };
 
 describe('Admin app', () => {
   beforeEach(() => {
@@ -322,6 +325,96 @@ describe('Admin app', () => {
     await userEvent.upload(screen.getByLabelText('CSV फ़ाइल'), new File(['roll,route,stop\n9,Morning B,Gate\n'], 's.csv', { type: 'text/csv' }));
     expect(await screen.findByText('"Morning B" नाम का कोई रूट नहीं है। पहले इसे रूट में जोड़ें।')).toBeTruthy();
     expect(screen.queryByText(/No route named/)).toBeNull();
+    localStorage.clear();
+  });
+
+  it('a panic incident is shown first, can be acknowledged and closed, and names the bus in the tab', async () => {
+    let current: Record<string, unknown> = { ...incident };
+    const calls = api({ ...base,
+      '/v1/incidents': () => ({ body: { incidents: [current], delayed: [{ vehicleId: 'v2', registration: 'DL02CD5678', capturedAt: null, receivedAt: '2026-12-12T02:05:00Z' }] } }),
+      'POST /v1/incidents/inc1/acknowledge': () => { current = { ...current, acknowledgedAt: '2026-12-12T02:02:00Z', acknowledgedBy: 'dispatcher-a' }; return { body: { incident: current } }; },
+      'POST /v1/incidents/inc1/resolve': (init?: RequestInit) => {
+        const b = JSON.parse(String(init?.body));
+        current = { ...current, resolvedAt: '2026-12-12T02:10:00Z', resolvedBy: 'dispatcher-a', resolution: b.resolution, note: b.note ?? null };
+        return { body: { incident: current } };
+      } });
+    render(<App />);
+    const alert = await screen.findByRole('alert', { name: 'Panic button pressed on DL01AB1234' });
+    expect(within(alert).getByText(/Pressed 3 times/)).toBeTruthy();
+    expect(within(alert).getByText('This bus was on a trip. Call the bus crew now.')).toBeTruthy();
+    expect(within(alert).getByText(/For a real emergency, call 112\./)).toBeTruthy();
+    expect(within(alert).getByRole('link', { name: 'Last known position' }).getAttribute('href')).toContain('mlat=26.91&mlon=75.81');
+    expect(document.title).toBe('PANIC: DL01AB1234');
+    expect(screen.getByText(/DL02CD5678: pressed time unknown/)).toBeTruthy();
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Acknowledge' }));
+    expect(await within(alert).findByText(/Acknowledged by you at/)).toBeTruthy();
+    const close = within(alert).getByRole('button', { name: 'Close incident' }) as HTMLButtonElement;
+    expect(close.disabled).toBe(true);
+    await userEvent.selectOptions(within(alert).getByRole('combobox', { name: /Close as/ }), 'accidental');
+    await userEvent.type(within(alert).getByRole('textbox', { name: /Note/ }), 'A child pressed it');
+    await userEvent.click(close);
+    await waitFor(() => expect(screen.queryByRole('alert', { name: /Panic button/ })).toBeNull());
+    expect(screen.getByText(/DL01AB1234, .*: Pressed by mistake, by you\. A child pressed it/)).toBeTruthy();
+    expect(document.title).not.toContain('PANIC');
+    expect(calls.find(c => c.url.includes('/resolve'))?.body).toEqual({ resolution: 'accidental', note: 'A child pressed it' });
+  });
+
+  it('rings an alarm until the incident is acknowledged', async () => {
+    const started: number[] = [];
+    class FakeAudio {
+      currentTime = 0; destination = {}; state = 'running'; onstatechange: null | (() => void) = null;
+      createOscillator() { return { frequency: { value: 0 }, connect: (n: unknown) => n, start: () => started.push(Date.now()), stop: () => {} }; }
+      createGain() { return { gain: { value: 0 }, connect: (n: unknown) => n }; }
+      resume() { return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+    }
+    vi.stubGlobal('AudioContext', FakeAudio);
+    let current: Record<string, unknown> = { ...incident };
+    api({ ...base, '/v1/incidents': () => ({ body: { incidents: [current], delayed: [] } }),
+      'POST /v1/incidents/inc1/acknowledge': () => { current = { ...current, acknowledgedAt: '2026-12-12T02:02:00Z', acknowledgedBy: 'dispatcher-a' }; return { body: { incident: current } }; } });
+    render(<App />);
+    const alert = await screen.findByRole('alert', { name: /Panic button/ });
+    await waitFor(() => expect(started.length).toBeGreaterThan(0));
+    await userEvent.click(within(alert).getByRole('button', { name: 'Acknowledge' }));
+    await within(alert).findByText(/Acknowledged by you/);
+    const after = started.length;
+    await new Promise(r => setTimeout(r, 1700));
+    expect(started.length).toBe(after);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows when the browser has blocked the alarm sound, and turns it on with a click', async () => {
+    class BlockedAudio {
+      state = 'suspended'; onstatechange: null | (() => void) = null; clicked = false;
+      resume() { if (this.clicked) { this.state = 'running'; this.onstatechange?.(); } this.clicked = true; return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+    }
+    vi.stubGlobal('AudioContext', BlockedAudio);
+    api(base);
+    render(<App />);
+    const button = await screen.findByRole('button', { name: 'Turn on alarm sound' });
+    expect(screen.getByText(/The panic alarm sound is off/)).toBeTruthy();
+    await userEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Turn on alarm sound' })).toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  it('says when it cannot check for panic alerts, and nothing panic-related otherwise', async () => {
+    api({ ...base, '/v1/incidents': () => ({ status: 500, body: { error: 'Unexpected error' } }) });
+    render(<App />);
+    expect(await screen.findByText('Could not check for panic alerts. Trying again.')).toBeTruthy();
+  });
+
+  it('shows a panic incident in Hindi', async () => {
+    localStorage.clear();
+    api({ ...base, '/v1/incidents': { incidents: [{ ...incident, tripId: null }], delayed: [] } });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('alert', { name: /Panic button/ });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'hi');
+    const alert = screen.getByRole('alert', { name: 'DL01AB1234 में पैनिक बटन दबाया गया' });
+    expect(within(alert).getByText('इस बस की कोई ट्रिप नहीं चल रही थी।')).toBeTruthy();
+    expect(within(alert).getByRole('button', { name: 'स्वीकार करें' })).toBeTruthy();
     localStorage.clear();
   });
 

@@ -40,6 +40,15 @@ export type Mark = { studentId: string; kind: MarkKind; recordedAt: number; clie
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
 export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
+// Panic incidents (ADR 0011): dispatchers only.
+export type Resolution = 'genuine' | 'accidental' | 'test';
+export type Incident = {
+  id: string; vehicleId: string; registration: string; tripId: string | null; crewId: string | null;
+  openedAt: string; lastPressAt: string; presses: number; latitude: number | null; longitude: number | null; lastLatitude: number | null; lastLongitude: number | null;
+  acknowledgedAt: string | null; acknowledgedBy: string | null;
+  resolvedAt: string | null; resolvedBy: string | null; resolution: Resolution | null; note: string | null;
+};
+export type DelayedPanic = { vehicleId: string; registration: string; capturedAt: number | null; receivedAt: string };
 // language: null until the guardian has chosen one (the app then asks once).
 export type AlertPreferences = { leadMinutes: number; options: number[]; default: number; language: Lang | null };
 export type RouteStop = { id: string; name: string; lat: number; lng: number };
@@ -124,6 +133,11 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       json<{ device: FleetDevice; secret?: string }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}/devices`, 'POST', { deviceId, kind }),
     revokeDevice: (s: Session, vehicleId: string, deviceId: string) =>
       json<{ revoked: boolean }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}/devices/${encodeURIComponent(deviceId)}/revoke`, 'POST'),
+    listIncidents: (s: Session) => json<{ incidents: Incident[]; delayed: DelayedPanic[] }>(s, '/v1/incidents'),
+    acknowledgeIncident: async (s: Session, id: string) =>
+      (await json<{ incident: Incident }>(s, `/v1/incidents/${encodeURIComponent(id)}/acknowledge`, 'POST')).incident,
+    resolveIncident: async (s: Session, id: string, resolution: Resolution, note?: string) =>
+      (await json<{ incident: Incident }>(s, `/v1/incidents/${encodeURIComponent(id)}/resolve`, 'POST', { resolution, ...(note ? { note } : {}) })).incident,
     getAlertPreferences: (s: Session) => json<AlertPreferences>(s, '/v1/alert-preferences'),
     setAlertPreferences: (s: Session, leadMinutes: number) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { leadMinutes }),
     setLanguage: (s: Session, language: Lang) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { language }),

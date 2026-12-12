@@ -866,6 +866,91 @@ paths:
           $ref: '#/components/responses/Error403'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/incidents:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listIncidents
+      summary: Panic incidents (dispatcher)
+      description: Every open incident and those resolved in the last 24 hours, open first; plus panic presses received late from a unit that was offline (shown, never raised as live). A live panic press on an AIS-140 unit opens an incident, or joins the vehicle's open one if pressed again within 10 minutes (ADR 0011). Parents are never alerted from here.
+      responses:
+        '200':
+          description: Incidents.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [incidents, delayed]
+                properties:
+                  incidents: { type: array, items: { $ref: '#/components/schemas/Incident' } }
+                  delayed:
+                    type: array
+                    items:
+                      type: object
+                      required: [vehicleId, registration, capturedAt, receivedAt]
+                      properties:
+                        vehicleId: { type: string }
+                        registration: { type: string }
+                        capturedAt: { type: integer, nullable: true, description: Unit clock (ms) when pressed; null without a time. }
+                        receivedAt: { type: string, format: date-time }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/incidents/{incidentId}/acknowledge:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: incidentId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: acknowledgeIncident
+      summary: Acknowledge a panic incident (dispatcher)
+      description: Idempotent. The first dispatcher and time are kept.
+      responses:
+        '200':
+          description: The incident.
+          content:
+            application/json:
+              schema: { type: object, required: [incident], properties: { incident: { $ref: '#/components/schemas/Incident' } } }
+        '404':
+          $ref: '#/components/responses/Error404'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/incidents/{incidentId}/resolve:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: incidentId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: resolveIncident
+      summary: Close a panic incident (dispatcher)
+      description: Records what it was, and acknowledges it too if nobody had. A resolved incident is never changed; a later press opens a new one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution]
+              properties:
+                resolution: { type: string, enum: [genuine, accidental, test] }
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: The incident.
+          content:
+            application/json:
+              schema: { type: object, required: [incident], properties: { incident: { $ref: '#/components/schemas/Incident' } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
 components:
   securitySchemes:
     BearerAuth:
@@ -911,6 +996,29 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    Incident:
+      type: object
+      description: A panic incident (ADR 0011).
+      required: [id, vehicleId, registration, tripId, crewId, openedAt, lastPressAt, presses, latitude, longitude, lastLatitude, lastLongitude, acknowledgedAt, acknowledgedBy, resolvedAt, resolvedBy, resolution, note]
+      properties:
+        id: { type: string, format: uuid }
+        vehicleId: { type: string }
+        registration: { type: string }
+        tripId: { type: string, format: uuid, nullable: true, description: The trip running on the bus when it opened; null if none, or if more than one was marked active. }
+        crewId: { type: string, nullable: true }
+        openedAt: { type: string, format: date-time }
+        lastPressAt: { type: string, format: date-time }
+        presses: { type: integer, minimum: 1 }
+        latitude: { type: number, nullable: true, description: Where the incident opened. }
+        longitude: { type: number, nullable: true }
+        lastLatitude: { type: number, nullable: true, description: The latest position from a later press. }
+        lastLongitude: { type: number, nullable: true }
+        acknowledgedAt: { type: string, format: date-time, nullable: true }
+        acknowledgedBy: { type: string, nullable: true }
+        resolvedAt: { type: string, format: date-time, nullable: true }
+        resolvedBy: { type: string, nullable: true }
+        resolution: { type: string, enum: [genuine, accidental, test, null], nullable: true }
+        note: { type: string, nullable: true }
     RosterImportReport:
       type: object
       required: [rows, summary, notInFile, phonesRemoved, applied, planHash]

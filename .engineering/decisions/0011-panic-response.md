@@ -46,3 +46,49 @@ This needs an incident record (#97), dispatcher push and SMS, and a per-school e
 contact. SMS needs a provider (MSG91 or similar; DLT registration in India takes days). Until
 this is approved and built, a panic reaches only the state backend and our logs. The pilot
 schools must be told this plainly.
+
+## Implementation (first slice, PR on feat/panic-incidents)
+
+Built:
+- Incidents (migration 015). A live panic press opens one, or joins the vehicle's open
+  incident if that was last pressed within 10 minutes (point 5). It happens in the same
+  statement that stores the press, so neither is stored without the other. A press after
+  resolution opens a new incident.
+- Buffered presses are listed as delayed and never raised as live (point 4).
+- `GET /v1/incidents`, `POST .../acknowledge` and `POST .../resolve`, for dispatchers only
+  (point 3). Resolution is genuine, accidental or test, with an optional note.
+- The record is kept: no deletes, a resolved incident is never changed, and an acknowledgement
+  keeps its first person and time. A trigger enforces this; runtime grants are column-level.
+- School office app: a red alert at the top, checked every 10 seconds, with the bus in the tab
+  title. It has acknowledge and close controls, a last-position link and the 112 line (point 7),
+  in English and Hindi.
+
+Not built yet:
+- Notifying the trip's crew (point 1).
+- Dispatcher push or SMS. The alert reaches a dispatcher only while the school office app is
+  open. Schools must be told this plainly (see Consequences).
+- Our own on-call alert when nobody has acknowledged (point 6).
+- The crew SOS for phone-only buses (point 8).
+- Incident timeline (#97).
+
+Review fixes (round 1):
+- A per-vehicle lock serialises presses, so two at once open one incident. The test fails
+  without it.
+- A trip is linked only when exactly one is active on the bus.
+- The database stamps every time, so nothing can be backdated.
+- The opening position is kept, and the latest is stored beside it.
+- Acknowledged and resolved by must be a dispatcher of the school (foreign key).
+- The alarm repeats until acknowledged. If the browser blocks sound, the panel says so and offers
+  a button that turns it on.
+
+Notes for later work:
+- A dispatcher who has responded to an incident is a foreign key target. Remove members with
+  school_members.revoked_at (see releases/remove-access.md), never DELETE.
+- The runtime role can still set presses. device_events holds the real presses.
+
+Open for the Head of Engineering:
+- Incident data has no retention or erasure path. The trigger blocks DELETE for every role,
+  including the owner. Decide a retention period for incident locations.
+- A vehicle gets a new incident after 10 idle minutes, even if the older one is still open. The
+  alternative is one unresolved incident per vehicle.
+- Crew contact data for the alert (new staff personal data), tracked in an issue.
