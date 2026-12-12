@@ -144,6 +144,7 @@ export function InvitePanel({ identity }: { identity: Identity }) {
       {issued.length > 0 && createPortal(<div id="invite-print" aria-hidden="true">{slips}</div>, document.body)}
       <h2>{t('invite.title')}</h2>
       <p style={{ color: '#6b7280', marginTop: 0 }}>{t('invite.help')}</p>
+      <p style={{ color: '#92400e' }}>{t('invite.bulk.when')}</p>
       <p>
         <button type="button" disabled={busy} onClick={() => void run(() => bulkInvitations(identity), t('invite.bulk.none'))}>{t('invite.bulk')}</button>{' '}
         <button type="button" disabled={busy} onClick={replaceLost}>{t('invite.replace')}</button>

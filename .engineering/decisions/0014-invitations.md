@@ -19,6 +19,9 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
   - It accepts spaces, dashes, lower case, and O, I and L typed for 0 and 1.
 - **Bulk:** one call invites every roster guardian phone that has no pending or used invite, for
   printing a whole school's slips. Running it again invites nobody twice.
+- In the school office app, codes not yet confirmed as printed or saved are kept in that browser
+  tab's sessionStorage, so a school switch or reload does not lose them. They are cleared on
+  confirm and when the tab closes. This stretches "shown once" to that one tab.
 - The school gives the person the code. Traqbus does not send SMS. The school office prints it on a slip or sends it from its own phone.
 - The person signs in with the identity provider (Clerk) and enters the code. One transaction, with the invitation row locked, does all of this:
   - If the login has no `identities` row yet, it creates one with a new opaque user id.
