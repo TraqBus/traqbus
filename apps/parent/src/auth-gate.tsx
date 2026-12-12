@@ -6,6 +6,7 @@ import { ClerkFailed, ClerkProvider, RedirectToSignIn, Show, useAuth } from '@cl
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadMemberships, setTokenSource, type Membership } from './api.ts';
 import { useLang } from './lang.tsx';
+import { ClaimForm } from './claim.tsx';
 import type { Key } from '../../../packages/i18n/src/index.ts';
 
 const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
@@ -50,7 +51,10 @@ function TokenBridge({ children }: { children: ReactNode }) {
   }, [isLoaded, userId, attempt]);
   if (failed) return <Notice text="gate.loadFailed" onRetry={() => setAttempt(n => n + 1)} />;
   if (!memberships) return null;
-  if (memberships.length === 0) return <Notice text="gate.notLinked" />;
+  // Not linked yet: enter the invite code from the school office, then load the schools again.
+  if (memberships.length === 0) {
+    return <main style={{ fontFamily: 'system-ui, sans-serif', padding: 32 }}><ClaimForm onClaimed={() => setAttempt(n => n + 1)} /></main>;
+  }
   // Keyed on the school: switching remounts the app, so no data from the previous school stays on screen.
   return (
     <SchoolsContext.Provider value={{ memberships, school, setSchool }}>

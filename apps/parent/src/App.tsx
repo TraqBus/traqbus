@@ -1,4 +1,5 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
+import { ClaimForm } from './claim.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
 import { attendanceLine, CLIENT_STALE_MS, errorMsg, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
@@ -122,6 +123,7 @@ export function App() {
     return () => { live = false; clearInterval(timer); };
   }, [activeTrip]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const [added, setAdded] = useState(false);
   async function loadChildren() {
     setError(null);
     setView(null);
@@ -190,6 +192,13 @@ export function App() {
         <button type="button" onClick={viewTrip} disabled={loading || !selected}>{loading ? t('status.loading') : t('trip.view')}</button>
         {children && children.length === 0 && <p>{t('children.none')}</p>}
       </section>
+
+      {/* A second child is a second slip from the school office (one code per child). */}
+      <details style={{ margin: '12px 0' }}>
+        <summary>{t('claim.add')}</summary>
+        <ClaimForm title={false} onClaimed={() => { setAdded(true); void loadChildren(); }} />
+        {added && <p role="status">{t('claim.added')}</p>}
+      </details>
 
       {askLang && (
         <section role="group" style={{ background: '#eef2ff', padding: 12, borderRadius: 8, margin: '12px 0' }}>

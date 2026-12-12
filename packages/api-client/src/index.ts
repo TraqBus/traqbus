@@ -152,6 +152,9 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       (await json<{ incident: Incident }>(s, `/v1/incidents/${encodeURIComponent(id)}/acknowledge`, 'POST')).incident,
     resolveIncident: async (s: Session, id: string, resolution: Resolution, note?: string) =>
       (await json<{ incident: Incident }>(s, `/v1/incidents/${encodeURIComponent(id)}/resolve`, 'POST', { resolution, ...(note ? { note } : {}) })).incident,
+    // Any signed-in person (no school needed): claim an invite code. A refusal is an ApiError whose
+    // body.reason is a ClaimRefusal.
+    claimInvitation: (s: Session, code: string) => json<ClaimResult>(s, '/v1/invitations/claim', 'POST', { code }),
     listInvitations: async (s: Session) => (await json<{ invitations: Invitation[] }>(s, '/v1/invitations')).invitations,
     createInvitation: (s: Session, invite: NewInvite) => json<IssuedInvite>(s, '/v1/invitations', 'POST', invite),
     bulkInvitations: async (s: Session, options: { studentIds?: string[]; replacePending?: boolean } = {}) =>
