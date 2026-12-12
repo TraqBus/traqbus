@@ -31,4 +31,4 @@ export const loadMemberships = async () =>
 // Claim an invite code (ADR 0014). Needs only the sign-in; refusals throw ApiError with body.reason.
 export const claimInvite = (code: string) => client.claimInvitation({ school: '', user: '', role: 'guardian' }, code);
 export { ApiError } from '../../../packages/api-client/src/index.ts';
-export type { ClaimRefusal } from '../../../packages/api-client/src/index.ts';
+export type { ClaimRefusal, ClaimResult } from '../../../packages/api-client/src/index.ts';

@@ -52,7 +52,14 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 
    (b) and (c) both need Clerk phone sign-in with SMS to Indian numbers. Whether the Clerk plan allows that is not verified. **Recommended:** (c) for parents if Clerk SMS to India works, with the school checking phones on import; otherwise (a) for the pilot with the risk in the pilot notice, moving to (b). Crew stay on codes either way. Before choosing, try 20 real invites with the pilot school.
 2. **14-day expiry.** Long enough for a school to hand out slips at a parents' meeting. Shorter is safer.
-3. **SMS from Traqbus.** Traqbus sending the code itself needs an SMS provider and DLT template registration in India. As built, the school sends it. Revisit after the pilot.
+3. **Parent web as the pilot channel.** The parent web app already does the whole parent job on a
+   phone browser: sign-in, code entry, the bus, stop ETA and Hindi. A link (or QR) to it on the slip
+   would let parents start without native apps. Native is then needed only for crew GPS (#110) and
+   later for push alerts to parents. Without native parent apps, parents get no push notifications
+   (bus near, boarded); they see the bus only when they open the page. **Recommended:** run the
+   20-invite trial on the web link; if most parents get in, move #109 out of the pilot and keep
+   pushes for after it.
+4. **SMS from Traqbus.** Traqbus sending the code itself needs an SMS provider and DLT template registration in India. As built, the school sends it. Revisit after the pilot.
 
 ## Not done yet (#134)
 

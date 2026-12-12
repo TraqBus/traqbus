@@ -1,4 +1,4 @@
-import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
+import { SchoolPicker, useActiveSchool, useReloadSchools } from './auth-gate.tsx';
 import { ClaimForm } from './claim.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
@@ -123,7 +123,7 @@ export function App() {
     return () => { live = false; clearInterval(timer); };
   }, [activeTrip]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [added, setAdded] = useState(false);
+  const reloadSchools = useReloadSchools();
   async function loadChildren() {
     setError(null);
     setView(null);
@@ -196,8 +196,11 @@ export function App() {
       {/* A second child is a second slip from the school office (one code per child). */}
       <details style={{ margin: '12px 0' }}>
         <summary>{t('claim.add')}</summary>
-        <ClaimForm title={false} onClaimed={() => { setAdded(true); void loadChildren(); }} />
-        {added && <p role="status">{t('claim.added')}</p>}
+        <ClaimForm title={false} doneText={t('claim.added')} onClaimed={result => {
+          // A child at another school: load the schools again and open that one.
+          if (reloadSchools && result.schoolId !== identity.school) reloadSchools(result.schoolId);
+          else void loadChildren();
+        }} />
       </details>
 
       {askLang && (

@@ -102,4 +102,34 @@ describe('AuthGate', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Could not check the code. Check your connection and try again.');
     expect(screen.queryByText('app')).toBeNull();
   });
+
+  it('after a code for another school, reloads the schools and opens that one', async () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
+    loadMemberships.mockResolvedValueOnce([{ schoolId: 's1', role: 'x' }]).mockResolvedValueOnce([{ schoolId: 's1', role: 'x' }, { schoolId: 's2', role: 'x' }]);
+    const { AuthGate, SchoolPicker, useActiveSchool, useReloadSchools } = await import('./auth-gate.tsx');
+    function Probe() {
+      const reload = useReloadSchools();
+      return <><SchoolPicker /><p>active {useActiveSchool()}</p><button onClick={() => reload?.('s2')}>added</button></>;
+    }
+    render(<AuthGate><Probe /></AuthGate>);
+    expect(await screen.findByText('active s1')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'added' }));
+    expect(await screen.findByText('active s2')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 's2' })).toBeTruthy();
+  });
+
+  it('sends a code once even if Enter is pressed again while it is checked', async () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
+    loadMemberships.mockResolvedValueOnce([]);
+    claimInvite.mockClear();
+    let finish: (v: unknown) => void = () => {};
+    claimInvite.mockImplementationOnce(() => new Promise(r => { finish = r; }));
+    const { AuthGate } = await import('./auth-gate.tsx');
+    render(<AuthGate><p>app</p></AuthGate>);
+    const input = await screen.findByLabelText('Invite code');
+    await userEvent.type(input, 'AB12CD34EF56{Enter}{Enter}');
+    expect(claimInvite).toHaveBeenCalledTimes(1);
+    finish({ schoolId: 'school-a', role: 'x', studentId: null });
+    expect(await screen.findByText('app')).toBeTruthy();
+  });
 });
