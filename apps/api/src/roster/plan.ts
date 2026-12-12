@@ -77,7 +77,12 @@ export function readHeader(header: string[]): Columns | string {
   return { key: studentKey, pairs, phones };
 }
 
+export type KeyType = 'admission' | 'class_roll' | 'roll';
+export const keyTypeOf = (c: Columns): KeyType => ('admission' in c.key ? 'admission' : c.key.cls !== null ? 'class_roll' : 'roll');
+const KEY_NAME: Record<KeyType, string> = { admission: 'admission number', class_roll: 'class, section and roll number', roll: 'roll number' };
+
 export type Existing = {
+  rosterKey: KeyType | null; // fixed by the school's first import
   students: Map<string, string>; // roll number -> student id
   routes: Map<string, { id: string; stops: Map<string, string> } | 'ambiguous'>; // lower name -> route
   stops: Map<string, string>; // `${studentId}|${routeId}` -> stop id
@@ -88,7 +93,8 @@ export type RowAction = 'create' | 'update' | 'unchanged' | 'error';
 // roll: the student's key in Traqbus (admission number, or class-section-roll).
 export type RowReport = { line: number; roll: string; action: RowAction; errors: string[]; warnings: string[]; changes: string[] };
 export type PlannedRow = { roll: string; studentId: string | null; stops: { routeId: string; stopId: string }[]; phones: string[] | null };
-export type Plan = { rows: RowReport[]; apply: PlannedRow[]; summary: Record<RowAction, number>; notInFile: number; phonesRemoved: number; fileError?: string };
+export type Plan = { rows: RowReport[]; apply: PlannedRow[]; summary: Record<RowAction, number>; notInFile: number; phonesRemoved: number;
+  keyType?: KeyType; fileError?: string };
 
 export function planImport(text: string, existing: Existing): Plan {
   const empty = { create: 0, update: 0, unchanged: 0, error: 0 };
@@ -98,6 +104,12 @@ export function planImport(text: string, existing: Existing): Plan {
   if (table.length - 1 > MAX_ROWS) return { rows: [], apply: [], summary: empty, notInFile: 0, phonesRemoved: 0, fileError: `At most ${MAX_ROWS} students per file.` };
   const cols = readHeader(table[0]);
   if (typeof cols === 'string') return { rows: [], apply: [], summary: empty, notInFile: 0, phonesRemoved: 0, fileError: cols };
+  const keyType = keyTypeOf(cols);
+  if (existing.rosterKey && existing.rosterKey !== keyType) {
+    return { rows: [], apply: [], summary: empty, notInFile: 0, phonesRemoved: 0, keyType, fileError:
+      `This school's students are matched by ${KEY_NAME[existing.rosterKey]}, but this file uses ${KEY_NAME[keyType]}. ` +
+      `Every student would look new. Use the same columns as before, or ask Traqbus support to switch.` };
+  }
 
   const k = cols.key;
   // The student key for a row, or why it has none.
@@ -107,6 +119,8 @@ export function planImport(text: string, existing: Existing): Plan {
     const roll = cell(k.roll), cls = cell(k.cls), sec = cell(k.section);
     if (!roll) return { error: 'Roll number is empty.' };
     if (k.cls !== null && !cls) return { error: 'Class is empty.' };
+    // "-" joins the parts, so it cannot appear inside them (else "6","","A-12" = "6","A","12").
+    if ([cls, sec, roll].some(v => v.includes('-'))) return { error: 'Class, section and roll number cannot contain "-".' };
     return { key: [cls, sec, roll].filter(Boolean).join('-') };
   };
   const seen = new Map<string, number>();
@@ -176,7 +190,16 @@ export function planImport(text: string, existing: Existing): Plan {
   }
   const summary = { ...empty };
   for (const r of rows) summary[r.action]++;
+  // A large file that matches none of a large existing roster is almost always a format slip
+  // (Excel dropping leading zeros, a different numbering), not a new school year of new children.
+  if (existing.students.size >= 20 && rows.length >= 20 && summary.update + summary.unchanged === 0) {
+    const matched = rows.filter(r => existing.students.has(r.roll)).length;
+    if (matched === 0) {
+      return { rows: [], apply: [], summary: empty, notInFile: 0, phonesRemoved: 0, keyType, fileError:
+        'None of the students in this file match the students already in Traqbus. Check the numbers: spreadsheets often drop leading zeros (00123 becomes 123). Ask Traqbus support if this really is a new roster.' };
+    }
+  }
   const inFile = new Set(rows.map(r => r.roll));
   const notInFile = [...existing.students.keys()].filter(r => !inFile.has(r)).length;
-  return { rows, apply, summary, notInFile, phonesRemoved };
+  return { rows, apply, summary, notInFile, phonesRemoved, keyType };
 }

@@ -66,6 +66,10 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
       {report?.fileError && <p role="alert" style={{ color: '#b91c1c' }}>{report.fileError}</p>}
       {report && !report.fileError && (
         <div>
+          {report.keyType === 'class_roll' && (
+            <p style={{ color: '#92400e' }}>Students are matched by class, section and roll number. These change every year:
+              after promotions, import a fresh file for every class at once, and use admission numbers if your school has them.</p>
+          )}
           <p>
             <strong>{csv?.name}</strong>: {s!.create} new, {s!.update} updated, {s!.unchanged} unchanged
             {s!.error > 0 && <>, <span style={{ color: '#b91c1c', fontWeight: 700 }}>{s!.error} with problems</span></>}.

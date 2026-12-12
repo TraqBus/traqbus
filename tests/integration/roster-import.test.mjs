@@ -61,6 +61,10 @@ test('roster import: preview writes nothing, apply is all-or-nothing, re-import 
   assert.equal(await count("SELECT count(*) n FROM students WHERE school_id = 's1' AND roster_number = '201'"), 0);
 
   await assert.rejects(store.run({ userId: 'crew', schoolId: 's1', role: 'crew' }, csv, false), /not allowed/);
+  // The first import fixed the key type (roll); a file keyed by admission number is refused.
+  assert.equal((await setup.query("SELECT roster_key FROM schools WHERE id = 's1'")).rows[0].roster_key, 'roll');
+  assert.match((await store.run(disp, 'admission number\nA1\n', false)).fileError, /matched by roll number/);
+  await assert.rejects(pool.query("UPDATE schools SET id = 'zz' WHERE id = 's1'"), /permission denied/, 'only roster_key is writable');
 
   const http = rosterImportHttp(store, async () => disp, () => {});
   const post = body => http(new Request('http://x/v1/roster/import', { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }));

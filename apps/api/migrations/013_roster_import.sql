@@ -9,3 +9,7 @@ CREATE TABLE guardian_contacts (
   PRIMARY KEY (school_id, student_id, phone),
   FOREIGN KEY (school_id, student_id) REFERENCES students (school_id, id)
 );
+
+-- How the school's students are matched on import (ADR 0013), fixed by its first import.
+-- A file that uses another key would make every student look new, so it is refused.
+ALTER TABLE schools ADD COLUMN roster_key text CHECK (roster_key IN ('admission', 'class_roll', 'roll'));

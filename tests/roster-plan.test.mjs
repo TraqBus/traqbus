@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { normalizePhone, parseCsv, planImport, readHeader } from '../apps/api/src/roster/plan.ts';
 
 const existing = () => ({
+  rosterKey: null,
   students: new Map([['101', 'stu_a'], ['102', 'stu_b']]),
   routes: new Map([
     ['morning', { id: 'r1', stops: new Map([['park gate', 'p1'], ['lake', 'p2']]) }],
@@ -71,6 +72,21 @@ test('plan: blank or missing phones never delete; listing numbers replaces them'
   assert.deepEqual(replaced.rows[0].changes, ['1 guardian phone added', '1 guardian phone removed']);
   assert.equal(replaced.phonesRemoved, 1);
   assert.equal(planImport('roll\n101', existing()).notInFile, 1, 'students missing from the file are counted, never deleted');
+});
+
+test('plan: a file with a different key type than earlier imports is refused', () => {
+  const ex = { ...existing(), rosterKey: 'class_roll' };
+  assert.match(planImport('admission no\nA1\n', ex).fileError, /matched by class, section and roll number, but this file uses admission number/);
+  assert.equal(planImport('class,roll\n6,1\n', ex).fileError, undefined);
+  assert.equal(planImport('class,roll\n6,1\n', existing()).keyType, 'class_roll');
+});
+
+test('plan: guards against key slips', () => {
+  const big = { ...existing(), students: new Map(Array.from({ length: 30 }, (_, i) => [String(i).padStart(5, '0'), 'stu_' + i])) };
+  const dropped = 'roll\n' + Array.from({ length: 30 }, (_, i) => String(i)).join('\n');
+  assert.match(planImport(dropped, big).fileError, /drop leading zeros/);
+  assert.equal(planImport('roll\n' + Array.from({ length: 30 }, (_, i) => String(i).padStart(5, '0')).join('\n'), big).fileError, undefined);
+  assert.match(planImport('class,section,roll\n6,,A-12\n', existing()).rows[0].errors[0], /cannot contain "-"/);
 });
 
 test('plan: header cap, duplicate columns, formula-like keys', () => {

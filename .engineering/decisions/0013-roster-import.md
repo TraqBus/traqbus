@@ -13,7 +13,13 @@ student's guardian contacts, which Traqbus does not hold today.
 - **Student key.** Roll numbers restart in every class in most Indian schools, so roll alone does
   not identify a student. The key is the admission number when the file has that column;
   otherwise class, section and roll together (stored as the roster number, e.g. `6-A-12`). Roll
-  alone is accepted only when the file has no class column. Confirm against one real pilot export
+  alone is accepted only when the file has no class column. The school's first import fixes the
+  key type (`schools.roster_key`); a later file keyed differently is refused, because every
+  student would look new. Class and roll numbers change at promotion, so class-roll schools are
+  told to re-import all classes at once and to prefer admission numbers. Switching key type is a
+  support action. A file of 20 or more students that matches none of an existing roster of 20 or
+  more is refused (usually Excel dropping leading zeros). Class, section and roll cannot contain
+  "-", the separator, so two different children never share a key. Confirm against one real pilot export
   before 15 Dec; if the school has neither, rethink.
 - **Format.** One CSV per import, UTF-8, header row. Required: the key columns above. Optional:
   route and stop pairs (`route`, `stop`, `route 2`, `stop 2`) naming routes and stops that already

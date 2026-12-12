@@ -29,7 +29,7 @@ export type Snapshot = { status: TripStatus; freshness: Freshness; latest: Lates
 export type MarkKind = AttendanceState | 'cleared';
 export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState | null; at: number | null };
 export type ImportRow = { line: number; roll: string; action: 'create' | 'update' | 'unchanged' | 'error'; errors: string[]; warnings: string[]; changes: string[] };
-export type ImportReport = { applied: boolean; planHash: string; fileError?: string; notInFile: number; phonesRemoved: number; rows: ImportRow[];
+export type ImportReport = { applied: boolean; planHash: string; keyType?: 'admission' | 'class_roll' | 'roll'; fileError?: string; notInFile: number; phonesRemoved: number; rows: ImportRow[];
   summary: { create: number; update: number; unchanged: number; error: number } };
 export type Mark = { studentId: string; kind: MarkKind; recordedAt: number; clientEventId: string; source?: 'manual' | 'qr' };
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';

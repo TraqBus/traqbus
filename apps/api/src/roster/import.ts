@@ -9,14 +9,15 @@ import type { Authenticate } from '../auth.ts';
 import type { SchoolActor } from '../trips/trip.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import { readBody, respond } from '../trips/http.ts';
-import { nameKey, planImport, type Existing, type Plan } from './plan.ts';
+import { nameKey, planImport, type Existing, type KeyType, type Plan } from './plan.ts';
 
 // 5000 rows of roll, two route/stop pairs and two phones fit well within 2 MB.
 export const IMPORT_BODY_LIMIT = 2_097_152;
 const newStudentId = () => 'stu_' + randomBytes(12).toString('base64url');
 
 async function load(db: Pool | PoolClient, schoolId: string): Promise<Existing> {
-  const [students, routes, stops, phones] = await Promise.all([
+  const [school, students, routes, stops, phones] = await Promise.all([
+    db.query<{ roster_key: KeyType | null }>('SELECT roster_key FROM schools WHERE id = $1', [schoolId]),
     db.query<{ id: string; roster_number: string }>('SELECT id, roster_number FROM students WHERE school_id = $1', [schoolId]),
     db.query<{ route_id: string; route_name: string; stop_id: string | null; stop_name: string | null }>(
       `SELECT r.id AS route_id, r.name AS route_name, s.id AS stop_id, s.name AS stop_name
@@ -44,6 +45,7 @@ async function load(db: Pool | PoolClient, schoolId: string): Promise<Existing> 
   const contacts = new Map<string, Set<string>>();
   for (const p of phones.rows) contacts.set(p.student_id, (contacts.get(p.student_id) ?? new Set()).add(p.phone));
   return {
+    rosterKey: school.rows[0]?.roster_key ?? null,
     students: new Map(students.rows.map(s => [s.roster_number, s.id])),
     routes: routeMap,
     stops: new Map(stops.rows.map(s => [`${s.student_id}|${s.route_id}`, s.stop_id])),
@@ -81,6 +83,8 @@ export function rosterImport(pool: Pool) {
           await client.query('ROLLBACK');
           throw new TripProblem(409, 'The roster changed since your preview. Preview the file again.');
         }
+        // The first import fixes how this school's students are matched from now on.
+        await client.query('UPDATE schools SET roster_key = $2 WHERE id = $1 AND roster_key IS NULL', [actor.schoolId, plan.keyType]);
         // Set-based writes (one statement each), so a 5000-row file is a handful of round trips.
         const ids = rows.map(r => r.studentId ?? newStudentId());
         const fresh = rows.flatMap((r, i) => (r.studentId ? [] : [{ id: ids[i], roll: r.roll }]));
