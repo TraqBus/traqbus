@@ -9,20 +9,20 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "expo": "~58.1.1",
+    "expo": "~58.1.2",
     "expo-camera": "~58.0.14",
     "expo-localization": "~58.0.5",
     "expo-location": "~58.0.24",
     "expo-notifications": "~58.1.11",
     "expo-sqlite": "~58.0.18",
-    "expo-status-bar": "~58.0.5",
+    "expo-status-bar": "~58.0.6",
     "expo-task-manager": "~58.0.15",
     "react": "19.3.1",
-    "react-native": "0.88.2"
+    "react-native": "0.89.0"
   },
   "devDependencies": {
     "@types/react": "~19.3.3",
-    "typescript": "~5.9.3"
+    "typescript": "~7.0.2"
   },
   "overrides": {
     "minimatch": "^11.0.8"
