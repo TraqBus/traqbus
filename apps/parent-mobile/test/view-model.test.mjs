@@ -38,3 +38,8 @@ test('a fresh answer we could not refresh for 20 s is shown as stale', () => {
   assert.equal(effectiveFreshness(snap, 0, 21_000), 'stale');
   assert.equal(effectiveFreshness({ ...snap, freshness: 'completed' }, 0, 99_000), 'completed');
 });
+
+test('ageText in Hindi', () => {
+  const snap = { status: 'active', freshness: 'fresh', latest: { latitude: 1, longitude: 1, capturedAt: 0, receiveAgeMs: 4000, source: 'phone' } };
+  assert.equal(ageText(snap, 1000, 4000, 'hi'), '7 सेकंड पहले अपडेट हुआ');
+});

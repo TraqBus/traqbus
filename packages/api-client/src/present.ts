@@ -1,34 +1,43 @@
-// Shared wording for the guardian view (web and native), so both apps say the same thing.
-// Pure: no React, no I/O.
-import type { Snapshot } from './index.ts';
+// Shared wording for the guardian view (web and native), so both apps say the same thing, in
+// the reader's language (#117). Pure: no React, no I/O.
+import { ApiError, type Snapshot } from './index.ts';
+import { locale, translator, type Lang, type Msg } from '../../i18n/src/index.ts';
+
+// What to tell a parent when a request fails. Never the server's raw English error text.
+// retrying: only where the app really does retry by itself (live polling).
+export function errorMsg(error: unknown, retrying = false): Msg {
+  if (error instanceof ApiError) return error.status === 401 ? { key: 'error.signIn' } : { key: 'error.generic', vars: { status: error.status } };
+  return { key: retrying ? 'error.offlineRetrying' : 'error.offline' };
+}
 
 export const CLIENT_STALE_MS = 20_000;
 
 // The line about the child's stop. null when the trip has no route or the child has no stop.
 // Minutes count down locally between polls and round up, so "Arriving" means the estimate has
 // actually run out; long estimates are hedged. Never an ETA from a stale position.
-export function stopLine(snapshot: Snapshot, fetchedAt: number, now: number): string | null {
+export function stopLine(snapshot: Snapshot, fetchedAt: number, now: number, lang: Lang = 'en'): string | null {
+  const t = translator(lang);
   const stop = snapshot.stop;
   if (!stop) return null;
-  const label = `Your child's stop: ${stop.name}`;
-  if (snapshot.status !== 'active') return label;
+  if (snapshot.status !== 'active') return t('stop.label', { stop: stop.name });
   const delayed = snapshot.freshness !== 'fresh' || now - fetchedAt > CLIENT_STALE_MS;
-  if (delayed) return `${label}. ETA paused until the bus location updates.`;
-  if (!snapshot.eta) return label;
+  if (delayed) return t('stop.paused', { stop: stop.name });
+  if (!snapshot.eta) return t('stop.label', { stop: stop.name });
   const minutes = Math.ceil((snapshot.eta.etaSeconds - (now - fetchedAt) / 1000) / 60);
-  if (minutes < 1) return `Arriving at ${stop.name}`;
-  if (minutes >= 15) return `Roughly ${Math.round(minutes / 5) * 5} min to ${stop.name}`;
-  return `About ${minutes} min to ${stop.name}`;
+  if (minutes < 1) return t('stop.arriving', { stop: stop.name });
+  if (minutes >= 15) return t('stop.roughly', { n: Math.round(minutes / 5) * 5, stop: stop.name });
+  return t('stop.about', { n: minutes, stop: stop.name });
 }
 
-export const leadLabel = (minutes: number) => `${minutes} min`;
+export const leadLabel = (minutes: number, lang: Lang = 'en') => translator(lang)('alert.minutes', { n: minutes });
 
-// The child's boarding mark from the bus crew (ADR 0012). Time in the phone's own locale and zone.
-export function attendanceLine(snapshot: Snapshot): string | null {
+// The child's boarding mark from the bus crew (ADR 0012), with the time in the reader's language.
+export function attendanceLine(snapshot: Snapshot, lang: Lang = 'en'): string | null {
   const a = snapshot.attendance;
   if (!a) return null;
-  const at = new Date(a.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  if (a.state === 'boarded') return `On the bus. Boarded at ${at}.`;
-  if (a.state === 'dropped') return `Got off the bus at ${at}.`;
-  return 'Marked absent for this trip by the bus crew.';
+  const t = translator(lang);
+  const time = new Date(a.at).toLocaleTimeString(locale(lang), { hour: 'numeric', minute: '2-digit' });
+  if (a.state === 'boarded') return t('attendance.boarded', { time });
+  if (a.state === 'dropped') return t('attendance.dropped', { time });
+  return t('attendance.absent');
 }

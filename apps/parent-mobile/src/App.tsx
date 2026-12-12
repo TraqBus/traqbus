@@ -8,10 +8,13 @@ import { api, guardianSession, MAP_STYLE } from './api.ts';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
 import { ageText, effectiveFreshness, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
-import { attendanceLine, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { attendanceLine, errorMsg, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { LANGS, type Msg } from '../../../packages/i18n/src/index.ts';
+import { LangProvider, useLang } from './lang.tsx';
 
 // How early the bus-near alert comes. Chips save immediately; failure keeps the old choice.
 function AlertLead({ school, user }: { school: string; user: string }) {
+  const { t, lang } = useLang();
   const [prefs, setPrefs] = useState<{ leadMinutes: number; options: number[] } | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -27,8 +30,8 @@ function AlertLead({ school, user }: { school: string; user: string }) {
   if (loadFailed) {
     return (
       <View style={styles.row}>
-        <Text accessibilityLiveRegion="polite" style={styles.muted}>Alert timing is unavailable right now.</Text>
-        <Pressable accessibilityRole="button" onPress={() => setAttempt(a => a + 1)} style={styles.chip}><Text style={styles.chipText}>Retry</Text></Pressable>
+        <Text accessibilityLiveRegion="polite" style={styles.muted}>{t('alert.unavailable')}</Text>
+        <Pressable accessibilityRole="button" onPress={() => setAttempt(a => a + 1)} style={styles.chip}><Text style={styles.chipText}>{t('action.retry')}</Text></Pressable>
       </View>
     );
   }
@@ -39,21 +42,21 @@ function AlertLead({ school, user }: { school: string; user: string }) {
   };
   return (
     <View style={{ gap: space(1) }}>
-      <Text style={styles.muted}>Alert me this long before the bus reaches the stop</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Alert timing" style={styles.chips}>
+      <Text style={styles.muted}>{t('alert.prompt')}</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t('alert.prompt')} style={styles.chips}>
         {prefs.options.map(m => {
           const on = m === prefs.leadMinutes;
           return (
             <Pressable key={m} disabled={saving} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: saving }}
-              accessibilityLabel={leadLabel(m) + ' before the bus reaches the stop'} onPress={() => void choose(m)}
+              accessibilityLabel={leadLabel(m, lang)} onPress={() => void choose(m)}
               style={[styles.chip, on && styles.chipOn]}>
-              <Text style={[styles.chipText, on && styles.chipTextOn]}>{leadLabel(m)}</Text>
+              <Text style={[styles.chipText, on && styles.chipTextOn]}>{leadLabel(m, lang)}</Text>
             </Pressable>
           );
         })}
       </View>
-      {failed && <Text accessibilityRole="alert" style={styles.error}>Could not save. Try again.</Text>}
-      {saved && <Text accessibilityLiveRegion="polite" style={styles.muted}>Saved</Text>}
+      {failed && <Text accessibilityRole="alert" style={styles.error}>{t('status.couldNotSave')}</Text>}
+      {saved && <Text accessibilityLiveRegion="polite" style={styles.muted}>{t('status.saved')}</Text>}
     </View>
   );
 }
@@ -62,10 +65,6 @@ const today = () => new Date().toLocaleDateString('en-CA');
 const TONE = { live: color.accent, warn: color.warn, idle: color.muted } as const;
 type Route = { studentId: string; tripId?: string };
 
-function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.status === 401 ? 'Please sign in again.' : `Something went wrong (${error.status}).`;
-  return 'No connection. Retrying.';
-}
 
 function BusMarker({ tone }: { tone: string }) {
   const v = useRef(new Animated.Value(0)).current;
@@ -85,17 +84,20 @@ function BusMarker({ tone }: { tone: string }) {
 // Ticks once a second on its own, so the map does not re-render every second.
 function Age({ snapshot, fetchedAt, children }: { snapshot: Snapshot; fetchedAt: number; children: (age: string | null, now: number) => React.ReactNode }) {
   const [now, setNow] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  return <>{children(ageText(snapshot, fetchedAt, now), now)}</>;
+  const { lang } = useLang();
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  return <>{children(ageText(snapshot, fetchedAt, now, lang), now)}</>;
 }
 
 function TripScreen({ school, user, route, onBack }: { school: string; user: string; route: Route; onBack: () => void }) {
   const session = guardianSession(school, user);
+  const { t, lang } = useLang();
   const [tripId, setTripId] = useState<string | null | undefined>(route.tripId);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [fetchedAt, setFetchedAt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const [error, setError] = useState<string | null>(null);
+  // Kept as a key and translated when shown, so switching language re-translates it.
+  const [error, setError] = useState<Msg | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -106,7 +108,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
     setError(null);
     api.listTrips(session, today()).then(
       trips => setTripId(pickTrip(trips, route.studentId)?.tripId ?? null),
-      e => { setError(errorText(e)); setTripId(null); if (e instanceof ApiError && e.status === 401) setSignedOut(true); });
+      e => { setError(errorMsg(e)); setTripId(null); if (e instanceof ApiError && e.status === 401) setSignedOut(true); });
   }, [route.studentId, route.tripId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -128,7 +130,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
         next = pollInterval(snap);
       } catch (e) {
         if (mine !== generation) return;
-        setError(errorText(e));
+        setError(errorMsg(e, true));
         if (e instanceof ApiError && e.status === 401) { setSignedOut(true); return; } // no point retrying
         if (e instanceof ApiError && (e.status === 403 || e.status === 404)) { setUnavailable(true); return; }
       }
@@ -154,41 +156,41 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
   return (
     <View style={styles.screen}>
       {point ? (
-        <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} attribution accessibilityLabel="Map showing your child's bus">
+        <Map style={StyleSheet.absoluteFill} mapStyle={MAP_STYLE} attribution accessibilityLabel={t('map.label')}>
           <Camera center={[point.longitude, point.latitude]} zoom={15} duration={900} easing="ease" />
           <Marker lngLat={[point.longitude, point.latitude]} anchor="center">
-            <View accessible accessibilityLabel={`Bus location. ${f?.label ?? ''}`}><BusMarker tone={tone} /></View>
+            <View accessible accessibilityLabel={t('trip.busLocation', { status: f ? t(f.label) : '' })}><BusMarker tone={tone} /></View>
           </Marker>
         </Map>
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.mapEmpty]}>
           {!signedOut && !unavailable && !error && (tripId === undefined || (tripId && !snapshot)) ? <ActivityIndicator color={color.accent} /> : (
-            <Text style={styles.emptyText}>{signedOut ? 'Please sign in again.' : unavailable ? 'This trip is not available.' : error && (tripId === null || !snapshot) ? error : tripId === null ? 'No bus trip for your child today.' : f?.label}</Text>
+            <Text style={styles.emptyText}>{signedOut ? t('error.signIn') : unavailable ? t('trip.unavailable') : error && (tripId === null || !snapshot) ? t(error.key, error.vars) : tripId === null ? t('trip.none') : f ? t(f.label) : null}</Text>
           )}
         </View>
       )}
       <SafeAreaView pointerEvents="box-none" style={styles.overlay}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={styles.back}><Text style={styles.backText}>Back</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={t('action.back')} onPress={onBack} style={styles.back}><Text style={styles.backText}>{t('action.back')}</Text></Pressable>
       </SafeAreaView>
       <View style={styles.sheet}>
         <View style={styles.sheetHandle} />
         {f && (
           <View style={styles.row}>
             <View style={[styles.dot, { backgroundColor: tone }]} />
-            <Text accessibilityLiveRegion="polite" style={[styles.status, { color: tone }]}>{f.label}</Text>
+            <Text accessibilityLiveRegion="polite" style={[styles.status, { color: tone }]}>{t(f.label)}</Text>
           </View>
         )}
-        {snapshot && attendanceLine(snapshot) && <Text accessibilityLiveRegion="polite" style={styles.stop}>{attendanceLine(snapshot)}</Text>}
+        {snapshot && attendanceLine(snapshot, lang) && <Text accessibilityLiveRegion="polite" style={styles.stop}>{attendanceLine(snapshot, lang)}</Text>}
         {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{(_, now) => {
-          const line = stopLine(snapshot, fetchedAt, now);
+          const line = stopLine(snapshot, fetchedAt, now, lang);
           return line ? <Text accessibilityLiveRegion="polite" style={styles.stop}>{line}</Text> : null;
         }}</Age>}
-        {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{age => <Text style={styles.muted}>{age ?? (snapshot.status === 'completed' ? 'Your child\'s bus has finished this trip.' : 'We will notify you when the bus starts.')}</Text>}</Age>}
-        {freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>The bus has not sent its location recently. It may be in a low-signal area.</Text>}
-        {point && <Text style={styles.source}>Source: {point.source === 'device' ? 'bus GPS unit' : 'crew phone'}</Text>}
-        {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{age => <Text style={styles.muted}>{age ?? (snapshot.status === 'completed' ? t('trip.finished') : t('trip.notifyStart'))}</Text>}</Age>}
+        {freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>{t('trip.stale')}</Text>}
+        {point && <Text style={styles.source}>{t(point.source === 'device' ? 'source.device' : 'source.phone')}</Text>}
+        {error && <Text accessibilityRole="alert" style={styles.error}>{t(error.key, error.vars)}</Text>}
         {error && (tripId === null || !snapshot) && !signedOut && !unavailable && (
-          <Pressable accessibilityRole="button" onPress={() => { setError(null); setAttempt(a => a + 1); }} style={styles.retry}><Text style={styles.backText}>Try again</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => { setError(null); setAttempt(a => a + 1); }} style={styles.retry}><Text style={styles.backText}>{t('action.tryAgain')}</Text></Pressable>
         )}
       </View>
     </View>
@@ -196,12 +198,18 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
 }
 
 export default function App() {
+  return <LangProvider><Home /></LangProvider>;
+}
+
+function Home() {
+  const { t, lang, setLang } = useLang();
   const [school, setSchool] = useState('school-a');
   const [user, setUser] = useState('guardian-a1');
   const [students, setStudents] = useState<Student[] | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Kept as a key and translated when shown, so switching language re-translates it.
+  const [error, setError] = useState<Msg | null>(null);
   const [push, setPush] = useState<PushState | null>(null);
 
   const load = useCallback(async () => {
@@ -210,7 +218,7 @@ export default function App() {
     try {
       setStudents(await api.listStudents(guardianSession(school, user)));
     } catch (e) {
-      setError(errorText(e));
+      setError(errorMsg(e));
     } finally {
       setLoading(false);
     }
@@ -241,27 +249,37 @@ export default function App() {
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
       <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={color.accent} />}>
-        <Text style={styles.brand}>Traqbus</Text>
+        <View style={styles.brandRow}>
+          <Text style={styles.brand}>Traqbus</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t('lang.label')} style={styles.chips}>
+            {LANGS.map(l => (
+              <Pressable key={l.code} accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }} accessibilityLabel={l.name} accessibilityLanguage={l.code}
+                onPress={() => setLang(l.code)} style={[styles.chip, lang === l.code && styles.chipOn]}>
+                <Text style={[styles.chipText, lang === l.code && styles.chipTextOn]}>{l.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
         {__DEV__ && (
           <View style={styles.devRow}>
             <TextInput style={styles.input} value={school} onChangeText={setSchool} autoCapitalize="none" accessibilityLabel="School" />
             <TextInput style={styles.input} value={user} onChangeText={setUser} autoCapitalize="none" accessibilityLabel="User" />
           </View>
         )}
-        {push === 'denied' && <Text style={styles.notice}>Notifications are off. Turn them on in Settings to hear when the bus starts.</Text>}
-        {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+        {push === 'denied' && <Text style={styles.notice}>{t('push.off')}</Text>}
+        {error && <Text accessibilityRole="alert" style={styles.error}>{t(error.key, error.vars)}</Text>}
         <AlertLead school={school} user={user} />
-        <Text style={styles.title}>Your children</Text>
+        <Text style={styles.title}>{t('children.title')}</Text>
         {students === null && loading && <ActivityIndicator color={color.accent} />}
-        {students?.length === 0 && <Text style={styles.muted}>No children are linked to this account yet. Ask the school office to add you.</Text>}
+        {students?.length === 0 && <Text style={styles.muted}>{t('children.none')}</Text>}
         {students?.map(s => (
-          <Pressable key={s.studentId} accessibilityRole="button" accessibilityLabel={`Track bus for roll number ${s.rosterNumber}`}
+          <Pressable key={s.studentId} accessibilityRole="button" accessibilityLabel={`${t('child.roll', { roll: s.rosterNumber })}. ${t('child.tap')}`}
             onPress={() => setRoute({ studentId: s.studentId })}
             style={({ pressed }) => [styles.card, { transform: [{ scale: pressed ? 0.98 : 1 }], opacity: pressed ? 0.85 : 1 }]}>
             <View style={styles.avatar}><Text style={styles.avatarText}>{s.rosterNumber.slice(0, 2)}</Text></View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>Roll no. {s.rosterNumber}</Text>
-              <Text style={styles.muted}>Tap to see the bus</Text>
+              <Text style={styles.cardTitle}>{t('child.roll', { roll: s.rosterNumber })}</Text>
+              <Text style={styles.muted}>{t('child.tap')}</Text>
             </View>
             <Text style={styles.chevron}>{'>'}</Text>
           </Pressable>
@@ -273,6 +291,7 @@ export default function App() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
+  brandRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space(1) },
   list: { padding: space(3), gap: space(2) },
   brand: { color: color.text, fontSize: type.hero, fontWeight: '800', letterSpacing: 0.3, marginTop: space(2) },
   devRow: { flexDirection: 'row', gap: space(1) },
