@@ -59,13 +59,6 @@ function Pulse() {
 
 function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => void }) {
   const { t, lang } = useLang();
-  // A language switch mid-trip restarts tracking so Android's ongoing notification follows it.
-  const startedIn = useRef(lang);
-  useEffect(() => {
-    if (lang === startedIn.current) return;
-    startedIn.current = lang;
-    void startTracking(lang, true).catch(() => {});
-  }, [lang]);
   const [pending, setPending] = useState(0);
   const [lastSentAt, setLastSentAt] = useState<number | null>(trip.lastSentAt);
   const [authRequired, setAuthRequired] = useState(false);
