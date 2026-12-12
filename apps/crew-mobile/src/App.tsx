@@ -7,20 +7,22 @@ import { api, crewSession } from './api.ts';
 import { ago } from './points.ts';
 import { Boarding } from './Boarding.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
+import { LANGS } from '../../../packages/i18n/src/index.ts';
+import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
+import { LangProvider, useLang } from './lang.tsx';
 import { loadActiveTrip, saveActiveTrip, type ActiveTrip } from './store.ts';
 import { captureFor, ensurePermissions, flush, serial, startTracking, stopTracking, type PermissionState } from './tracking.ts';
 import { color, radius, space, type } from './theme.ts';
 
 const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in device time zone
 
-function message(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Please sign in again.';
-    const body = error.body as { error?: string } | null;
-    return body?.error ?? `Request failed (${error.status})`;
-  }
-  return 'No connection. Check mobile data and try again.';
+// Errors are kept as a key and translated when shown, so a language switch re-translates them.
+type Problem = { key: CrewKey; vars?: Record<string, string | number> };
+function problem(error: unknown): Problem {
+  if (error instanceof ApiError) return error.status === 401 ? { key: 'error.signIn' } : { key: 'error.generic', vars: { status: error.status } };
+  return { key: 'error.offline' };
 }
+const message = (t: CrewT, error: unknown) => { const p = problem(error); return t(p.key, p.vars); };
 
 function Button({ label, onPress, tone = 'accent', busy = false }: { label: string; onPress: () => void; tone?: 'accent' | 'danger' | 'quiet'; busy?: boolean }) {
   const bg = tone === 'accent' ? color.accent : tone === 'danger' ? color.danger : color.raised;
@@ -49,6 +51,7 @@ function Pulse() {
 }
 
 function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => void }) {
+  const { t, lang } = useLang();
   const [pending, setPending] = useState(0);
   const [lastSentAt, setLastSentAt] = useState<number | null>(trip.lastSentAt);
   const [authRequired, setAuthRequired] = useState(false);
@@ -66,9 +69,9 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
   }, [trip]);
 
   const onBus = useRef<string[]>([]);
-  const end = () => Alert.alert('End this trip?', stillOnBusText(onBus.current) ?? 'Parents will see the trip as completed.', [
-    { text: 'Keep tracking', style: 'cancel' },
-    { text: 'End trip', style: 'destructive', onPress: async () => {
+  const end = () => Alert.alert(t('end.title'), stillOnBusText(onBus.current, lang) ?? t('end.parentsSee'), [
+    { text: t('end.keep'), style: 'cancel' },
+    { text: t('trip.end'), style: 'destructive', onPress: async () => {
       setBusy(true);
       try {
         const session = crewSession(trip.school, trip.user);
@@ -78,8 +81,8 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
         await serial(() => saveActiveTrip(null));
         onEnded();
       } catch (error) {
-        Alert.alert('Could not end the trip yet', error instanceof Error && /waiting to upload/.test(error.message)
-          ? 'Some locations are still uploading. Tracking continues; try again once you have a connection.' : message(error));
+        Alert.alert(t('end.couldNot'), error instanceof Error && /waiting to upload/.test(error.message)
+          ? t('end.uploading') : message(t, error));
       } finally {
         setBusy(false);
       }
@@ -90,29 +93,34 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
   return (
     <ScrollView contentContainerStyle={styles.activeScroll}>
       <Pulse />
-      <Text style={styles.hero}>Trip in progress</Text>
-      <Text style={styles.muted}>Parents can see the bus live.</Text>
-      {authRequired && <Text accessibilityRole="alert" style={[styles.error, { textAlign: 'center' }]}>Uploads are paused: please sign in again. Locations are kept on the phone.</Text>}
+      <Text style={styles.hero}>{t('active.hero')}</Text>
+      <Text style={styles.muted}>{t('active.live')}</Text>
+      {authRequired && <Text accessibilityRole="alert" style={[styles.error, { textAlign: 'center' }]}>{t('active.authPaused')}</Text>}
       <View style={styles.stats}>
-        <View style={styles.stat}><Text style={styles.statLabel}>Last upload</Text>
-          <Text style={[styles.statValue, stale && { color: color.warn }]}>{ago(lastSentAt, now)}</Text></View>
-        <View style={styles.stat}><Text style={styles.statLabel}>Waiting to upload</Text>
+        <View style={styles.stat}><Text style={styles.statLabel}>{t('active.lastUpload')}</Text>
+          <Text style={[styles.statValue, stale && { color: color.warn }]}>{ago(lastSentAt, now, lang)}</Text></View>
+        <View style={styles.stat}><Text style={styles.statLabel}>{t('active.waiting')}</Text>
           <Text style={[styles.statValue, pending > 0 && { color: color.warn }]}>{pending}</Text></View>
       </View>
-      {pending > 0 && <Button tone="quiet" label="Retry upload now" onPress={() => void flush(trip)} />}
+      {pending > 0 && <Button tone="quiet" label={t('active.retryUpload')} onPress={() => void flush(trip)} />}
       <Boarding trip={trip} onBusRolls={rolls => { onBus.current = rolls; }} />
       <View style={{ height: space(2) }} />
-      <Button tone="danger" label="End trip" busy={busy} onPress={end} />
+      <Button tone="danger" label={t('trip.end')} busy={busy} onPress={end} />
     </ScrollView>
   );
 }
 
 export default function App() {
+  return <LangProvider><Home /></LangProvider>;
+}
+
+function Home() {
+  const { t, lang, setLang } = useLang();
   const [school, setSchool] = useState('school-a');
   const [user, setUser] = useState('crew-a');
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [active, setActive] = useState<ActiveTrip | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const [permission, setPermission] = useState<PermissionState | null>(null);
@@ -123,7 +131,7 @@ export default function App() {
     try {
       setTrips(await api.listTrips(crewSession(school, user), today()));
     } catch (e) {
-      setError(message(e));
+      setError(problem(e));
     } finally {
       setLoading(false);
     }
@@ -134,28 +142,27 @@ export default function App() {
   useEffect(() => {
     void loadActiveTrip().then(async trip => {
       setActive(trip);
-      if (trip) await startTracking().catch(() => setPermission('denied'));
+      if (trip) await startTracking(lang).catch(() => setPermission('denied'));
     });
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!active) void refresh(); }, [active, refresh]);
 
   const start = async (tripId: string) => {
     setStarting(tripId);
     setError(null);
     try {
-      await new Promise<void>(resolve => Alert.alert('Location while the screen is off',
-        'To keep parents updated when the phone is locked, choose "Allow all the time" on the next screen.',
-        [{ text: 'Continue', onPress: () => resolve() }], { cancelable: false }));
+      await new Promise<void>(resolve => Alert.alert(t('perm.title'), t('perm.body'),
+        [{ text: t('action.continue'), onPress: () => resolve() }], { cancelable: false }));
       const granted = await ensurePermissions();
       setPermission(granted);
       if (granted === 'denied') return;
       const { captureSession } = await api.startTrip(crewSession(school, user), tripId);
       const trip: ActiveTrip = { tripId, captureSession, school, user, lastCapturedAt: 0, lastSentAt: null };
       await saveActiveTrip(trip);
-      await startTracking();
+      await startTracking(lang);
       setActive(trip);
     } catch (e) {
-      setError(message(e));
+      setError(problem(e));
     } finally {
       setStarting(null);
     }
@@ -165,7 +172,17 @@ export default function App() {
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
       <View style={styles.header}>
-        <Text style={styles.brand}>Traqbus <Text style={{ color: color.accent }}>Crew</Text></Text>
+        <View style={styles.brandRow}>
+          <Text style={styles.brand}>Traqbus <Text style={{ color: color.accent }}>Crew</Text></Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t('lang.label')} style={styles.langRow}>
+            {LANGS.map(l => (
+              <Pressable key={l.code} accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }} accessibilityLabel={l.name} accessibilityLanguage={l.code}
+                onPress={() => setLang(l.code)} style={[styles.langChip, lang === l.code && styles.langChipOn]}>
+                <Text style={[styles.langText, lang === l.code && styles.langTextOn]}>{l.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
         {__DEV__ && !active && (
           <View style={styles.devRow}>
             <TextInput style={styles.input} value={school} onChangeText={setSchool} placeholder="school" placeholderTextColor={color.muted} autoCapitalize="none" accessibilityLabel="School" />
@@ -175,26 +192,24 @@ export default function App() {
       </View>
       {permission && permission !== 'granted' && (
         <Pressable style={styles.banner} onPress={() => void Linking.openSettings()} accessibilityRole="button">
-          <Text style={styles.bannerText}>{permission === 'denied'
-            ? 'Location is off for Traqbus. Tap to allow it in Settings.'
-            : 'Set location to "Allow all the time" so tracking continues with the screen off. Tap to open Settings.'}</Text>
+          <Text style={styles.bannerText}>{t(permission === 'denied' ? 'perm.denied' : 'perm.always')}</Text>
         </Pressable>
       )}
-      {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      {error && <Text accessibilityRole="alert" style={styles.error}>{t(error.key, error.vars)}</Text>}
       {active ? <ActiveTripView trip={active} onEnded={() => setActive(null)} /> : (
         <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={color.accent} />}>
-          <Text style={styles.title}>Today's trips</Text>
+          <Text style={styles.title}>{t('trips.today')}</Text>
           {trips === null && loading && <ActivityIndicator color={color.accent} style={{ marginTop: space(4) }} />}
-          {trips?.length === 0 && <Text style={styles.muted}>No trips assigned to you today. Pull down to refresh.</Text>}
+          {trips?.length === 0 && <Text style={styles.muted}>{t('trips.noneToday')}</Text>}
           {trips?.map(trip => (
             <View key={trip.tripId} style={styles.card}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{trip.studentIds.length} students</Text>
-                <Text style={styles.muted}>{trip.status === 'completed' ? 'Completed' : trip.status === 'active' ? 'In progress' : 'Scheduled'}</Text>
+                <Text style={styles.cardTitle}>{t('trip.students', { n: trip.studentIds.length })}</Text>
+                <Text style={styles.muted}>{t(`trip.${trip.status}`)}</Text>
               </View>
               {trip.status !== 'completed' && (
                 <View style={{ width: 150 }}>
-                  <Button label={trip.status === 'active' ? 'Resume' : 'Start trip'} busy={starting === trip.tripId} onPress={() => void start(trip.tripId)} />
+                  <Button label={t(trip.status === 'active' ? 'trip.resume' : 'trip.start')} busy={starting === trip.tripId} onPress={() => void start(trip.tripId)} />
                 </View>
               )}
             </View>
@@ -208,6 +223,12 @@ export default function App() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
   header: { paddingHorizontal: space(3), paddingTop: space(3), paddingBottom: space(1) },
+  brandRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space(1) },
+  langRow: { flexDirection: 'row', gap: space(1) },
+  langChip: { minHeight: 44, paddingHorizontal: space(2), borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: color.raised },
+  langChipOn: { backgroundColor: color.accent },
+  langText: { color: color.text, fontSize: type.small, fontWeight: '700' },
+  langTextOn: { color: color.accentText },
   brand: { color: color.text, fontSize: type.title, fontWeight: '800', letterSpacing: 0.3 },
   devRow: { flexDirection: 'row', gap: space(1), marginTop: space(2) },
   input: { flex: 1, backgroundColor: color.surface, color: color.text, borderRadius: radius.md, paddingHorizontal: space(2), height: 44, borderWidth: 1, borderColor: color.line },

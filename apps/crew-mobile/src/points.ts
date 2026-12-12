@@ -1,5 +1,7 @@
 // Pure helpers, no React Native imports, so they run under node:test.
 import type { Point } from '../../../packages/capture/src/durable.ts';
+import type { Lang } from '../../../packages/i18n/src/index.ts';
+import { crewT } from '../../../packages/i18n/src/crew.ts';
 
 export type RawLocation = { timestamp: number; coords: { latitude: number; longitude: number; accuracy: number | null } };
 
@@ -17,9 +19,10 @@ export function toPoints(locations: RawLocation[], lastCapturedAt: number): Poin
     .map(l => ({ latitude: l.coords.latitude, longitude: l.coords.longitude, capturedAt: Math.round(l.timestamp) }));
 }
 
-export function ago(ms: number | null, now: number): string {
-  if (ms === null) return 'never';
+export function ago(ms: number | null, now: number, lang: Lang = 'en'): string {
+  const t = crewT(lang);
+  if (ms === null) return t('age.never');
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return `${s}s ago`;
-  return `${Math.floor(s / 60)}m ago`;
+  if (s < 60) return t('age.seconds', { n: s });
+  return t('age.minutes', { n: Math.floor(s / 60) });
 }

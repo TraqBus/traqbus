@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
+import { LangProvider } from './lang.tsx';
 
 const trips = { ok: true, json: async () => ({ trips: [{ tripId: 'trip-1', status: 'scheduled', studentIds: ['student-a'] }] }) };
 
@@ -45,23 +46,31 @@ describe('Crew console', () => {
       return { ok: true, json: async () => ({ state: kind, at: recordedAt }) };
     };
     vi.stubGlobal('fetch', routedFetch());
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
     await screen.findByRole('option', { name: /trip-1/ });
     await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Mark roll 12 boarded' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark roll 12: Boarded' }));
     expect(screen.getByText('On bus')).toBeTruthy();
-    expect(await screen.findByText(/1 mark waiting for signal/)).toBeTruthy();
+    expect(await screen.findByText(/Marks waiting for signal: 1\./)).toBeTruthy();
     offline = false;
-    await userEvent.click(screen.getByRole('button', { name: 'Mark roll 12 dropped off' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mark roll 12: Dropped off' }));
     await waitFor(() => expect(sent).toEqual(['boarded', 'dropped']));
     expect(screen.getByText('Dropped off')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/waiting for signal/)).toBeNull());
     expect(screen.getByText('Dropped off')).toBeTruthy(); // the server's answer, not just the local mark
+
+    // The same screen in Hindi, and the choice is remembered.
+    await userEvent.selectOptions(screen.getByLabelText('Language'), 'hi');
+    expect(screen.getByText('उतर गया')).toBeTruthy();
+    expect(screen.getByText('बच्चे (बस में: 0)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'यात्रा खत्म करें' })).toBeTruthy();
+    expect(localStorage.getItem('traqbus.crew.lang')).toBe('hi');
+    localStorage.removeItem('traqbus.crew.lang');
   });
 
   it('lists a trip, starts it, streams a fix, and ends it', async () => {
     vi.stubGlobal('fetch', routedFetch());
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
 
     await screen.findByRole('option', { name: /trip-1/ });
     await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
@@ -69,7 +78,7 @@ describe('Crew console', () => {
     await waitFor(() => expect(geoSuccess).toBeTruthy());
     await act(async () => { geoSuccess!({ coords: { latitude: 26, longitude: 75 }, timestamp: 1000 }); });
 
-    expect(await screen.findByText('1 location sent.')).toBeTruthy();
+    expect(await screen.findByText('Locations sent: 1')).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'End trip' }));
     expect(await screen.findByText(/Trip ended/)).toBeTruthy();
@@ -77,7 +86,7 @@ describe('Crew console', () => {
 
   it('warns when the child has no trips that day', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ trips: [] }) }));
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
     expect(await screen.findByText(/No trips assigned/)).toBeTruthy();
   });
 
@@ -86,7 +95,7 @@ describe('Crew console', () => {
       if (url.includes('/v1/trips?')) return trips;
       return { ok: false, status: 409, json: async () => ({}) };
     }));
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
     await screen.findByRole('option', { name: /trip-1/ });
     await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
     expect(await screen.findByText(/409/)).toBeTruthy();
