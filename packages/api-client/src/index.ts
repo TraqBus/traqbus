@@ -29,8 +29,12 @@ export type Snapshot = { status: TripStatus; freshness: Freshness; latest: Lates
   attendance?: { state: AttendanceState; at: number } | null };
 export type MarkKind = AttendanceState | 'cleared';
 export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState | null; at: number | null };
-export type ImportRow = { line: number; roll: string; action: 'create' | 'update' | 'unchanged' | 'error'; errors: string[]; warnings: string[]; changes: string[] };
-export type ImportReport = { applied: boolean; planHash: string; keyType?: 'admission' | 'class_roll' | 'roll'; fileError?: string; notInFile: number; phonesRemoved: number; rows: ImportRow[];
+// A report message as a code (packages/i18n/src/roster.ts); the English strings carry the same text.
+export type ImportNote = { code: string; vars?: Record<string, string | number> };
+export type ImportRow = { line: number; roll: string; action: 'create' | 'update' | 'unchanged' | 'error'; errors: string[]; warnings: string[]; changes: string[];
+  notes?: { errors: ImportNote[]; warnings: ImportNote[]; changes: ImportNote[] } };
+export type ImportReport = { applied: boolean; planHash: string; keyType?: 'admission' | 'class_roll' | 'roll'; fileError?: string; fileErrorNote?: ImportNote;
+  notInFile: number; phonesRemoved: number; rows: ImportRow[];
   summary: { create: number; update: number; unchanged: number; error: number } };
 export type Mark = { studentId: string; kind: MarkKind; recordedAt: number; clientEventId: string; source?: 'manual' | 'qr' };
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';

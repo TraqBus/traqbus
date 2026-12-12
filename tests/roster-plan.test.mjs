@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizePhone, parseCsv, planImport, readHeader } from '../apps/api/src/roster/plan.ts';
+import { rosterText } from '../packages/i18n/src/roster.ts';
 
 const existing = () => ({
   rosterKey: null,
@@ -29,10 +30,10 @@ test('header: aliases, paired route and stop columns, limits', () => {
     { key: { roll: 0, cls: null, section: null }, pairs: [{ route: 1, stop: 2 }, { route: 3, stop: 4 }], phones: [5, 6] });
   assert.deepEqual(readHeader(['Class', 'Sec', 'Roll No', 'Adm. No.']).key, { admission: 3 }, 'admission number wins');
   assert.deepEqual(readHeader(['Std', 'Division', 'Roll']).key, { roll: 2, cls: 0, section: 1 });
-  assert.match(readHeader(['name', 'class']), /admission number/);
-  assert.match(readHeader(['roll', 'route']), /matching stop/);
-  assert.match(readHeader(['roll', 'stop']), /matching route/);
-  assert.match(readHeader(['roll', 'phone', 'phone 2', 'mobile 3']), /At most 2/);
+  assert.deepEqual(readHeader(['name', 'class']), { code: 'noKeyColumn' });
+  assert.deepEqual(readHeader(['roll', 'route']), { code: 'stopColumnMissing', vars: { column: 'route' } });
+  assert.deepEqual(readHeader(['roll', 'stop']), { code: 'routeColumnMissing', vars: { column: 'stop' } });
+  assert.deepEqual(readHeader(['roll', 'phone', 'phone 2', 'mobile 3']), { code: 'tooManyPhoneColumns', vars: { max: 2 } });
 });
 
 test('plan: create, update, unchanged, row errors; re-import of the same file changes nothing', () => {
@@ -62,6 +63,22 @@ test('plan: create, update, unchanged, row errors; re-import of the same file ch
   assert.match(by[9].errors[0], /more than once/);
   assert.deepEqual(plan.apply.find(r => r.roll === '102'), { roll: '102', studentId: 'stu_b', stops: [{ routeId: 'r1', stopId: 'p2' }, { routeId: 'r2', stopId: 'q1' }], phones: ['+919123456789'] });
   assert.equal(plan.notInFile, 0);
+  // Every English message has its code beside it, in the same order (#169).
+  for (const r of plan.rows) for (const kind of ['errors', 'warnings', 'changes']) {
+    assert.deepEqual(r.notes[kind].map(n => rosterText(n, 'en')), r[kind], `line ${r.line} ${kind}`);
+  }
+  assert.deepEqual(by[5].notes.errors, [{ code: 'noRoute', vars: { route: 'Nowhere' } }]);
+  assert.equal(rosterText(by[5].notes.errors[0], 'hi'), '"Nowhere" नाम का कोई रूट नहीं है। पहले इसे रूट में जोड़ें।');
+});
+
+test('plan: a file problem comes with its code, and key types are named in the reader\'s language', () => {
+  const plan = planImport('admission number\nA1', { ...existing(), rosterKey: 'roll' });
+  assert.deepEqual(plan.fileErrorNote, { code: 'keyMismatch', vars: { was: 'roll', now: 'admission' } });
+  assert.match(plan.fileError, /matched by roll number, but this file uses admission number\./);
+  assert.match(rosterText(plan.fileErrorNote, 'hi'), /रोल नंबर से होता है, पर यह फ़ाइल एडमिशन नंबर/);
+  assert.deepEqual(planImport('roll\n"101', existing()).fileErrorNote, { code: 'quoteNotClosed' });
+  assert.equal(rosterText({ code: 'fromTheFuture' }, 'hi'), 'fromTheFuture', 'an unknown code shows itself, not nothing');
+  assert.equal(rosterText({ code: 'constructor' }, 'en'), 'constructor', 'object built-ins are not codes');
 });
 
 test('plan: blank or missing phones never delete; listing numbers replaces them', () => {
