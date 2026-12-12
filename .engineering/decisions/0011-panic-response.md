@@ -114,6 +114,8 @@ Open for the Head of Engineering (from the first-principles review of the crew a
   Decided 2026-12-12 by the Head of Engineering: (b). The crew of the trip are alerted once a
   dispatcher acknowledges, so an adult at the school sees every press first. The school office
   app says that acknowledging alerts the crew. Consequence: if nobody in the office acknowledges,
-  the crew are not alerted by Traqbus. The pilot notice says so.
+  the crew are not alerted by Traqbus. The pilot notice says so. A Silence alarm button stops
+  the sound on that computer without acknowledging, so a dispatcher never has to alert the crew
+  just to stop the noise.
 - Only the trip's crew_id user is alerted (usually one phone). If the driver holds that phone,
   the attendant may never see it. The copy now opens with "If you are driving, stop safely first".

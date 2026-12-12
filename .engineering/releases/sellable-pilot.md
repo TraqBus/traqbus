@@ -42,7 +42,8 @@ Give this to the school in writing before the first trip, and get it acknowledge
   next to that computer.
 - When the school office presses Acknowledge, the trip's crew are alerted on their phone. Until
   then they are not told by Traqbus, so an adult at the school always sees a press first. If
-  nobody in the office acknowledges, the crew are not alerted. The crew alert is: a banner with a Call 112 button on the trip
+  nobody in the office acknowledges, the crew are not alerted. "Silence alarm" stops the sound
+  without telling the crew, for a press that may be about the crew. The crew alert is: a banner with a Call 112 button on the trip
   screen, and a notification when the screen is off. Allow Traqbus notifications when the trip
   starts. In silent or Do Not Disturb mode the phone may not vibrate.
 - Parents are not told. The crew decides whether to escalate, to the transport in-charge or 112.
