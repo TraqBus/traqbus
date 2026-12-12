@@ -2,7 +2,9 @@
 // 10 seconds, with the tab title changed so a dispatcher on another tab sees it. A dispatcher
 // acknowledges, then closes it as a real emergency, a mistake or a test. The crew decides whether
 // to escalate; Traqbus is not an emergency service, and the panel says so.
-// This is not a push: it reaches a dispatcher only while the school office app is open.
+// This is not a push: it reaches a dispatcher only while the school office app is open. While an
+// open incident is unacknowledged, an alarm tone repeats (browsers allow sound once the page has
+// been clicked, which a signed-in dispatcher has done; if not, the panel and title still show).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { locale } from '../../../packages/i18n/src/index.ts';
 import { acknowledgeIncident, listIncidents, resolveIncident, type DelayedPanic, type Identity, type Incident, type Resolution } from './api.ts';
@@ -11,6 +13,20 @@ import { errorMsg, msg, show, type Msg } from './messages.ts';
 
 export const POLL_MS = 10_000;
 const RESOLUTIONS: Resolution[] = ['genuine', 'accidental', 'test'];
+export const ALARM_EVERY_MS = 1500;
+const osm = (lat: number, lon: number) => `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`;
+
+// A short two-tone beep through Web Audio (no sound file to load or block).
+function beep(ctx: AudioContext) {
+  for (const [freq, start] of [[880, 0], [660, 0.25]] as const) {
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.frequency.value = freq;
+    gain.gain.value = 0.2;
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(ctx.currentTime + start);
+    osc.stop(ctx.currentTime + start + 0.2);
+  }
+}
 
 export function PanicPanel({ identity }: { identity: Identity }) {
   const { t, lang } = useLang();
@@ -46,6 +62,18 @@ export function PanicPanel({ identity }: { identity: Identity }) {
   const open = incidents.filter(i => !i.resolvedAt);
   const closed = incidents.filter(i => i.resolvedAt);
 
+  // The alarm repeats until every open incident is acknowledged.
+  const ringing = open.some(i => !i.acknowledgedAt);
+  useEffect(() => {
+    const Ctx = globalThis.AudioContext;
+    if (!ringing || !Ctx) return;
+    const ctx = new Ctx();
+    const ring = () => { void ctx.resume().catch(() => {}); try { beep(ctx); } catch { /* audio unavailable */ } };
+    ring();
+    const timer = setInterval(ring, ALARM_EVERY_MS);
+    return () => { clearInterval(timer); void ctx.close().catch(() => {}); };
+  }, [ringing]);
+
   // The tab title names the bus while anything is open, and is restored after.
   useEffect(() => {
     if (!open.length) return;
@@ -79,9 +107,9 @@ export function PanicPanel({ identity }: { identity: Identity }) {
             <h2 id={`panic-${i.id}`} style={{ color: '#b91c1c', marginTop: 0 }}>{t('panic.title', { bus: i.registration })}</h2>
             <p>{t('panic.when', { time: time(i.openedAt), n: i.presses, last: time(i.lastPressAt) })}</p>
             <p><strong>{i.tripId ? t('panic.trip') : t('panic.noTrip')}</strong></p>
-            {i.latitude !== null && i.longitude !== null && (
+            {(i.lastLatitude ?? i.latitude) !== null && (i.lastLongitude ?? i.longitude) !== null && (
               <p>
-                <a href={`https://www.openstreetmap.org/?mlat=${i.latitude}&mlon=${i.longitude}#map=17/${i.latitude}/${i.longitude}`} target="_blank" rel="noreferrer">
+                <a href={osm(i.lastLatitude ?? i.latitude!, i.lastLongitude ?? i.longitude!)} target="_blank" rel="noreferrer">
                   {t('panic.where')}
                 </a>
               </p>

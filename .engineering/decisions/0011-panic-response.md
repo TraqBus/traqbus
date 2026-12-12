@@ -70,3 +70,19 @@ Not built yet:
 - Our own on-call alert when nobody has acknowledged (point 6).
 - The crew SOS for phone-only buses (point 8).
 - Incident timeline (#97).
+
+Review fixes (round 1):
+- A per-vehicle lock serialises presses, so two at once open one incident. The test fails
+  without it.
+- A trip is linked only when exactly one is active on the bus.
+- The database stamps every time, so nothing can be backdated.
+- The opening position is kept, and the latest is stored beside it.
+- Acknowledged and resolved by must be a dispatcher of the school (foreign key).
+- The alarm repeats until acknowledged.
+
+Open for the Head of Engineering:
+- Incident data has no retention or erasure path. The trigger blocks DELETE for every role,
+  including the owner. Decide a retention period for incident locations.
+- A vehicle gets a new incident after 10 idle minutes, even if the older one is still open. The
+  alternative is one unresolved incident per vehicle.
+- Crew contact data for the alert (new staff personal data), tracked in an issue.

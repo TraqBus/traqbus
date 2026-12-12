@@ -44,7 +44,7 @@ export type Vehicle = { id: string; registration: string; devices: FleetDevice[]
 export type Resolution = 'genuine' | 'accidental' | 'test';
 export type Incident = {
   id: string; vehicleId: string; registration: string; tripId: string | null; crewId: string | null;
-  openedAt: string; lastPressAt: string; presses: number; latitude: number | null; longitude: number | null;
+  openedAt: string; lastPressAt: string; presses: number; latitude: number | null; longitude: number | null; lastLatitude: number | null; lastLongitude: number | null;
   acknowledgedAt: string | null; acknowledgedBy: string | null;
   resolvedAt: string | null; resolvedBy: string | null; resolution: Resolution | null; note: string | null;
 };

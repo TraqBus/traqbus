@@ -999,18 +999,20 @@ components:
     Incident:
       type: object
       description: A panic incident (ADR 0011).
-      required: [id, vehicleId, registration, tripId, crewId, openedAt, lastPressAt, presses, latitude, longitude, acknowledgedAt, acknowledgedBy, resolvedAt, resolvedBy, resolution, note]
+      required: [id, vehicleId, registration, tripId, crewId, openedAt, lastPressAt, presses, latitude, longitude, lastLatitude, lastLongitude, acknowledgedAt, acknowledgedBy, resolvedAt, resolvedBy, resolution, note]
       properties:
         id: { type: string, format: uuid }
         vehicleId: { type: string }
         registration: { type: string }
-        tripId: { type: string, format: uuid, nullable: true, description: The trip running on the bus when it opened. }
+        tripId: { type: string, format: uuid, nullable: true, description: The trip running on the bus when it opened; null if none, or if more than one was marked active. }
         crewId: { type: string, nullable: true }
         openedAt: { type: string, format: date-time }
         lastPressAt: { type: string, format: date-time }
         presses: { type: integer, minimum: 1 }
-        latitude: { type: number, nullable: true }
+        latitude: { type: number, nullable: true, description: Where the incident opened. }
         longitude: { type: number, nullable: true }
+        lastLatitude: { type: number, nullable: true, description: The latest position from a later press. }
+        lastLongitude: { type: number, nullable: true }
         acknowledgedAt: { type: string, format: date-time, nullable: true }
         acknowledgedBy: { type: string, nullable: true }
         resolvedAt: { type: string, format: date-time, nullable: true }

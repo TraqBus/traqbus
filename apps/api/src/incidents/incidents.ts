@@ -11,7 +11,7 @@ import { readBody, respond } from '../trips/http.ts';
 export type Resolution = 'genuine' | 'accidental' | 'test';
 export type Incident = {
   id: string; vehicleId: string; registration: string; tripId: string | null; crewId: string | null;
-  openedAt: string; lastPressAt: string; presses: number; latitude: number | null; longitude: number | null;
+  openedAt: string; lastPressAt: string; presses: number; latitude: number | null; longitude: number | null; lastLatitude: number | null; lastLongitude: number | null;
   acknowledgedAt: string | null; acknowledgedBy: string | null;
   resolvedAt: string | null; resolvedBy: string | null; resolution: Resolution | null; note: string | null;
 };
@@ -25,6 +25,7 @@ export const INCIDENTS_PATH = /^\/v1\/incidents(?:\/([^/]+)\/(acknowledge|resolv
 const SELECT = `
   SELECT i.id, i.vehicle_id AS "vehicleId", v.registration, i.trip_id AS "tripId", t.crew_id AS "crewId",
          i.opened_at AS "openedAt", i.last_press_at AS "lastPressAt", i.presses, i.latitude, i.longitude,
+         i.last_latitude AS "lastLatitude", i.last_longitude AS "lastLongitude",
          i.acknowledged_at AS "acknowledgedAt", i.acknowledged_by AS "acknowledgedBy",
          i.resolved_at AS "resolvedAt", i.resolved_by AS "resolvedBy", i.resolution, i.note
   FROM panic_incidents i

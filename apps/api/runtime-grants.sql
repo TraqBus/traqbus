@@ -30,5 +30,5 @@ GRANT SELECT, INSERT, UPDATE ON notification_outbox, notification_deliveries TO 
 GRANT USAGE ON SEQUENCE notification_outbox_id_seq, notification_deliveries_id_seq TO traqbus_runtime;
 -- Panic incidents (ADR 0011): opened and joined by the gateway, acknowledged and resolved by
 -- dispatchers. No DELETE; a trigger keeps resolved incidents and acknowledgements unchanged.
-GRANT SELECT, INSERT (school_id, id, vehicle_id, device_id, trip_id, latitude, longitude) ON panic_incidents TO traqbus_runtime;
-GRANT UPDATE (presses, last_press_at, latitude, longitude, acknowledged_at, acknowledged_by, resolved_at, resolved_by, resolution, note) ON panic_incidents TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, id, vehicle_id, device_id, trip_id, latitude, longitude, last_latitude, last_longitude) ON panic_incidents TO traqbus_runtime;
+GRANT UPDATE (presses, last_press_at, last_latitude, last_longitude, acknowledged_at, acknowledged_by, resolved_at, resolved_by, resolution, note) ON panic_incidents TO traqbus_runtime;
