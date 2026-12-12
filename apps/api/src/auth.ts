@@ -106,6 +106,33 @@ export function oidcIdentify(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGet
   };
 }
 
+// A verified login that may not be a Traqbus user yet: only claiming an invitation uses this
+// (ADR 0014). userId is set when the login is already mapped (and not disabled); disabled says the
+// login exists but was detached, which an invitation must not undo.
+export type Login = { issuer: string; subject: string; userId?: string; disabled?: boolean };
+export type Claimant = (request: Request) => Promise<Login | undefined>;
+
+export function oidcClaimant(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGetKey): Claimant {
+  const verify = subjectVerifier(config, jwks);
+  return async request => {
+    const subject = await verify(bearer(request));
+    if (!subject) return undefined;
+    const { rows } = await pool.query<{ user_id: string; disabled: boolean }>(
+      'SELECT user_id, disabled_at IS NOT NULL AS disabled FROM identities WHERE issuer = $1 AND subject = $2',
+      [config.issuer, subject],
+    );
+    return { issuer: config.issuer, subject, userId: rows[0]?.user_id, disabled: rows[0]?.disabled };
+  };
+}
+
+// Dev/staging only: the x-test-user header is both the login and the user id.
+export function fixtureClaimant(): Claimant {
+  return async request => {
+    const user = request.headers.get('x-test-user');
+    return user ? { issuer: 'fixture', subject: user, userId: user } : undefined;
+  };
+}
+
 // Dev/staging only, same rules as fixtureAuthenticate.
 export function fixtureIdentify(): Identify {
   return async request => request.headers.get('x-test-user') || undefined;

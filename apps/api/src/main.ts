@@ -8,7 +8,8 @@ import { startDispatcher, type Notifier } from './notifications/outbox.ts';
 import { startEvaluator } from './eta/evaluator.ts';
 import { expoNotifier, logNotifier } from './notifications/expo.ts';
 import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
-import { fixtureAuthenticate, fixtureIdentify, membershipsFor, oidcAuthenticate, oidcIdentify, type Authenticate, type Identify } from './auth.ts';
+import { fixtureAuthenticate, fixtureClaimant, fixtureIdentify, membershipsFor, oidcAuthenticate, oidcClaimant, oidcIdentify, type Authenticate, type Claimant, type Identify } from './auth.ts';
+import { INVITATIONS_PATH, invitationHttp, invitationStore } from './invitations/invitations.ts';
 import { respond } from './trips/http.ts';
 import { routeHttp, routeStore } from './routes/routes.ts';
 import { fleetHttp, fleetStore } from './devices/fleet.ts';
@@ -37,7 +38,7 @@ function num(env: Env, name: string, fallback: number): number {
 // Fail closed: AUTH_MODE must be set explicitly. An unset value never defaults to
 // the header-trusting shim, so a misconfigured deploy refuses to start rather than
 // silently trusting client headers.
-function buildAuth(pool: pg.Pool, env: Env): { authenticate: Authenticate; identify: Identify } {
+function buildAuth(pool: pg.Pool, env: Env): { authenticate: Authenticate; identify: Identify; claimant: Claimant } {
   if (env.AUTH_MODE === 'oidc') {
     const { OIDC_ISSUER, OIDC_JWKS_URI, OIDC_AUDIENCE, OIDC_AUTHORIZED_PARTIES } = env;
     if (!OIDC_ISSUER || !OIDC_JWKS_URI) throw new Error('AUTH_MODE=oidc requires OIDC_ISSUER and OIDC_JWKS_URI');
@@ -51,11 +52,11 @@ function buildAuth(pool: pg.Pool, env: Env): { authenticate: Authenticate; ident
         ? OIDC_AUTHORIZED_PARTIES.split(',').map(part => part.trim()).filter(Boolean)
         : undefined,
     };
-    return { authenticate: oidcAuthenticate(pool, config), identify: oidcIdentify(pool, config) };
+    return { authenticate: oidcAuthenticate(pool, config), identify: oidcIdentify(pool, config), claimant: oidcClaimant(pool, config) };
   }
   if (env.AUTH_MODE === 'fixture') {
     if (env.NODE_ENV === 'production') throw new Error('Refusing to start: AUTH_MODE=fixture is not allowed under NODE_ENV=production');
-    return { authenticate: fixtureAuthenticate(pool), identify: fixtureIdentify() };
+    return { authenticate: fixtureAuthenticate(pool), identify: fixtureIdentify(), claimant: fixtureClaimant() };
   }
   throw new Error("AUTH_MODE must be 'oidc' or 'fixture' (fixture is dev/staging only)");
 }
@@ -69,7 +70,7 @@ export function buildServer(env: Env) {
     idleTimeoutMillis: num(env, 'PG_IDLE_TIMEOUT_MS', 10_000),
   });
   const store = postgresTrips(pool);
-  const { authenticate, identify } = buildAuth(pool, env);
+  const { authenticate, identify, claimant } = buildAuth(pool, env);
   const reportError = (error: unknown) => log('error', { msg: 'unhandled', error: String(error) });
   const trips = tripHttp(store, authenticate, reportError);
   const attendance = attendanceHttp(attendanceStore(pool), authenticate, reportError);
@@ -81,6 +82,7 @@ export function buildServer(env: Env) {
   const fleet = fleetHttp(fleetStore(pool), authenticate, reportError);
   const incidents = incidentHttp(incidentStore(pool), authenticate, reportError);
   const alertPreferences = alertPreferencesHttp(pool, authenticate, reportError);
+  const invitations = invitationHttp(invitationStore(pool), authenticate, claimant, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
@@ -103,6 +105,7 @@ export function buildServer(env: Env) {
     if (ATTENDANCE_PATH.test(path)) return attendance(request);
     if (path === '/v1/roster/import') return roster(request);
     if (INCIDENTS_PATH.test(path)) return incidents(request);
+    if (INVITATIONS_PATH.test(path)) return invitations(request);
     // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
     if (path === '/v1/me') {
       if (request.method !== 'GET') return respond(405, { error: 'Method not allowed' });

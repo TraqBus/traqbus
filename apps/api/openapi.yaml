@@ -958,6 +958,117 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /v1/invitations:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listInvitations
+      summary: Invitations (dispatcher)
+      description: Pending invitations and all from the last 30 days, newest first. Codes are never listed; only a hash is stored (ADR 0014).
+      responses:
+        '200':
+          description: Invitations.
+          content:
+            application/json:
+              schema: { type: object, required: [invitations], properties: { invitations: { type: array, items: { $ref: '#/components/schemas/Invitation' } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+    post:
+      operationId: createInvitation
+      summary: Invite a parent or crew member (dispatcher)
+      description: A parent invite is for one student and a guardian phone the roster holds for them, and replaces any pending invite for that student and phone (resend). A crew invite needs a name, which becomes the member's display name. Valid for 14 days, single use. The code is returned once, here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+                required: [role, studentId, phone]
+                properties:
+                  role: { type: string, enum: [guardian] }
+                  studentId: { type: string }
+                  phone: { type: string, pattern: '^\+91[6-9][0-9]{9}$' }
+                  name: { type: string, minLength: 1, maxLength: 80 }
+              - type: object
+                required: [role, name]
+                properties:
+                  role: { type: string, enum: [crew] }
+                  name: { type: string, minLength: 1, maxLength: 80 }
+      responses:
+        '201':
+          description: The invitation and its one-time code (XXXX-XXXX-XXXX).
+          content:
+            application/json:
+              schema: { type: object, required: [invitation, code], properties: { invitation: { $ref: '#/components/schemas/Invitation' }, code: { type: string } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/invitations/{invitationId}/revoke:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: revokeInvitation
+      summary: Cancel a pending invitation (dispatcher)
+      description: A used invitation is not revoked here (409); removing access is .engineering/releases/remove-access.md.
+      responses:
+        '200':
+          description: The invitation.
+          content:
+            application/json:
+              schema: { type: object, required: [invitation], properties: { invitation: { $ref: '#/components/schemas/Invitation' } } }
+        '409':
+          $ref: '#/components/responses/Error409'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/invitations/claim:
+    post:
+      operationId: claimInvitation
+      summary: Claim an invite code (any signed-in person)
+      description: Needs only the identity (Bearer token), no school or role headers. Maps the login to a Traqbus user on first use, then grants the membership (and for a parent, the link to that one student) in one transaction. Spaces, dashes, lower case and O, I, L look-alikes are accepted. Nothing is linked on phone or email alone. Afterwards the app reads /v1/me.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [code], properties: { code: { type: string } } }
+      responses:
+        '200':
+          description: What was granted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [schoolId, role, studentId]
+                properties:
+                  schoolId: { type: string }
+                  role: { type: string, enum: [guardian, crew] }
+                  studentId: { type: string, nullable: true }
+        '400':
+          description: 'Not a code. reason: invalid.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          description: 'This login was turned off by the school. reason: loginDisabled.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
+        '404':
+          description: 'No such code. reason: invalid.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
+        '410':
+          description: 'reason: used (already used, cancelled, or the school changed this phone) or expired.'
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
 components:
   securitySchemes:
     BearerAuth:
@@ -1015,6 +1126,29 @@ components:
         lastPressAt: { type: string, format: date-time }
         presses: { type: integer, minimum: 1 }
         acknowledgedAt: { type: string, format: date-time, nullable: true, description: When the school office acknowledged it. }
+    Invitation:
+      type: object
+      description: An invitation (ADR 0014). status is derived; the code is never included.
+      required: [id, role, studentId, rosterNumber, phone, name, status, createdAt, createdBy, expiresAt, claimedAt, revokedAt]
+      properties:
+        id: { type: string, format: uuid }
+        role: { type: string, enum: [guardian, crew] }
+        studentId: { type: string, nullable: true }
+        rosterNumber: { type: string, nullable: true }
+        phone: { type: string, nullable: true }
+        name: { type: string, nullable: true }
+        status: { type: string, enum: [pending, claimed, expired, revoked] }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        expiresAt: { type: string, format: date-time }
+        claimedAt: { type: string, format: date-time, nullable: true }
+        revokedAt: { type: string, format: date-time, nullable: true }
+    ClaimRefused:
+      type: object
+      required: [error, reason]
+      properties:
+        error: { type: string }
+        reason: { type: string, enum: [invalid, expired, used, loginDisabled] }
     Incident:
       type: object
       description: A panic incident (ADR 0011).
