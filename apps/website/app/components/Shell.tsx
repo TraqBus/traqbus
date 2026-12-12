@@ -14,7 +14,8 @@ export function metadataFor(lang: Lang): Metadata {
     ...(SITE ? { metadataBase: new URL(SITE) } : {}),
     title: c.meta.title,
     description: c.meta.description,
-    alternates: { canonical: lang === 'hi' ? '/hi/' : '/', languages: { en: '/', hi: '/hi/', 'x-default': '/' } },
+    // Search engines ignore relative hreflang, so language links ship only with a real address.
+    ...(SITE ? { alternates: { canonical: lang === 'hi' ? '/hi/' : '/', languages: { en: '/', hi: '/hi/', 'x-default': '/' } } } : {}),
     openGraph: { title: 'Traqbus', description: c.meta.description, type: 'website', locale: lang === 'hi' ? 'hi_IN' : 'en_IN' },
   };
 }

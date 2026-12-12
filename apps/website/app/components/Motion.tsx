@@ -41,7 +41,7 @@ export function FreshnessDemo({ states, label }: { states: readonly State[]; lab
   const s = states[i];
   // Decorative cycle: the text alternative is the label, which describes all three states.
   return (
-    <figure className="phone" ref={root} aria-label={label}>
+    <figure className="phone" ref={root} role="img" aria-label={label}>
       <div className="phone-map">
         <div className={`phone-bus ${s.tone}`} />
         <svg className="phone-route" viewBox="0 0 200 260" aria-hidden="true">
