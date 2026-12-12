@@ -130,7 +130,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
         next = pollInterval(snap);
       } catch (e) {
         if (mine !== generation) return;
-        setError(errorMsg(e));
+        setError(errorMsg(e, true));
         if (e instanceof ApiError && e.status === 401) { setSignedOut(true); return; } // no point retrying
         if (e instanceof ApiError && (e.status === 403 || e.status === 404)) { setUnavailable(true); return; }
       }

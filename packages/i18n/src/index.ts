@@ -40,7 +40,8 @@ const en = {
 
   'error.signIn': 'Please sign in again.',
   'error.generic': 'Something went wrong ({status}).',
-  'error.offline': 'No connection. Retrying.',
+  'error.offline': 'No connection. Check your internet and try again.',
+  'error.offlineRetrying': 'No connection. Retrying.',
 
   'trip.unavailable': 'This trip is not available.',
   'trip.none': 'No bus trip for your child today.',
@@ -112,7 +113,8 @@ const hi: Record<Key, string> = {
 
   'error.signIn': 'कृपया फिर से साइन इन करें।',
   'error.generic': 'कुछ गड़बड़ हुई ({status})।',
-  'error.offline': 'इंटरनेट कनेक्शन नहीं है। फिर से कोशिश हो रही है।',
+  'error.offline': 'इंटरनेट कनेक्शन नहीं है। अपना इंटरनेट जाँचें और फिर से कोशिश करें।',
+  'error.offlineRetrying': 'इंटरनेट कनेक्शन नहीं है। फिर से कोशिश हो रही है।',
 
   'trip.unavailable': 'यह यात्रा उपलब्ध नहीं है।',
   'trip.none': 'आज आपके बच्चे की कोई बस यात्रा नहीं है।',

@@ -15,7 +15,11 @@ export function LangProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(deviceLang);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    void AsyncStorage.getItem(KEY).then(saved => { if (isLang(saved)) setLangState(saved); }, () => {}).finally(() => setReady(true));
+    // Never a blank screen: if storage does not answer quickly, go on in the phone's language.
+    const fallback = setTimeout(() => setReady(true), 1500);
+    void AsyncStorage.getItem(KEY).then(saved => { if (isLang(saved)) setLangState(saved); }, () => {})
+      .finally(() => { clearTimeout(fallback); setReady(true); });
+    return () => clearTimeout(fallback);
   }, []);
   const value = useMemo<Ctx>(() => ({
     lang, t: translator(lang),
