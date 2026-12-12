@@ -177,4 +177,22 @@ describe('Parent viewer', () => {
     expect(screen.getByText('आपके बच्चे की बस')).toBeTruthy();
     await vi.waitFor(() => expect(localStorage.getItem('traqbus.lang.unsynced')).toBeNull());
   });
+
+  it('adds a second child with an invite code and lists it', async () => {
+    let claimed = false;
+    const calls = api({
+      '/v1/students': () => ok(claimed ? { students: [...students.students, { studentId: 'student-b', rosterNumber: '043' }] } : students),
+      '/v1/alert-preferences': prefs,
+      '/v1/invitations/claim': () => { claimed = true; return ok({ schoolId: 'school-a', role: 'guardian', studentId: 'student-b' }); },
+    });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('option', { name: /student-a/ });
+    await userEvent.click(screen.getByText('Add another child with an invite code'));
+    await userEvent.type(screen.getByLabelText('Invite code'), 'AB12-CD34-EF56');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Done. Your child has been added.')).toBeTruthy();
+    expect(await screen.findByRole('option', { name: /student-b/ })).toBeTruthy();
+    const claim = calls.find(c => c.url.endsWith('/v1/invitations/claim'));
+    expect(JSON.parse(String(claim?.init?.body))).toEqual({ code: 'AB12-CD34-EF56' });
+  });
 });

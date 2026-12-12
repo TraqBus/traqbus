@@ -1,9 +1,12 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const setTokenSource = vi.fn();
 const loadMemberships = vi.fn(async () => [{ schoolId: 'school-a', role: 'x' }]);
-vi.mock('./api.ts', () => ({ setTokenSource, loadMemberships }));
+class ApiError extends Error { status: number; body: unknown; constructor(status: number, body: unknown) { super('x'); this.status = status; this.body = body; } }
+const claimInvite = vi.fn(async (_code: string): Promise<unknown> => ({ schoolId: 'school-a', role: 'x', studentId: null }));
+vi.mock('./api.ts', () => ({ setTokenSource, loadMemberships, claimInvite, ApiError }));
 const getToken = vi.fn(async () => 'session-jwt');
 vi.mock('@clerk/react', () => ({
   ClerkProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="clerk">{children}</div>,
@@ -72,12 +75,61 @@ describe('AuthGate', () => {
     expect(await screen.findByText('app')).toBeTruthy();
   });
 
-  it('an account with no school for this app sees an explanation, not an empty app', async () => {
+  it('an account with no school enters its invite code, then gets the app', async () => {
     vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
     loadMemberships.mockResolvedValueOnce([]);
     const { AuthGate } = await import('./auth-gate.tsx');
     render(<AuthGate><p>app</p></AuthGate>);
-    expect((await screen.findByRole('alert')).textContent).toMatch(/not linked to a school/);
+    expect(await screen.findByRole('heading', { name: 'Enter your invite code' })).toBeTruthy();
     expect(screen.queryByText('app')).toBeNull();
+    await userEvent.type(screen.getByLabelText('Invite code'), 'ab12 cd34 ef56');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('app')).toBeTruthy();
+    expect(claimInvite).toHaveBeenCalledWith('ab12 cd34 ef56');
+    expect(loadMemberships).toHaveBeenCalledTimes(2);
+  });
+
+  it('explains a refused code in words, and a network failure separately', async () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
+    loadMemberships.mockResolvedValueOnce([]);
+    claimInvite.mockRejectedValueOnce(new ApiError(410, { reason: 'expired' })).mockRejectedValueOnce(new TypeError('offline'));
+    const { AuthGate } = await import('./auth-gate.tsx');
+    render(<AuthGate><p>app</p></AuthGate>);
+    await userEvent.type(await screen.findByLabelText('Invite code'), 'AB12CD34EF56');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('This code has expired. Ask your school office for a new one.');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not check the code. Check your connection and try again.');
+    expect(screen.queryByText('app')).toBeNull();
+  });
+
+  it('after a code for another school, reloads the schools and opens that one', async () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
+    loadMemberships.mockResolvedValueOnce([{ schoolId: 's1', role: 'x' }]).mockResolvedValueOnce([{ schoolId: 's1', role: 'x' }, { schoolId: 's2', role: 'x' }]);
+    const { AuthGate, SchoolPicker, useActiveSchool, useReloadSchools } = await import('./auth-gate.tsx');
+    function Probe() {
+      const reload = useReloadSchools();
+      return <><SchoolPicker /><p>active {useActiveSchool()}</p><button onClick={() => reload?.('s2')}>added</button></>;
+    }
+    render(<AuthGate><Probe /></AuthGate>);
+    expect(await screen.findByText('active s1')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'added' }));
+    expect(await screen.findByText('active s2')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 's2' })).toBeTruthy();
+  });
+
+  it('sends a code once even if Enter is pressed again while it is checked', async () => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_x');
+    loadMemberships.mockResolvedValueOnce([]);
+    claimInvite.mockClear();
+    let finish: (v: unknown) => void = () => {};
+    claimInvite.mockImplementationOnce(() => new Promise(r => { finish = r; }));
+    const { AuthGate } = await import('./auth-gate.tsx');
+    render(<AuthGate><p>app</p></AuthGate>);
+    const input = await screen.findByLabelText('Invite code');
+    await userEvent.type(input, 'AB12CD34EF56{Enter}{Enter}');
+    expect(claimInvite).toHaveBeenCalledTimes(1);
+    finish({ schoolId: 'school-a', role: 'x', studentId: null });
+    expect(await screen.findByText('app')).toBeTruthy();
   });
 });

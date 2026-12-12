@@ -28,3 +28,7 @@ export type { Membership } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).
 export const loadMemberships = async () =>
   (await client.memberships({ school: '', user: '', role: 'guardian' })).filter(m => m.role === 'guardian');
+// Claim an invite code (ADR 0014). Needs only the sign-in; refusals throw ApiError with body.reason.
+export const claimInvite = (code: string) => client.claimInvitation({ school: '', user: '', role: 'guardian' }, code);
+export { ApiError } from '../../../packages/api-client/src/index.ts';
+export type { ClaimRefusal, ClaimResult } from '../../../packages/api-client/src/index.ts';

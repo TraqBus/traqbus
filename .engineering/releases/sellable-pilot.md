@@ -67,6 +67,9 @@ step, ahead of crew notification.
   Codes expire 14 days after they are made, not after they are handed out.
 - ADR 0014 question 1 (code only, code plus verified phone, or phone OTP with no code) may remove
   parent codes altogether. Decide it, after a trial with about 20 real invites, before a full print run.
+- Trial first: give about 20 pilot parents a slip with a link to the parent web app (the web app
+  accepts codes today; the native apps do not). Record how many get in and the refusal reasons
+  the school office hears. That trial informs ADR 0014 questions 1 and 3.
 - Crew codes are not affected by that decision.
 - Set `INVITE_CODE_KEY` on the server first (staging.md). Changing it later cancels every
   unused code.
