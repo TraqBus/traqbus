@@ -70,6 +70,13 @@ step, ahead of crew notification.
 - Trial first: give about 20 pilot parents a slip with a link to the parent web app (the web app
   accepts codes today; the native apps do not). Record how many get in and the refusal reasons
   the school office hears. That trial informs ADR 0014 questions 1 and 3.
-- Crew codes are not affected by that decision.
+- Crew codes are not affected by that decision. The native crew app signs in with an SMS or
+  email code and then takes the crew invite code. Test this on a real phone against the staging
+  Clerk instance before handing crew codes out (not yet done). Cheapest test, one Android dev
+  build on a Clerk dev instance with email codes: sign in, claim a crew code, start a trip,
+  lock the phone for 15 minutes, then count the fixes the server received. Then kill the app
+  mid-trip and reopen it in airplane mode: the trip screen and End trip must stay.
+- If that test gets zero fixes, fall back for the pilot to phones the school office signs in
+  once at handover (email code to an office inbox, then the crew code), which needs no SMS.
 - Set `INVITE_CODE_KEY` on the server first (staging.md). Changing it later cancels every
   unused code.

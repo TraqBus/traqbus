@@ -85,7 +85,14 @@ export async function ensurePermissions(): Promise<PermissionState> {
 // lang: the crew member's language, for the ongoing notification Android shows while tracking.
 // The notification keeps the language the trip started in: restarting the service mid-trip to
 // relabel it could stop tracking if the restart fails (permission revoked), which matters more.
-export async function startTracking(lang: Lang = 'en'): Promise<void> {
+// One start at a time: the screen can remount while a start is still in flight.
+let starting: Promise<void> | null = null;
+export function startTracking(lang: Lang = 'en'): Promise<void> {
+  starting ??= startOnce(lang).finally(() => { starting = null; });
+  return starting;
+}
+
+async function startOnce(lang: Lang): Promise<void> {
   const t = crewT(lang);
   if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) return;
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {

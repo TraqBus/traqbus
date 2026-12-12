@@ -1,9 +1,10 @@
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, Linking, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { TripRow } from '../../../packages/api-client/src/index.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
-import { api, crewSession } from './api.ts';
+import { api, crewSession, usesFixture } from './api.ts';
+import { Gate, type Identity } from './Gate.tsx';
 import { PanicBanner } from './PanicBanner.tsx';
 import { askNotificationPermission } from './panicAlert.ts';
 import { ago } from './points.ts';
@@ -15,6 +16,7 @@ import { LangProvider, useLang } from './lang.tsx';
 import { loadActiveTrip, saveActiveTrip, type ActiveTrip } from './store.ts';
 import { captureFor, ensurePermissions, flush, serial, startTracking, stopTracking, type PermissionState } from './tracking.ts';
 import { color, radius, space, type } from './theme.ts';
+import { Button } from './ui.tsx';
 
 const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in device time zone
 
@@ -32,17 +34,6 @@ function problem(error: unknown): Problem {
 }
 const shown = (t: CrewT, p: Problem) => t(p.key, p.vars) + (p.detail ? ` ${p.detail}` : '');
 const message = (t: CrewT, error: unknown) => shown(t, problem(error));
-
-function Button({ label, onPress, tone = 'accent', busy = false }: { label: string; onPress: () => void; tone?: 'accent' | 'danger' | 'quiet'; busy?: boolean }) {
-  const bg = tone === 'accent' ? color.accent : tone === 'danger' ? color.danger : color.raised;
-  const fg = tone === 'accent' ? color.accentText : color.text;
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: bg, opacity: pressed || busy ? 0.75 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }]}>
-      {busy ? <ActivityIndicator color={fg} /> : <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>}
-    </Pressable>
-  );
-}
 
 function Pulse() {
   const v = useRef(new Animated.Value(0)).current;
@@ -121,13 +112,37 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
 }
 
 export default function App() {
-  return <LangProvider><Home /></LangProvider>;
+  // A dev build without a Clerk key keeps the typed fixture identity; every other build signs in.
+  return <LangProvider><Shell>{usesFixture ? <Home /> : <Gate render={(identity, onSignOut) => <Home identity={identity} onSignOut={onSignOut} />} />}</Shell></LangProvider>;
 }
 
-function Home() {
+function Shell({ children }: { children: ReactNode }) {
   const { t, lang, setLang } = useLang();
-  const [school, setSchool] = useState('school-a');
-  const [user, setUser] = useState('crew-a');
+  return (
+    <SafeAreaView style={styles.screen}>
+      <StatusBar style="light" />
+      <View style={styles.header}>
+        <View style={styles.brandRow}>
+          <Text style={styles.brand}>Traqbus <Text style={{ color: color.accent }}>Crew</Text></Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t('lang.label')} style={styles.langRow}>
+            {LANGS.map(l => (
+              <Pressable key={l.code} accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }} accessibilityLabel={l.name} accessibilityLanguage={l.code}
+                onPress={() => setLang(l.code)} style={[styles.langChip, lang === l.code && styles.langChipOn]}>
+                <Text style={[styles.langText, lang === l.code && styles.langTextOn]}>{l.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      </View>
+      {children}
+    </SafeAreaView>
+  );
+}
+
+function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => void }) {
+  const { t, lang } = useLang();
+  const [school, setSchool] = useState(identity?.school ?? 'school-a');
+  const [user, setUser] = useState(identity?.user ?? 'crew-a');
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [active, setActive] = useState<ActiveTrip | null>(null);
   const [error, setError] = useState<Problem | null>(null);
@@ -180,27 +195,13 @@ function Home() {
   };
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <StatusBar style="light" />
-      <View style={styles.header}>
-        <View style={styles.brandRow}>
-          <Text style={styles.brand}>Traqbus <Text style={{ color: color.accent }}>Crew</Text></Text>
-          <View accessibilityRole="radiogroup" accessibilityLabel={t('lang.label')} style={styles.langRow}>
-            {LANGS.map(l => (
-              <Pressable key={l.code} accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }} accessibilityLabel={l.name} accessibilityLanguage={l.code}
-                onPress={() => setLang(l.code)} style={[styles.langChip, lang === l.code && styles.langChipOn]}>
-                <Text style={[styles.langText, lang === l.code && styles.langTextOn]}>{l.name}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-        {__DEV__ && !active && (
-          <View style={styles.devRow}>
+    <View style={{ flex: 1 }}>
+        {usesFixture && !active && (
+          <View style={[styles.devRow, { paddingHorizontal: space(3) }]}>
             <TextInput style={styles.input} value={school} onChangeText={setSchool} placeholder="school" placeholderTextColor={color.muted} autoCapitalize="none" accessibilityLabel="School" />
             <TextInput style={styles.input} value={user} onChangeText={setUser} placeholder="user" placeholderTextColor={color.muted} autoCapitalize="none" accessibilityLabel="User" />
           </View>
         )}
-      </View>
       {permission && permission !== 'granted' && (
         <Pressable style={styles.banner} onPress={() => void Linking.openSettings()} accessibilityRole="button">
           <Text style={styles.bannerText}>{t(permission === 'denied' ? 'perm.denied' : 'perm.always')}</Text>
@@ -225,9 +226,10 @@ function Home() {
               )}
             </View>
           ))}
+          {onSignOut && <View style={{ marginTop: space(4) }}><Button tone="quiet" label={t('signin.out')} onPress={onSignOut} /></View>}
         </ScrollView>
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -248,8 +250,6 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.surface, borderRadius: radius.lg, padding: space(2.5), borderWidth: 1, borderColor: color.line, gap: space(2) },
   cardTitle: { color: color.text, fontSize: type.body, fontWeight: '700' },
   muted: { color: color.muted, fontSize: type.small, marginTop: 2 },
-  button: { minHeight: 56, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space(3) },
-  buttonText: { fontSize: type.body, fontWeight: '800' },
   error: { color: color.danger, marginHorizontal: space(3), marginTop: space(1), fontSize: type.small },
   banner: { backgroundColor: '#2A2111', borderColor: color.warn, borderWidth: 1, borderRadius: radius.md, marginHorizontal: space(3), marginTop: space(1), padding: space(2) },
   bannerText: { color: color.warn, fontSize: type.small, fontWeight: '600' },

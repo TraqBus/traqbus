@@ -40,3 +40,27 @@ Clerk issuer and JWKS, and `authorizedParties` set to the panel origins. Each Cl
 be linked in `identities`; the staging seed does this through
 `TRAQBUS_STAGING_CLERK_SUBJECTS` plus `TRAQBUS_STAGING_OIDC_ISSUER`. Real users join through
 invitations (#134).
+
+## Crew app sign-in (Clerk, native)
+
+Build with `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` set (an EAS environment variable, or `env` in
+the eas.json profile; it is public, not a secret). A release build without it shows a config
+notice; a dev build without it uses fixture headers. The app signs in with a one-time code to
+a phone or email and signs up a new person the same way, so in the Clerk dashboard:
+
+- Enable phone number (and or email) as an identifier with verification by code. Turn off
+  password and anything else required at sign-up (a name, a username): the app collects only
+  the code, and a sign-up that needs more is refused with "contact your school office".
+- SMS: Clerk sends only to allowed countries (by default US and Canada). Add India (+91) in the
+  SMS settings, and confirm SMS delivery to an Indian number before the pilot; check whether
+  the plan needs upgrading for production SMS. Allow only +91: anyone can ask for a sign-up SMS,
+  so turn on Clerk's bot and SMS-pumping protection as well (a new login gets nothing from
+  the API without an invite code, but each SMS costs money).
+- Session lifetime: shorten it for the crew app in Clerk (crew phones can be shared). Sign-out
+  is offered only when no trip is running.
+- Check the token from a phone before the pilot. The API (`apps/api/src/auth.ts`) rejects a token
+  with no `azp` whenever `OIDC_AUTHORIZED_PARTIES` is set, and a native app has no web origin, so
+  its token may carry none. If so, the HoE chooses: a Clerk JWT template that adds `aud`, with
+  `OIDC_AUDIENCE` set and authorized parties unset (recommended: one rule for web and native),
+  or accepting tokens without `azp` (what Clerk's own verifier does, but looser). The app
+  already asks for the template when `EXPO_PUBLIC_CLERK_JWT_TEMPLATE` is set at build time.

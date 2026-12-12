@@ -9,11 +9,13 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@clerk/expo": "^4.18.8",
     "expo": "~58.1.1",
     "expo-camera": "~58.0.14",
     "expo-localization": "~58.0.5",
     "expo-location": "~58.0.24",
     "expo-notifications": "~58.1.11",
+    "expo-secure-store": "~58.0.4",
     "expo-sqlite": "~58.0.18",
     "expo-status-bar": "~58.0.5",
     "expo-task-manager": "~58.0.15",
