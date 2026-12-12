@@ -1,7 +1,13 @@
 // Shared wording for the guardian view (web and native), so both apps say the same thing, in
 // the reader's language (#117). Pure: no React, no I/O.
-import type { Snapshot } from './index.ts';
-import { locale, translator, type Lang } from '../../i18n/src/index.ts';
+import { ApiError, type Snapshot } from './index.ts';
+import { locale, translator, type Lang, type Msg } from '../../i18n/src/index.ts';
+
+// What to tell a parent when a request fails. Never the server's raw English error text.
+export function errorMsg(error: unknown): Msg {
+  if (error instanceof ApiError) return error.status === 401 ? { key: 'error.signIn' } : { key: 'error.generic', vars: { status: error.status } };
+  return { key: 'error.offline' };
+}
 
 export const CLIENT_STALE_MS = 20_000;
 

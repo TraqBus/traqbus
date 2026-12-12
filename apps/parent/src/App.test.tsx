@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
+import { LangProvider } from './lang.tsx';
 
 const ok = (body: unknown) => ({ ok: true, json: async () => body });
 const prefs = { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10 };
@@ -33,7 +34,7 @@ describe('Parent viewer', () => {
       '/v1/trips/trip-1': { status: 'active', freshness: 'fresh', latest: { sequence: 3, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 },
         stop: { id: 'p', name: 'Park Gate' }, eta: { etaSeconds: 480, basis: 'route' }, attendance: { state: 'boarded', at: Date.now() } },
     });
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
 
     expect(await screen.findByRole('option', { name: /student-a/ })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
@@ -61,7 +62,7 @@ describe('Parent viewer', () => {
       '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'completed', studentIds: ['student-a'] }] },
       '/v1/trips/trip-1': { status: 'completed', freshness: 'completed', latest: { sequence: 9, latitude: 26, longitude: 75, capturedAt: 1000, receiveAgeMs: 5000 } },
     });
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
 
     await screen.findByRole('option', { name: /student-a/ });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
@@ -72,7 +73,7 @@ describe('Parent viewer', () => {
 
   it('shows "no trip" when the child has none that day', async () => {
     api({ '/v1/students': students, '/v1/alert-preferences': prefs, '/v1/trips?': { trips: [] } });
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
 
     await screen.findByRole('option', { name: /student-a/ });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
@@ -87,7 +88,7 @@ describe('Parent viewer', () => {
       '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'active', studentIds: ['student-a'] }] },
       '/v1/trips/trip-1': { status: 'active', freshness: 'stale', latest: null, stop: { id: 'p', name: 'Park Gate' }, eta: null },
     });
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
     await screen.findByRole('option', { name: /student-a/ });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
     expect(await screen.findByText("Your child's stop: Park Gate. ETA paused until the bus location updates.")).toBeTruthy();
@@ -98,7 +99,7 @@ describe('Parent viewer', () => {
       '/v1/students': students,
       '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, leadMinutes: 20 } : prefs),
     });
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
     const select = await screen.findByRole('combobox', { name: /Alert me/ });
     expect((select as HTMLSelectElement).value).toBe('10');
     await userEvent.selectOptions(select, '20');
@@ -113,7 +114,7 @@ describe('Parent viewer', () => {
       '/v1/students': students,
       '/v1/alert-preferences': () => (fail ? { ok: false, status: 503, json: async () => ({}) } : ok(prefs)),
     });
-    render(<App />);
+    render(<LangProvider><App /></LangProvider>);
     expect(await screen.findByText(/Alert timing is unavailable/)).toBeTruthy();
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -122,7 +123,18 @@ describe('Parent viewer', () => {
 
   it('surfaces an error when loading children fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({}) }));
-    render(<App />);
-    expect(await screen.findByText(/401/)).toBeTruthy();
+    render(<LangProvider><App /></LangProvider>);
+    expect(await screen.findByText('Please sign in again.')).toBeTruthy(); // never the raw server error
+  });
+
+  it('works when browser storage is blocked (language not remembered, no crash)', async () => {
+    const blocked = () => { throw new DOMException('denied', 'SecurityError'); };
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, json: async () => (url.includes('alert-preferences') ? { leadMinutes: 10, options: [5, 10], default: 10 } : { students: [] }) })));
+    render(<LangProvider><App /></LangProvider>);
+    await userEvent.selectOptions(await screen.findByLabelText('Language'), 'hi');
+    expect(await screen.findByText('आपके बच्चे की बस')).toBeTruthy();
+    getItem.mockRestore(); setItem.mockRestore();
   });
 });

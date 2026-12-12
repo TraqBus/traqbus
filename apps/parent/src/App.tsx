@@ -1,15 +1,9 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
-import { attendanceLine, CLIENT_STALE_MS, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
-import { isLang, LANGS, pickLang, translator, type Key, type Lang, type T } from '../../../packages/i18n/src/index.ts';
-
-// The reader's language: their saved choice, else the browser's preference (#117).
-const LANG_KEY = 'traqbus.lang';
-function initialLang(): Lang {
-  const saved = globalThis.localStorage?.getItem(LANG_KEY);
-  return isLang(saved) ? saved : pickLang(globalThis.navigator?.languages ?? []);
-}
+import { attendanceLine, CLIENT_STALE_MS, errorMsg, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { LANGS, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
+import { useLang } from './lang.tsx';
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
 function shownFreshness(snapshot: Snapshot, fetchedAt: number, now: number): Freshness {
@@ -51,7 +45,7 @@ function AlertLead({ identity, t, lang }: { identity: Identity; t: T; lang: Lang
     }
   }
   return (
-    <section aria-label="Alert timing" style={{ marginTop: 16 }}>
+    <section aria-label={t('alert.prompt')} style={{ marginTop: 16 }}>
       <label>{t('alert.prompt')}{' '}
         <select value={prefs.leadMinutes} onChange={e => void choose(Number(e.target.value))} disabled={state === 'saving'}>
           {prefs.options.map(m => <option key={m} value={m}>{leadLabel(m, lang)}</option>)}
@@ -81,15 +75,12 @@ export function App() {
   const [children, setChildren] = useState<Student[] | null>(null);
   const [selected, setSelected] = useState('');
   const [view, setView] = useState<{ snapshot: Snapshot; fetchedAt: number; tripId: string; studentId: string } | 'no-trip' | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Msg | null>(null);
   const [loading, setLoading] = useState(false);
   const [childrenLoading, setChildrenLoading] = useState(true);
   // Ticks while a trip is shown, so the ETA counts down and the client staleness guard applies.
   const [now, setNow] = useState(Date.now());
-  const [lang, setLang] = useState<Lang>(initialLang);
-  const t = translator(lang);
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-  function chooseLang(next: Lang) { setLang(next); globalThis.localStorage?.setItem(LANG_KEY, next); }
+  const { lang, t, setLang } = useLang();
   useEffect(() => {
     if (!view || view === 'no-trip') return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -112,7 +103,7 @@ export function App() {
   }, [activeTrip]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function loadChildren() {
-    setError('');
+    setError(null);
     setView(null);
     setChildrenLoading(true);
     try {
@@ -120,7 +111,7 @@ export function App() {
       setChildren(students);
       setSelected(students[0]?.studentId ?? '');
     } catch (loadError) {
-      setError(String(loadError instanceof Error ? loadError.message : loadError));
+      setError(errorMsg(loadError));
     } finally {
       setChildrenLoading(false);
     }
@@ -131,7 +122,7 @@ export function App() {
   async function viewTrip() {
     if (!selected) return;
     setLoading(true);
-    setError('');
+    setError(null);
     setView(null);
     try {
       const trips = await listTrips(identity, serviceDate);
@@ -139,7 +130,7 @@ export function App() {
       if (!trip) { setView('no-trip'); return; }
       setView({ snapshot: await getSnapshot(identity, trip.tripId, selected), fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected });
     } catch (viewError) {
-      setError(String(viewError instanceof Error ? viewError.message : viewError));
+      setError(errorMsg(viewError));
     } finally {
       setLoading(false);
     }
@@ -147,12 +138,14 @@ export function App() {
 
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
-      <h1>{t('app.title')}</h1>
-      <label style={{ float: 'right', marginTop: -48 }}>{t('lang.label')}{' '}
-        <select value={lang} onChange={e => chooseLang(e.target.value as Lang)}>
-          {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
-        </select>
-      </label>
+      <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <h1 style={{ margin: '0.67em 0' }}>{t('app.title')}</h1>
+        <label>{t('lang.label')}{' '}
+          <select value={lang} onChange={e => setLang(e.target.value as Lang)}>
+            {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
+          </select>
+        </label>
+      </header>
 
       <SchoolPicker />
       {import.meta.env.DEV && (
@@ -164,11 +157,11 @@ export function App() {
         </section>
       )}
 
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error}</p>
+      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error ? t(error.key, error.vars) : ''}</p>
 
-      <section aria-label="Child and date">
+      <section aria-label={t('child.choose')}>
         <label>{t('child.label')}{' '}
-          <select value={selected} onChange={e => setSelected(e.target.value)} aria-label="Select child" disabled={childrenLoading}>
+          <select value={selected} onChange={e => setSelected(e.target.value)} disabled={childrenLoading}>
             {childrenLoading && <option value="">{t('children.loading')}</option>}
             {(children ?? []).map(child => <option key={child.studentId} value={child.studentId}>{child.studentId} (#{child.rosterNumber})</option>)}
           </select>
@@ -180,7 +173,7 @@ export function App() {
 
       <AlertLead identity={identity} t={t} lang={lang} />
 
-      <section aria-label="Trip status" aria-live="polite" style={{ marginTop: 24 }}>
+      <section aria-label={t('trip.statusRegion')} aria-live="polite" style={{ marginTop: 24 }}>
         {view === 'no-trip' && <p>{t('trip.noneOn', { date: serviceDate })}</p>}
         {view && view !== 'no-trip' && (
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>

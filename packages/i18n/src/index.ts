@@ -67,6 +67,13 @@ const en = {
   'child.tap': 'Tap to see the bus',
   'date.label': 'Date',
   'trip.view': "View today's trip",
+  'trip.statusRegion': 'Trip status',
+  'child.choose': 'Child and date',
+  'school.label': 'School',
+  'gate.loadFailed': 'We could not load your school. Check your connection.',
+  'gate.notLinked': 'Your account is not linked to a school for this app yet. Ask your school office for an invitation.',
+  'gate.notConfigured': 'Sign-in is not configured for this build.',
+  'gate.unavailable': 'Sign-in is unavailable right now. Please try again shortly.',
 } as const;
 
 export type Key = keyof typeof en;
@@ -132,11 +139,20 @@ const hi: Record<Key, string> = {
   'child.tap': 'बस देखने के लिए टैप करें',
   'date.label': 'तारीख',
   'trip.view': 'आज की यात्रा देखें',
+  'trip.statusRegion': 'यात्रा की स्थिति',
+  'child.choose': 'बच्चा और तारीख',
+  'school.label': 'स्कूल',
+  'gate.loadFailed': 'हम आपका स्कूल लोड नहीं कर सके। अपना इंटरनेट कनेक्शन जाँचें।',
+  'gate.notLinked': 'आपका खाता अभी इस ऐप के किसी स्कूल से नहीं जुड़ा है। स्कूल ऑफ़िस से निमंत्रण माँगें।',
+  'gate.notConfigured': 'इस बिल्ड में साइन इन सेट नहीं है।',
+  'gate.unavailable': 'साइन इन अभी उपलब्ध नहीं है। कृपया थोड़ी देर बाद फिर कोशिश करें।',
 };
 
 const CATALOGS: Record<Lang, Record<Key, string>> = { en, hi };
 
 export type T = (key: Key, vars?: Record<string, string | number>) => string;
+// A message kept as a key, translated when shown, so a language switch re-translates it.
+export type Msg = { key: Key; vars?: Record<string, string | number> };
 
 // {name} placeholders; a missing variable stays visible rather than silently disappearing.
 export function translator(lang: Lang): T {
