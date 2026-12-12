@@ -13,8 +13,8 @@ export function Site({ lang }: { lang: Lang }) {
   return (
     <>
       <RevealOnScroll />
-      <a className="skip" href="#main">{c.nav.product}</a>
-      <header className="nav">
+      <a className="skip" href="#main">{c.nav.skip}</a>
+      <header className="nav" id="top">
         <a href="#top" className="logo" aria-label={c.nav.home}><span className="logo-mark" aria-hidden="true" />Traqbus</a>
         <nav aria-label="Main">
           <a href="#product">{c.nav.product}</a>
@@ -30,8 +30,8 @@ export function Site({ lang }: { lang: Lang }) {
         </div>
       </header>
 
-      <main id="top">
-        <section className="hero" id="main">
+      <main id="main">
+        <section className="hero">
           <RouteField />
           <div className="hero-glow" aria-hidden="true" />
           <div className="hero-inner">

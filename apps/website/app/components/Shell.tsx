@@ -5,12 +5,16 @@ import { CONTENT, type Lang } from '../content';
 // any script (screen readers pick the voice from it).
 export const viewport: Viewport = { themeColor: '#05070A', colorScheme: 'dark' };
 
+// Absolute URLs need the public address, which is set at build time; none is invented here.
+const SITE = process.env.NEXT_PUBLIC_SITE_URL;
+
 export function metadataFor(lang: Lang): Metadata {
   const c = CONTENT[lang];
   return {
+    ...(SITE ? { metadataBase: new URL(SITE) } : {}),
     title: c.meta.title,
     description: c.meta.description,
-    alternates: { languages: { en: '/', hi: '/hi/' } },
+    alternates: { canonical: lang === 'hi' ? '/hi/' : '/', languages: { en: '/', hi: '/hi/', 'x-default': '/' } },
     openGraph: { title: 'Traqbus', description: c.meta.description, type: 'website', locale: lang === 'hi' ? 'hi_IN' : 'en_IN' },
   };
 }

@@ -53,7 +53,7 @@ export function TripStory({ story, phone }: { story: Story; phone: Phone }) {
         </p>
       </div>
       <div className="story-phone-wrap">
-        <div className="phone" role="img" aria-label={phone.appLabel}>
+        <figure className="phone" aria-label={phone.appLabel}>
           <div className="phone-map">
             <svg className="story-route" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <path d="M18 86 L28 78 L40 62 L52 48 L62 42 L70 34 L80 22 L86 14" />
@@ -62,19 +62,22 @@ export function TripStory({ story, phone }: { story: Story; phone: Phone }) {
             </svg>
             <div className={`phone-bus ${s.tone}`} style={{ left: `calc(${pos[0]}% - 11px)`, top: `calc(${pos[1] * 0.62}% - 11px)` }} />
           </div>
+          {/* One live region, always mounted; it speaks only for a step the reader picked, so the
+              autoplay does not read every step aloud. */}
+          <p className="sr-only" aria-live="polite">{playing ? '' : [s.push, s.status, s.line].filter(Boolean).join('. ')}</p>
           {s.push && (
-            <div className="push" key={`push${i}`} aria-live="polite">
+            <div className="push" key={`push${i}`} aria-hidden="true">
               <span className="push-icon" aria-hidden="true" />
               <span className="push-text"><strong>{phone.notice}</strong><span>{s.push}</span></span>
               <span className="push-now">{phone.now}</span>
             </div>
           )}
-          <div className="phone-sheet">
+          <div className="phone-sheet" aria-hidden="true">
             <div className="phone-handle" />
             <p className={`phone-status ${s.tone}`}><span className="dot" />{s.status}</p>
             <p className="phone-note">{s.line}</p>
           </div>
-        </div>
+        </figure>
       </div>
     </div>
   );
