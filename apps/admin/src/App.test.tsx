@@ -60,6 +60,14 @@ describe('Admin app', () => {
     expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ routeId: 'r1' });
   });
 
+  it('a refused publish says why, in the server\'s words after the translated line', async () => {
+    api({ ...base, '/v1/routes': { routes: [morning] }, 'POST /v1/trips': () => ({ status: 422, body: { error: 'Vehicle is unavailable' } }), '/v1/trips?': { trips: [] } });
+    render(<App />);
+    await screen.findByRole('option', { name: 'Morning A' });
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(await screen.findByText(/Check what you entered and try again\. \(Vehicle is unavailable\)/)).toBeTruthy();
+  });
+
   it('shows an error when the board load fails', async () => {
     api({ ...base, '/v1/trips?': () => ({ status: 401, body: {} }) });
     render(<App />);
@@ -160,7 +168,7 @@ describe('Admin app', () => {
       'DELETE /v1/routes/r1': () => (++call === 1 ? { status: 409, body: { error: 'Unassign these students before deleting the route', students: [{ studentId: 'kid', stopId: 'p' }] } } : { body: { archived: true } }) });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Morning A' }));
-    expect(await screen.findByText('Move these students off Morning A first: roll 7.')).toBeTruthy();
+    expect(await screen.findByText('Move these students (roll numbers) off Morning A first: 7.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Delete Morning A' }));
     expect(await screen.findByText('Morning A is archived (it has trip history).')).toBeTruthy();
   });

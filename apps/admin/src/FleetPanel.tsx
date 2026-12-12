@@ -141,7 +141,7 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
             const seen = seenText(d, now, lang);
             return (
               <li key={d.id} style={{ color: d.revokedAt ? '#6b7280' : undefined }}>
-                {t(KIND_LABEL[d.kind])} {d.id}: <span style={{ color: seen.warn ? '#92400e' : undefined }}>{seen.text}</span>
+                {t('fleet.deviceLabel', { kind: t(KIND_LABEL[d.kind]), id: d.id })}: <span style={{ color: seen.warn ? '#92400e' : undefined }}>{seen.text}</span>
                 {!d.revokedAt && <>{' '}
                   <button type="button" disabled={busy} aria-label={t('fleet.revokeLabel', { id: d.id })} onClick={() => {
                     if (!window.confirm(t('fleet.revokeConfirm', { id: d.id }))) return;

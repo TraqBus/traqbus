@@ -8,7 +8,7 @@ import {
 } from './api.ts';
 import { emptyDraft, move, newId, reversedCopy, toDraft, toStops, type Draft } from './routes-model.ts';
 import { useLang } from './lang.tsx';
-import { errorMsg, msg, show, type Msg } from './messages.ts';
+import { errorMsg, msg, serverReason, show, type Msg } from './messages.ts';
 
 type Stranded = { studentId: string; stopId: string }[];
 const studentsIn = (e: unknown) => (e instanceof ApiError ? (e.body as { students?: Stranded } | null)?.students : undefined);
@@ -29,6 +29,9 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   const roll = useMemo(() => new Map(students.map(s => [s.studentId, s.rosterNumber])), [students]);
   // A list of students by roll number; an id not in the roster is shown as is.
   const who = (ids: string[]) => ids.map(id => (roll.has(id) ? t('student.roll', { roll: roll.get(id)! }) : id)).join(', ');
+  // For stored messages: roll numbers only (data, not words), so a language switch cannot leave
+  // "roll" in the old language. The message itself says they are roll numbers.
+  const rolls = (ids: string[]) => ids.map(id => roll.get(id) ?? id).join(', ');
 
   // Returns the fresh list, or null if loading failed (the error is shown).
   async function load(): Promise<Route[] | null> {
@@ -84,7 +87,8 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
         if (students?.length) setStranded(students);
         else setStale(true);
       }
-      setError(students?.length ? msg('routes.stranded', { students: who(students.map(s => s.studentId)) }) : errorMsg(e, 'routes.stale'));
+      setError(students?.length ? msg('routes.stranded', { students: rolls(students.map(s => s.studentId)) })
+        : errorMsg(e, e instanceof ApiError && serverReason(e)?.startsWith('Route is archived') ? 'routes.archivedConflict' : 'routes.stale'));
     } finally {
       setBusy(false);
     }
@@ -123,7 +127,7 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
       await load();
     } catch (e) {
       const students = studentsIn(e);
-      setError(students?.length ? msg('routes.deleteBlocked', { name: route.name, students: who(students.map(s => s.studentId)) }) : errorMsg(e));
+      setError(students?.length ? msg('routes.deleteBlocked', { name: route.name, students: rolls(students.map(s => s.studentId)) }) : errorMsg(e));
     } finally {
       setBusy(false);
       heading.current?.focus();

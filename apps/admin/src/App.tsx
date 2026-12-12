@@ -74,19 +74,28 @@ export function App() {
     setPublishing(true);
     setMessage(null);
     setError(null);
+    let published = false;
     try {
       const students = studentIds.split(',').map(s => s.trim()).filter(Boolean);
       const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students, ...(routeId ? { routeId } : {}),
         ...(source === 'device' ? { locationSource: 'device' as const, vehicleId } : {}) });
+      published = result.status === 201 || result.status === 200;
       if (result.status === 201) setMessage(msg('publish.done', { id: result.body.tripId ?? '' }));
       else if (result.status === 200) setMessage(msg('publish.same', { id: result.body.tripId ?? '' }));
-      else setError(statusMsg(result.status, 'publish.conflict'));
+      else {
+        // The server's reason names what is wrong ("Vehicle is unavailable"); a 409 has its own wording.
+        const reason = (result.body as { error?: unknown }).error;
+        const m = statusMsg(result.status, 'publish.conflict');
+        setError(result.status !== 409 && typeof reason === 'string' && reason.length <= 200 ? { ...m, detail: reason } : m);
+      }
     } catch (publishError) {
       setError(errorMsg(publishError));
     } finally {
       setPublishing(false);
     }
-    await loadBoard();
+    // Refresh the board only after a publish: loading it clears the error line, which would hide why
+    // a publish was refused.
+    if (published) await loadBoard();
   }
 
   async function loadBoard() {
