@@ -362,13 +362,12 @@ describe('Admin app', () => {
 
   it('rings an alarm until the incident is acknowledged', async () => {
     const started: number[] = [];
-    let closed = 0;
     class FakeAudio {
-      currentTime = 0; destination = {};
+      currentTime = 0; destination = {}; state = 'running'; onstatechange: null | (() => void) = null;
       createOscillator() { return { frequency: { value: 0 }, connect: (n: unknown) => n, start: () => started.push(Date.now()), stop: () => {} }; }
       createGain() { return { gain: { value: 0 }, connect: (n: unknown) => n }; }
       resume() { return Promise.resolve(); }
-      close() { closed++; return Promise.resolve(); }
+      close() { return Promise.resolve(); }
     }
     vi.stubGlobal('AudioContext', FakeAudio);
     let current: Record<string, unknown> = { ...incident };
@@ -378,10 +377,26 @@ describe('Admin app', () => {
     const alert = await screen.findByRole('alert', { name: /Panic button/ });
     await waitFor(() => expect(started.length).toBeGreaterThan(0));
     await userEvent.click(within(alert).getByRole('button', { name: 'Acknowledge' }));
-    await waitFor(() => expect(closed).toBe(1));
+    await within(alert).findByText(/Acknowledged by you/);
     const after = started.length;
     await new Promise(r => setTimeout(r, 1700));
     expect(started.length).toBe(after);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows when the browser has blocked the alarm sound, and turns it on with a click', async () => {
+    class BlockedAudio {
+      state = 'suspended'; onstatechange: null | (() => void) = null; clicked = false;
+      resume() { if (this.clicked) { this.state = 'running'; this.onstatechange?.(); } this.clicked = true; return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+    }
+    vi.stubGlobal('AudioContext', BlockedAudio);
+    api(base);
+    render(<App />);
+    const button = await screen.findByRole('button', { name: 'Turn on alarm sound' });
+    expect(screen.getByText(/The panic alarm sound is off/)).toBeTruthy();
+    await userEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Turn on alarm sound' })).toBeNull());
     vi.unstubAllGlobals();
   });
 

@@ -3,8 +3,9 @@
 // acknowledges, then closes it as a real emergency, a mistake or a test. The crew decides whether
 // to escalate; Traqbus is not an emergency service, and the panel says so.
 // This is not a push: it reaches a dispatcher only while the school office app is open. While an
-// open incident is unacknowledged, an alarm tone repeats (browsers allow sound once the page has
-// been clicked, which a signed-in dispatcher has done; if not, the panel and title still show).
+// open incident is unacknowledged, an alarm tone repeats. Browsers block sound until the page is
+// clicked (a reload with a saved session is not a click), so a blocked alarm says so, with a
+// button that turns it on: a muted alarm must never look armed.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { locale } from '../../../packages/i18n/src/index.ts';
 import { acknowledgeIncident, listIncidents, resolveIncident, type DelayedPanic, type Identity, type Incident, type Resolution } from './api.ts';
@@ -36,6 +37,20 @@ export function PanicPanel({ identity }: { identity: Identity }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [choice, setChoice] = useState<Record<string, { resolution: Resolution | ''; note: string }>>({});
   const live = useRef(true);
+  const audio = useRef<AudioContext | null>(null);
+  const [soundBlocked, setSoundBlocked] = useState(false);
+
+  // One audio context for the page's life, created now so a blocked one is shown before any alert.
+  useEffect(() => {
+    const Ctx = globalThis.AudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    audio.current = ctx;
+    const check = () => setSoundBlocked(ctx.state !== 'running');
+    ctx.onstatechange = check;
+    void ctx.resume().catch(() => {}).finally(check);
+    return () => { ctx.onstatechange = null; audio.current = null; void ctx.close().catch(() => {}); };
+  }, []);
 
   const time = (iso: string | number) => new Date(iso).toLocaleTimeString(locale(lang), { hour: '2-digit', minute: '2-digit' });
   const who = (user: string | null) => (user === identity.user ? t('panic.you') : user ?? '');
@@ -65,13 +80,12 @@ export function PanicPanel({ identity }: { identity: Identity }) {
   // The alarm repeats until every open incident is acknowledged.
   const ringing = open.some(i => !i.acknowledgedAt);
   useEffect(() => {
-    const Ctx = globalThis.AudioContext;
-    if (!ringing || !Ctx) return;
-    const ctx = new Ctx();
+    const ctx = audio.current;
+    if (!ringing || !ctx) return;
     const ring = () => { void ctx.resume().catch(() => {}); try { beep(ctx); } catch { /* audio unavailable */ } };
     ring();
     const timer = setInterval(ring, ALARM_EVERY_MS);
-    return () => { clearInterval(timer); void ctx.close().catch(() => {}); };
+    return () => clearInterval(timer);
   }, [ringing]);
 
   // The tab title names the bus while anything is open, and is restored after.
@@ -96,9 +110,15 @@ export function PanicPanel({ identity }: { identity: Identity }) {
     }
   }
 
-  if (!open.length && !closed.length && !delayed.length && !error) return null;
+  if (!open.length && !closed.length && !delayed.length && !error && !soundBlocked) return null;
   return (
     <section aria-label={t('panic.region')} style={{ marginBottom: 24 }}>
+      {soundBlocked && (
+        <p style={{ background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: 8, padding: 8 }}>
+          <strong>{t('panic.soundOff')}</strong>{' '}
+          <button type="button" onClick={() => void audio.current?.resume().catch(() => {})}>{t('panic.soundOn')}</button>
+        </p>
+      )}
       {error && <p role="status" style={{ color: '#92400e' }}>{show(t, error)}</p>}
       {open.map(i => {
         const c = choice[i.id] ?? { resolution: '', note: '' };

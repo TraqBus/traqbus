@@ -78,7 +78,13 @@ Review fixes (round 1):
 - The database stamps every time, so nothing can be backdated.
 - The opening position is kept, and the latest is stored beside it.
 - Acknowledged and resolved by must be a dispatcher of the school (foreign key).
-- The alarm repeats until acknowledged.
+- The alarm repeats until acknowledged. If the browser blocks sound, the panel says so and offers
+  a button that turns it on.
+
+Notes for later work:
+- A dispatcher who has responded to an incident is a foreign key target. Remove members with
+  school_members.revoked_at (see releases/remove-access.md), never DELETE.
+- The runtime role can still set presses. device_events holds the real presses.
 
 Open for the Head of Engineering:
 - Incident data has no retention or erasure path. The trigger blocks DELETE for every role,
