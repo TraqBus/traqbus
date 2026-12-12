@@ -7,6 +7,7 @@ import * as TaskManager from 'expo-task-manager';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { DurableCapture } from '../../../packages/capture/src/durable.ts';
 import { api, crewSession } from './api.ts';
+import { checkPanic } from './panicAlert.ts';
 import { toPoints, type RawLocation } from './points.ts';
 import { loadActiveTrip, saveActiveTrip, sqliteFixStore, type ActiveTrip } from './store.ts';
 
@@ -66,6 +67,8 @@ TaskManager.defineTask<{ locations: RawLocation[] }>(LOCATION_TASK, async ({ dat
     if (points.length) await saveActiveTrip({ ...current, lastCapturedAt: points.at(-1)!.capturedAt });
   });
   await flush(trip).catch(() => 'blocked');
+  // Panic on this bus, with the screen off (ADR 0011). Never throws, and runs after the upload.
+  await checkPanic(trip);
 });
 
 export type PermissionState = 'granted' | 'foreground-only' | 'denied';
@@ -87,9 +90,10 @@ export async function startTracking(lang: Lang = 'en'): Promise<void> {
   if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) return;
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: Location.Accuracy.High,
-    // 10 s / 20 m is plenty for a bus and kinder to the battery over a 1-2 hour trip.
+    // Every 10 s, moving or not. A distance filter would stop the task while the bus stands
+    // still, and the task is also what checks for a panic on this bus with the screen off.
     timeInterval: 10_000,
-    distanceInterval: 20,
+    distanceInterval: 0,
     deferredUpdatesInterval: 10_000,
     pausesUpdatesAutomatically: false,
     activityType: Location.ActivityType.AutomotiveNavigation,

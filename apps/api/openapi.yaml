@@ -871,28 +871,35 @@ paths:
     - $ref: '#/components/parameters/School'
     get:
       operationId: listIncidents
-      summary: Panic incidents (dispatcher)
-      description: Every open incident and those resolved in the last 24 hours, open first; plus panic presses received late from a unit that was offline (shown, never raised as live). A live panic press on an AIS-140 unit opens an incident, or joins the vehicle's open one if pressed again within 10 minutes (ADR 0011). Parents are never alerted from here.
+      summary: Panic incidents (dispatcher; crew read their own)
+      description: Every open incident and those resolved in the last 24 hours, open first; plus panic presses received late from a unit that was offline (shown, never raised as live). A live panic press on an AIS-140 unit opens an incident, or joins the vehicle's open one if pressed again within 10 minutes (ADR 0011). Parents are never alerted from here. A crew member gets only the open incidents on their own running trips that a dispatcher has acknowledged (ADR 0011, option b), as CrewIncident items, with no delayed list.
       responses:
         '200':
           description: Incidents.
           content:
             application/json:
               schema:
-                type: object
-                required: [incidents, delayed]
-                properties:
-                  incidents: { type: array, items: { $ref: '#/components/schemas/Incident' } }
-                  delayed:
-                    type: array
-                    items:
-                      type: object
-                      required: [vehicleId, registration, capturedAt, receivedAt]
-                      properties:
-                        vehicleId: { type: string }
-                        registration: { type: string }
-                        capturedAt: { type: integer, nullable: true, description: Unit clock (ms) when pressed; null without a time. }
-                        receivedAt: { type: string, format: date-time }
+                oneOf:
+                - type: object
+                  description: Crew view.
+                  required: [incidents]
+                  properties:
+                    incidents: { type: array, items: { $ref: '#/components/schemas/CrewIncident' } }
+                - type: object
+                  description: Dispatcher view.
+                  required: [incidents, delayed]
+                  properties:
+                    incidents: { type: array, items: { $ref: '#/components/schemas/Incident' } }
+                    delayed:
+                      type: array
+                      items:
+                        type: object
+                        required: [vehicleId, registration, capturedAt, receivedAt]
+                        properties:
+                          vehicleId: { type: string }
+                          registration: { type: string }
+                          capturedAt: { type: integer, nullable: true, description: Unit clock (ms) when pressed; null without a time. }
+                          receivedAt: { type: string, format: date-time }
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -996,6 +1003,18 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    CrewIncident:
+      type: object
+      description: "The crew's read-only view of an open panic incident on their running trip."
+      required: [id, registration, tripId, openedAt, lastPressAt, presses, acknowledgedAt]
+      properties:
+        id: { type: string, format: uuid }
+        registration: { type: string }
+        tripId: { type: string, format: uuid }
+        openedAt: { type: string, format: date-time }
+        lastPressAt: { type: string, format: date-time }
+        presses: { type: integer, minimum: 1 }
+        acknowledgedAt: { type: string, format: date-time, nullable: true, description: When the school office acknowledged it. }
     Incident:
       type: object
       description: A panic incident (ADR 0011).

@@ -347,8 +347,9 @@ describe('Admin app', () => {
     expect(document.title).toBe('PANIC: DL01AB1234');
     expect(screen.getByText(/DL02CD5678: pressed time unknown/)).toBeTruthy();
 
+    expect(within(alert).getByText(/Acknowledging also alerts the crew of this trip/)).toBeTruthy();
     await userEvent.click(within(alert).getByRole('button', { name: 'Acknowledge' }));
-    expect(await within(alert).findByText(/Acknowledged by you at/)).toBeTruthy();
+    expect(await within(alert).findByText(/Acknowledged by you at .*The crew of this trip will see it on their phone/)).toBeTruthy();
     const close = within(alert).getByRole('button', { name: 'Close incident' }) as HTMLButtonElement;
     expect(close.disabled).toBe(true);
     await userEvent.selectOptions(within(alert).getByRole('combobox', { name: /Close as/ }), 'accidental');
@@ -376,6 +377,13 @@ describe('Admin app', () => {
     render(<App />);
     const alert = await screen.findByRole('alert', { name: /Panic button/ });
     await waitFor(() => expect(started.length).toBeGreaterThan(0));
+    // Silencing stops the sound without acknowledging (the crew are not told).
+    await userEvent.click(within(alert).getByRole('button', { name: 'Silence alarm' }));
+    expect(within(alert).getByText(/Alarm silenced on this computer\. The crew have not been told\./)).toBeTruthy();
+    expect(within(alert).getByRole('button', { name: 'Acknowledge' })).toBeTruthy();
+    const quiet = started.length;
+    await new Promise(r => setTimeout(r, 1700));
+    expect(started.length).toBe(quiet);
     await userEvent.click(within(alert).getByRole('button', { name: 'Acknowledge' }));
     await within(alert).findByText(/Acknowledged by you/);
     const after = started.length;

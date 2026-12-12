@@ -63,8 +63,19 @@ Built:
   title. It has acknowledge and close controls, a last-position link and the 112 line (point 7),
   in English and Hindi.
 
+Built in the second slice:
+- The trip's crew sees open, acknowledged incidents on their own running trip (point 1, as
+  decided below: option b). GET /v1/incidents
+  returns a small, read-only shape for crew. The crew apps check every 15 seconds on the trip
+  screen, show a red banner (check the bus; you decide on the transport in-charge or 112; whether
+  the school office has seen it) and a Call 112 button. The phone vibrates when a new incident
+  appears. With the screen off, the background location task (which runs on every crew trip)
+  checks at most every 15 s after its upload, and posts a high-priority notification on a
+  "panic" channel. The channel vibrates and shows on the lock screen. One incident alerts once
+  across the banner and the notification. Notification permission is asked at trip start;
+  refusing it leaves the banner. Not yet verified on a real phone: see the pilot notice.
+
 Not built yet:
-- Notifying the trip's crew (point 1).
 - Dispatcher push or SMS. The alert reaches a dispatcher only while the school office app is
   open. Schools must be told this plainly (see Consequences).
 - Our own on-call alert when nobody has acknowledged (point 6).
@@ -92,3 +103,19 @@ Open for the Head of Engineering:
 - A vehicle gets a new incident after 10 idle minutes, even if the older one is still open. The
   alternative is one unresolved incident per vehicle.
 - Crew contact data for the alert (new staff personal data), tracked in an issue.
+
+Open for the Head of Engineering (from the first-principles review of the crew alert, PR #174):
+- A child may press the button because of the driver or attendant. The crew alert tells that
+  person within 15 seconds. Options:
+  - (a) Keep the approved rule: the crew are alerted at once.
+  - (b) Alert the crew only after a dispatcher acknowledges, so the school office has seen it
+    first.
+  - (c) Alert the crew after a short delay.
+  Decided 2026-12-12 by the Head of Engineering: (b). The crew of the trip are alerted once a
+  dispatcher acknowledges, so an adult at the school sees every press first. The school office
+  app says that acknowledging alerts the crew. Consequence: if nobody in the office acknowledges,
+  the crew are not alerted by Traqbus. The pilot notice says so. A Silence alarm button stops
+  the sound on that computer without acknowledging, so a dispatcher never has to alert the crew
+  just to stop the noise.
+- Only the trip's crew_id user is alerted (usually one phone). If the driver holds that phone,
+  the attendant may never see it. The copy now opens with "If you are driving, stop safely first".

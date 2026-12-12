@@ -35,6 +35,8 @@ export function PanicPanel({ identity }: { identity: Identity }) {
   const [delayed, setDelayed] = useState<DelayedPanic[]>([]);
   const [error, setError] = useState<Msg | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // Silenced here only: stops the sound without acknowledging, so the crew are not told (option b).
+  const [silenced, setSilenced] = useState<Set<string>>(new Set());
   const [choice, setChoice] = useState<Record<string, { resolution: Resolution | ''; note: string }>>({});
   const live = useRef(true);
   const audio = useRef<AudioContext | null>(null);
@@ -78,7 +80,7 @@ export function PanicPanel({ identity }: { identity: Identity }) {
   const closed = incidents.filter(i => i.resolvedAt);
 
   // The alarm repeats until every open incident is acknowledged.
-  const ringing = open.some(i => !i.acknowledgedAt);
+  const ringing = open.some(i => !i.acknowledgedAt && !silenced.has(i.id));
   useEffect(() => {
     const ctx = audio.current;
     if (!ringing || !ctx) return;
@@ -136,8 +138,14 @@ export function PanicPanel({ identity }: { identity: Identity }) {
             )}
             <p><strong>{t('panic.call112')}</strong></p>
             {i.acknowledgedAt
-              ? <p>{t('panic.acknowledged', { who: who(i.acknowledgedBy), time: time(i.acknowledgedAt) })}</p>
-              : <button type="button" disabled={busy === i.id} onClick={() => void act(i.id, () => acknowledgeIncident(identity, i.id))}>{t('panic.acknowledge')}</button>}
+              ? <p>{t('panic.acknowledged', { who: who(i.acknowledgedBy), time: time(i.acknowledgedAt) })}{i.tripId ? ` ${t('panic.crewAlerted')}` : ''}</p>
+              : <p>
+                  <button type="button" disabled={busy === i.id} onClick={() => void act(i.id, () => acknowledgeIncident(identity, i.id))}>{t('panic.acknowledge')}</button>
+                  {i.tripId ? <> {t('panic.ackAlertsCrew')}</> : null}{' '}
+                  {silenced.has(i.id)
+                    ? <em>{t('panic.silenced')}</em>
+                    : <button type="button" onClick={() => setSilenced(new Set(silenced).add(i.id))}>{t('panic.silence')}</button>}
+                </p>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end', marginTop: 12 }}>
               <label>{t('panic.closeAs')}{' '}
                 <select value={c.resolution} onChange={e => setChoice({ ...choice, [i.id]: { ...c, resolution: e.target.value as Resolution } })}>

@@ -40,9 +40,20 @@ Give this to the school in writing before the first trip, and get it acknowledge
   If the app shows "The panic alarm sound is off", click "Turn on alarm sound".
 - The alert does not show who to call yet (https://github.com/TraqBus/traqbus/issues/173). Keep a printed list of crew phone numbers
   next to that computer.
+- When the school office presses Acknowledge, the trip's crew are alerted on their phone. Until
+  then they are not told by Traqbus, so an adult at the school always sees a press first. If
+  nobody in the office acknowledges, the crew are not alerted. "Silence alarm" stops the sound
+  without telling the crew, for a press that may be about the crew. The crew alert is: a banner with a Call 112 button on the trip
+  screen, and a notification when the screen is off. Allow Traqbus notifications when the trip
+  starts. In silent or Do Not Disturb mode the phone may not vibrate.
 - Parents are not told. The crew decides whether to escalate, to the transport in-charge or 112.
 - Traqbus is not an emergency service. For a real emergency, call 112.
 - Phone-only buses (no fitted unit) have no panic button in Traqbus yet.
+
+Before go-live, verify the crew alert on a pilot crew phone (Android 13 or later). Start a trip,
+lock the screen, and send a panic with scripts/ais140-sim.mjs. A notification must appear within
+30 seconds. Try it with the phone moving and with it standing still, and with Do Not Disturb
+both off and on. Record the results.
 
 Before go-live, run a dry press at the pilot school during a morning trip without warning the
 office, once with the app in front and once with it in a background tab. Time how long it takes
