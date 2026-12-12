@@ -56,7 +56,10 @@ async function load(db: Pool | PoolClient, schoolId: string): Promise<Existing> 
 // planHash: a fingerprint of the report the dispatcher saw. Apply must send it back, and is refused
 // if the plan is different now (someone changed the roster in between), so nothing unreviewed is written.
 export type ImportResult = Omit<Plan, 'apply'> & { applied: boolean; planHash: string };
-const hashOf = (p: Omit<Plan, 'apply'>) => createHash('sha256').update(JSON.stringify([p.rows, p.notInFile, p.phonesRemoved])).digest('hex');
+// The fingerprint covers what the plan does (codes and values), not its English wording, so a
+// copy fix in the catalog does not invalidate a preview the dispatcher is looking at.
+const hashOf = (p: Omit<Plan, 'apply'>) => createHash('sha256')
+  .update(JSON.stringify([p.rows.map(({ errors: _e, warnings: _w, changes: _c, ...r }) => r), p.notInFile, p.phonesRemoved])).digest('hex');
 
 export function rosterImport(pool: Pool) {
   return {

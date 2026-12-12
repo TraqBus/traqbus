@@ -78,6 +78,7 @@ test('plan: a file problem comes with its code, and key types are named in the r
   assert.match(rosterText(plan.fileErrorNote, 'hi'), /रोल नंबर से होता है, पर यह फ़ाइल एडमिशन नंबर/);
   assert.deepEqual(planImport('roll\n"101', existing()).fileErrorNote, { code: 'quoteNotClosed' });
   assert.equal(rosterText({ code: 'fromTheFuture' }, 'hi'), 'fromTheFuture', 'an unknown code shows itself, not nothing');
+  assert.equal(rosterText({ code: 'constructor' }, 'en'), 'constructor', 'object built-ins are not codes');
 });
 
 test('plan: blank or missing phones never delete; listing numbers replaces them', () => {

@@ -12,8 +12,8 @@ const en = {
   'tooManyColumns': 'At most {max} columns. Remove the columns Traqbus does not use.',
   'duplicateColumn': 'Column "{column}" appears twice.',
   'noKeyColumn': 'Add an "admission number" column (or "class", "section" and "roll number").',
-  'stopColumnMissing': 'Column "{column}" needs a matching stop column.',
-  'routeColumnMissing': 'Column "{column}" needs a matching route column.',
+  'stopColumnMissing': 'Column "{column}" needs a matching "stop" column.',
+  'routeColumnMissing': 'Column "{column}" needs a matching "route" column.',
   'tooManyPhoneColumns': 'At most {max} phone columns.',
   'keyMismatch': 'This school\'s students are matched by {was}, but this file uses {now}. Every student would look new. Use the same columns as before, or ask Traqbus support to switch.',
   'noneMatch': 'None of the students in this file match the students already in Traqbus. Check the numbers: spreadsheets often drop leading zeros (00123 becomes 123). Ask Traqbus support if this really is a new roster.',
@@ -53,8 +53,8 @@ const hi: Record<RosterCode, string> = {
   'tooManyColumns': 'ज़्यादा से ज़्यादा {max} कॉलम। जो कॉलम Traqbus इस्तेमाल नहीं करता, उन्हें हटा दें।',
   'duplicateColumn': 'कॉलम "{column}" दो बार है।',
   'noKeyColumn': '"admission number" कॉलम जोड़ें (या "class", "section" और "roll number")।',
-  'stopColumnMissing': 'कॉलम "{column}" के साथ उसका stop कॉलम भी चाहिए।',
-  'routeColumnMissing': 'कॉलम "{column}" के साथ उसका route कॉलम भी चाहिए।',
+  'stopColumnMissing': 'कॉलम "{column}" के साथ उसका "stop" कॉलम भी चाहिए।',
+  'routeColumnMissing': 'कॉलम "{column}" के साथ उसका "route" कॉलम भी चाहिए।',
   'tooManyPhoneColumns': 'ज़्यादा से ज़्यादा {max} फ़ोन कॉलम।',
   'keyMismatch': 'इस स्कूल के छात्रों का मिलान {was} से होता है, पर यह फ़ाइल {now} इस्तेमाल करती है। हर छात्र नया दिखेगा। पहले जैसे कॉलम इस्तेमाल करें, या बदलने के लिए Traqbus सहायता से कहें।',
   'noneMatch': 'इस फ़ाइल का कोई भी छात्र Traqbus में पहले से मौजूद छात्रों से नहीं मिलता। नंबर जाँचें: स्प्रेडशीट अक्सर शुरू के शून्य हटा देती हैं (00123 बन जाता है 123)। अगर यह सच में नई सूची है तो Traqbus सहायता से पूछें।',
@@ -93,7 +93,7 @@ const KEY_TYPES = new Set(['admission', 'class_roll', 'roll']);
 // newer server than this app) shows the code itself rather than nothing.
 export function rosterText(note: RosterNote, lang: Lang): string {
   const t = translatorFor(roster, lang);
-  if (!(note.code in en)) return String(note.code);
+  if (!Object.hasOwn(en, note.code)) return String(note.code);
   const vars = { ...note.vars };
   for (const k of ['was', 'now']) {
     const v = vars[k];

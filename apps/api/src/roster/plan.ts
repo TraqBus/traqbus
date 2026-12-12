@@ -13,6 +13,8 @@ export const MAX_PHONES = 2;
 export const MAX_COLUMNS = 32;
 
 // RFC 4180: commas, double quotes ("" is a quote), CR/LF line ends, a UTF-8 BOM (Excel adds one).
+export class UnclosedQuote extends Error {}
+
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], field = '', quoted = false, i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
@@ -29,7 +31,7 @@ export function parseCsv(text: string): string[][] {
       row.push(field); rows.push(row); row = []; field = '';
     } else field += c;
   }
-  if (quoted) throw new Error('A quoted value is not closed');
+  if (quoted) throw new UnclosedQuote('A quoted value is not closed');
   if (field !== '' || row.length) { row.push(field); rows.push(row); }
   return rows.filter(r => r.some(v => v.trim() !== ''));
 }
@@ -112,7 +114,7 @@ export function planImport(text: string, existing: Existing): Plan {
   const fail = (n: RosterNote, keyType?: KeyType): Plan => ({ rows: [], apply: [], summary: empty, notInFile: 0, phonesRemoved: 0,
     ...(keyType ? { keyType } : {}), fileError: rosterText(n, 'en'), fileErrorNote: n });
   let table: string[][];
-  try { table = parseCsv(text); } catch { return fail(note('quoteNotClosed')); }
+  try { table = parseCsv(text); } catch (e) { if (e instanceof UnclosedQuote) return fail(note('quoteNotClosed')); throw e; }
   if (table.length < 2) return fail(note('noRows'));
   if (table.length - 1 > MAX_ROWS) return fail(note('tooManyRows', { max: MAX_ROWS }));
   const cols = readHeader(table[0]);
