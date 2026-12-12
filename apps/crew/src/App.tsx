@@ -10,12 +10,18 @@ import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
 import { useLang } from './lang.tsx';
 
 // Errors are kept as a key (translated when shown) or as the browser's own location message.
-type Problem = { key: CrewKey; vars?: Record<string, string | number> };
+// detail: the server's own reason (English), shown after the translated line in every language,
+// because it often says what to do ("Trip is not active").
+type Problem = { key: CrewKey; vars?: Record<string, string | number>; detail?: string };
 function problem(error: unknown): Problem {
-  if (error instanceof ApiError) return error.status === 401 ? { key: 'error.signIn' } : { key: 'error.generic', vars: { status: error.status } };
+  if (error instanceof ApiError) {
+    if (error.status === 401) return { key: 'error.signIn' };
+    const detail = (error.body as { error?: unknown } | null)?.error;
+    return { key: 'error.generic', vars: { status: error.status }, detail: typeof detail === 'string' ? detail : undefined };
+  }
   return { key: 'error.offline' };
 }
-const show = (t: CrewT, p: Problem | null) => (p ? t(p.key, p.vars) : '');
+const show = (t: CrewT, p: Problem | null) => (p ? t(p.key, p.vars) + (p.detail ? ` ${p.detail}` : '') : '');
 
 type Session = { tripId: string; captureSession: string };
 

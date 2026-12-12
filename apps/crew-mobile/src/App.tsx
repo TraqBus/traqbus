@@ -17,12 +17,19 @@ import { color, radius, space, type } from './theme.ts';
 const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in device time zone
 
 // Errors are kept as a key and translated when shown, so a language switch re-translates them.
-type Problem = { key: CrewKey; vars?: Record<string, string | number> };
+// detail: the server's own reason (English), shown after the translated line in every language,
+// because it often says what to do ("Trip is not active").
+type Problem = { key: CrewKey; vars?: Record<string, string | number>; detail?: string };
 function problem(error: unknown): Problem {
-  if (error instanceof ApiError) return error.status === 401 ? { key: 'error.signIn' } : { key: 'error.generic', vars: { status: error.status } };
+  if (error instanceof ApiError) {
+    if (error.status === 401) return { key: 'error.signIn' };
+    const detail = (error.body as { error?: unknown } | null)?.error;
+    return { key: 'error.generic', vars: { status: error.status }, detail: typeof detail === 'string' ? detail : undefined };
+  }
   return { key: 'error.offline' };
 }
-const message = (t: CrewT, error: unknown) => { const p = problem(error); return t(p.key, p.vars); };
+const shown = (t: CrewT, p: Problem) => t(p.key, p.vars) + (p.detail ? ` ${p.detail}` : '');
+const message = (t: CrewT, error: unknown) => shown(t, problem(error));
 
 function Button({ label, onPress, tone = 'accent', busy = false }: { label: string; onPress: () => void; tone?: 'accent' | 'danger' | 'quiet'; busy?: boolean }) {
   const bg = tone === 'accent' ? color.accent : tone === 'danger' ? color.danger : color.raised;
@@ -52,6 +59,13 @@ function Pulse() {
 
 function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => void }) {
   const { t, lang } = useLang();
+  // A language switch mid-trip restarts tracking so Android's ongoing notification follows it.
+  const startedIn = useRef(lang);
+  useEffect(() => {
+    if (lang === startedIn.current) return;
+    startedIn.current = lang;
+    void startTracking(lang, true).catch(() => {});
+  }, [lang]);
   const [pending, setPending] = useState(0);
   const [lastSentAt, setLastSentAt] = useState<number | null>(trip.lastSentAt);
   const [authRequired, setAuthRequired] = useState(false);
@@ -195,7 +209,7 @@ function Home() {
           <Text style={styles.bannerText}>{t(permission === 'denied' ? 'perm.denied' : 'perm.always')}</Text>
         </Pressable>
       )}
-      {error && <Text accessibilityRole="alert" style={styles.error}>{t(error.key, error.vars)}</Text>}
+      {error && <Text accessibilityRole="alert" style={styles.error}>{shown(t, error)}</Text>}
       {active ? <ActiveTripView trip={active} onEnded={() => setActive(null)} /> : (
         <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={color.accent} />}>
           <Text style={styles.title}>{t('trips.today')}</Text>

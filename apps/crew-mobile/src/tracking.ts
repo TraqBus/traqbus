@@ -80,9 +80,14 @@ export async function ensurePermissions(): Promise<PermissionState> {
 }
 
 // lang: the crew member's language, for the ongoing notification Android shows while tracking.
-export async function startTracking(lang: Lang = 'en'): Promise<void> {
+// restart: the language changed mid-trip; restart the service so its notification follows. Fixes
+// already captured are on disk, so a brief stop loses nothing but a few seconds of samples.
+export async function startTracking(lang: Lang = 'en', restart = false): Promise<void> {
   const t = crewT(lang);
-  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) return;
+  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
+    if (!restart) return;
+    await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  }
   await Location.startLocationUpdatesAsync(LOCATION_TASK, {
     accuracy: Location.Accuracy.High,
     // 10 s / 20 m is plenty for a bus and kinder to the battery over a 1-2 hour trip.

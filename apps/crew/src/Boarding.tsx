@@ -58,9 +58,9 @@ export function Boarding({ identity, tripId, onBusRolls }: { identity: Identity;
     <section aria-label={t('board.region')} style={{ marginTop: 16 }}>
       <h2 style={{ fontSize: 18 }}>{t('board.heading', { n: onBus })}</h2>
       {pending.length > 0 && <p role="status" style={{ color: '#92400e' }}>{t('board.pending', { n: pending.length })}</p>}
-      {/* The server's reason is English only; shown after the translated line in English. */}
+      {/* The server's reason (English) follows the translated line: it says why. */}
       {rejected.map(r => <p key={r.mark.clientEventId} role="alert" style={{ color: '#b91c1c' }}>
-        {t('board.notSaved', { roll: shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId, action: verb(r.mark.kind) })}{lang === 'en' && r.reason ? ` ${r.reason}` : ''}</p>)}
+        {t('board.notSaved', { roll: shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId, action: verb(r.mark.kind) })}{r.reason ? ` ${r.reason}` : ''}</p>)}
       <ul style={{ listStyle: 'none', padding: 0 }}>
         {shown.map(row => {
           const next = nextKind(row.state);

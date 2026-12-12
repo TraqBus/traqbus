@@ -68,6 +68,8 @@ export function Boarding({ trip, onBusRolls }: { trip: ActiveTrip; onBusRolls?: 
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<{ text: string; tone: 'ok' | 'warn'; roll?: string } | null>(null);
   const [mode, setMode] = useState<ScanMode>('boarding');
+  // A note is stored as finished text; clear it on a language switch rather than show the old one.
+  useEffect(() => { setScanNote(null); lastNote.current = null; }, [lang]);
   const [permission, requestPermission] = useCameraPermissions();
   const lastScan = useRef<{ studentId: string; at: number } | null>(null);
   const lastNote = useRef<{ key: string; at: number } | null>(null);
@@ -123,7 +125,8 @@ export function Boarding({ trip, onBusRolls }: { trip: ActiveTrip; onBusRolls?: 
             {(['boarding', 'dropoff'] as const).map(m => (
               <Pressable key={m} accessibilityRole="radio" accessibilityState={{ checked: mode === m }} accessibilityLabel={t(m === 'boarding' ? 'scan.modeOnAria' : 'scan.modeOffAria')}
                 onPress={() => { setMode(m); setScanNote(null); lastScan.current = null; }} style={[styles.modeBtn, mode === m && styles.modeOn]}>
-                <Text style={[styles.modeText, mode === m && { color: color.text }]}>{t(m === 'boarding' ? 'scan.modeOn' : 'scan.modeOff')}</Text>
+                <Text style={[styles.modeText, lang === 'hi' && { letterSpacing: 0 }, mode === m && { color: color.text }]}>{/* The arrow carries the meaning for anyone who cannot read the label: up into the bus, down out of it. */}
+                  {m === 'boarding' ? '▲ ' : '▼ '}{t(m === 'boarding' ? 'scan.modeOn' : 'scan.modeOff')}</Text>
               </Pressable>
             ))}
           </View>
@@ -141,9 +144,9 @@ export function Boarding({ trip, onBusRolls }: { trip: ActiveTrip; onBusRolls?: 
         </View>
       </Modal>
       {pending.length > 0 && <Text accessibilityRole="text" style={styles.warn}>{t('board.pendingPhone', { n: pending.length })}</Text>}
-      {/* The server's reason is English only; shown after the translated line in English. */}
+      {/* The server's reason (English) follows the translated line: it says why. */}
       {rejected.map(r => <Text key={r.mark.clientEventId} accessibilityRole="alert" style={styles.error}>
-        {t('board.notSaved', { roll: shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId, action: verb(r.mark.kind) })}{lang === 'en' && r.reason ? ` ${r.reason}` : ''}</Text>)}
+        {t('board.notSaved', { roll: shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId, action: verb(r.mark.kind) })}{r.reason ? ` ${r.reason}` : ''}</Text>)}
       {shown.map(row => {
         const next = nextKind(row.state);
         return (

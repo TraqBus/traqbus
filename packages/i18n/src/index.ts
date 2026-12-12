@@ -192,7 +192,7 @@ export function translator(lang: Lang): T {
 
 // Each app keeps its own catalog file (crew.ts, admin.ts, ...) built the same way: an English
 // object "as const" and a Hindi Record over its keys, so a missing Hindi string fails typecheck.
-// Every catalog is listed in CATALOGS_ALL for the shared parity test.
+// The shared parity test (tests/packages.test.mjs) checks every catalog file in this folder.
 export type Catalog<K extends string> = { en: Record<K, string>; hi: Record<K, string> };
 export type Translate<K extends string> = (key: K, vars?: Record<string, string | number>) => string;
 export function translatorFor<K extends string>(catalog: Catalog<K>, lang: Lang): Translate<K> {
