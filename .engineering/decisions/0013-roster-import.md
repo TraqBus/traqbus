@@ -1,6 +1,7 @@
 # 0013: Roster CSV import
 
-Status: proposed 2026-12-12. Built in #116; approval pending the Head of Engineering.
+Status: approved 2026-12-12 by the Head of Engineering, including keeping guardian phone numbers
+for invitations (DPDP notice and deletion duties apply: #104, #107). Built in #116.
 
 ## Context
 
