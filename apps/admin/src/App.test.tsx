@@ -310,6 +310,21 @@ describe('Admin app', () => {
     await waitFor(() => expect(calls.filter(c => c.url.startsWith('/v1/students')).length).toBe(before + 1));
   });
 
+  it('shows the import report in Hindi from its codes, with the school\'s names as written', async () => {
+    localStorage.clear();
+    api({ ...base, 'POST /v1/roster/import': () => ({ body: { applied: false, notInFile: 0, phonesRemoved: 0, planHash: 'h'.repeat(64),
+      summary: { create: 0, update: 0, unchanged: 0, error: 1 },
+      rows: [{ line: 3, roll: '9', action: 'error', errors: ['No route named "Morning B". Add it in Routes first.'], warnings: [], changes: [],
+        notes: { errors: [{ code: 'noRoute', vars: { route: 'Morning B' } }], warnings: [], changes: [] } }] } }) });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByLabelText('CSV file');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'hi');
+    await userEvent.upload(screen.getByLabelText('CSV फ़ाइल'), new File(['roll,route,stop\n9,Morning B,Gate\n'], 's.csv', { type: 'text/csv' }));
+    expect(await screen.findByText('"Morning B" नाम का कोई रूट नहीं है। पहले इसे रूट में जोड़ें।')).toBeTruthy();
+    expect(screen.queryByText(/No route named/)).toBeNull();
+    localStorage.clear();
+  });
+
   it('the bus tracker option is unavailable when no bus has a tracker', async () => {
     api(base);
     render(<App />);

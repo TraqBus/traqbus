@@ -919,7 +919,8 @@ components:
         planHash: { type: string, description: Fingerprint of this report; send it back to apply. }
         keyType: { type: string, enum: [admission, class_roll, roll], description: How this file identifies students. The school's first import fixes it; a file with another key type is refused (fileError). }
         phonesRemoved: { type: integer, description: Existing guardian phones that listed numbers will replace. }
-        fileError: { type: string, description: A problem with the whole file (no rows planned). }
+        fileError: { type: string, description: A problem with the whole file (no rows planned), in English. }
+        fileErrorNote: { $ref: '#/components/schemas/RosterNote' }
         notInFile: { type: integer, description: Students in Traqbus whose roll number is not in the file (never deleted). }
         summary:
           type: object
@@ -937,6 +938,21 @@ components:
               errors: { type: array, items: { type: string } }
               warnings: { type: array, items: { type: string }, description: Skipped values; the row still imports. }
               changes: { type: array, items: { type: string } }
+              notes:
+                type: object
+                description: The same errors, warnings and changes as codes, in the same order, for display in the reader's language.
+                required: [errors, warnings, changes]
+                properties:
+                  errors: { type: array, items: { $ref: '#/components/schemas/RosterNote' } }
+                  warnings: { type: array, items: { $ref: '#/components/schemas/RosterNote' } }
+                  changes: { type: array, items: { $ref: '#/components/schemas/RosterNote' } }
+    RosterNote:
+      type: object
+      description: One import report message as a code (catalog in packages/i18n/src/roster.ts) and its values. Values such as route, stop and column names are the school's data, as written. Clients show an unknown code as-is.
+      required: [code]
+      properties:
+        code: { type: string, example: noRoute }
+        vars: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }] }, example: { route: Morning } }
     AttendanceState:
       type: string
       nullable: true

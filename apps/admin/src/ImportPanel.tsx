@@ -3,6 +3,7 @@
 // The CSV column names stay English in every language: they are the file format.
 import { useState } from 'react';
 import { importRoster, type ImportReport, type Identity } from './api.ts';
+import { rosterText, type RosterNote } from '../../../packages/i18n/src/roster.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
 
@@ -17,11 +18,16 @@ const readText = (file: File) => new Promise<string>((resolve, reject) => {
 });
 
 export function ImportPanel({ identity, onImported }: { identity: Identity; onImported: () => void }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [csv, setCsv] = useState<{ name: string; text: string } | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Msg | null>(null);
+  // The report's messages in the reader's language; the English strings are the fallback for a
+  // server without codes.
+  const say = (r: ImportReport['rows'][number], kind: 'errors' | 'warnings' | 'changes') =>
+    r.notes ? r.notes[kind].map(n => rosterText(n as RosterNote, lang)) : r[kind];
+  const fileError = report?.fileErrorNote ? rosterText(report.fileErrorNote as RosterNote, lang) : report?.fileError;
 
   async function choose(file: File | undefined) {
     setReport(null); setMessage(null); setCsv(null);
@@ -65,8 +71,7 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
       <label>{t('import.file')} <input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => void choose(e.target.files?.[0])} /></label>
       {busy && <p role="status">{t('import.checking')}</p>}
       {message && <p role="status" style={{ fontWeight: 600 }}>{show(t, message)}</p>}
-      {/* fileError and the row texts below come from the import report, which is English only for now. */}
-      {report?.fileError && <p role="alert" style={{ color: '#b91c1c' }}>{report.fileError}</p>}
+      {fileError && <p role="alert" style={{ color: '#b91c1c' }}>{fileError}</p>}
       {report && !report.fileError && (
         <div>
           {report.keyType === 'class_roll' && <p style={{ color: '#92400e' }}>{t('import.classRollWarning')}</p>}
@@ -80,7 +85,7 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
             <>
               <h3 style={{ fontSize: 16, color: '#b91c1c' }}>{t('import.fixRows')}</h3>
               <table><thead><tr><th>{t('import.line')}</th><th>{t('import.student')}</th><th>{t('import.problem')}</th></tr></thead><tbody>
-                {problems.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll || t('import.empty')}</td><td>{r.errors.join(' ')}</td></tr>)}
+                {problems.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll || t('import.empty')}</td><td>{say(r, 'errors').join(' ')}</td></tr>)}
               </tbody></table>
               {problems.length > 200 && <p>{t('import.more', { n: problems.length - 200 })}</p>}
             </>
@@ -89,7 +94,7 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
             <>
               <h3 style={{ fontSize: 16 }}>{t('import.whatChanges')}</h3>
               <table><thead><tr><th>{t('import.line')}</th><th>{t('import.student')}</th><th>{t('import.change')}</th></tr></thead><tbody>
-                {changes.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll}</td><td>{r.changes.join(', ')}</td></tr>)}
+                {changes.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll}</td><td>{say(r, 'changes').join(', ')}</td></tr>)}
               </tbody></table>
               {changes.length > 200 && <p>{t('import.more', { n: changes.length - 200 })}</p>}
             </>
@@ -97,7 +102,7 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
           {problems.length === 0 && warned.length > 0 && (
             <details>
               <summary>{t(warned.length === 1 ? 'import.warned.one' : 'import.warned.many', { n: warned.length })}</summary>
-              <ul>{warned.slice(0, 200).map(r => <li key={r.line}>{t('import.warningLine', { line: r.line, roll: r.roll, text: r.warnings.join(' ') })}</li>)}</ul>
+              <ul>{warned.slice(0, 200).map(r => <li key={r.line}>{t('import.warningLine', { line: r.line, roll: r.roll, text: say(r, 'warnings').join(' ') })}</li>)}</ul>
             </details>
           )}
           {canApply && <button type="button" disabled={busy} onClick={() => csv && report && void run(csv.text, true, report.planHash)}>{t(toImport === 1 ? 'import.apply.one' : 'import.apply.many', { n: toImport })}</button>}
