@@ -4,7 +4,7 @@ import { useSignIn, useSignUp } from '@clerk/expo';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLang } from './lang.tsx';
-import { FlowError, parseIdentifier, sendCode, verifyCode, type FlowProblem, type Kind, type Pending } from './signInFlow.ts';
+import { FlowError, parseIdentifier, resendCode, sendCode, verifyCode, type FlowProblem, type Kind, type Pending } from './signInFlow.ts';
 import { color, radius, space, type } from './theme.ts';
 import { Button, Field, ui } from './ui.tsx';
 
@@ -46,7 +46,7 @@ export function SignInScreen() {
   };
   const resend = () => {
     if (!pending || wait > 0) return;
-    void run(async () => { setPending(await sendCode(signIn, signUp, pending)); setWait(RESEND_AFTER_S); });
+    void run(async () => { await resendCode(signIn, signUp, pending); setWait(RESEND_AFTER_S); });
   };
   const verify = () => { if (pending) void run(() => verifyCode(signIn, signUp, pending, code)); };
   const choose = (next: Kind) => { setKind(next); setInput(''); setProblem(null); };

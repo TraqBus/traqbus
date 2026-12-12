@@ -73,3 +73,12 @@ test('a second factor is not offered: refused rather than left half signed in', 
     e => e instanceof FlowError && e.problem === 'signin.notAllowed');
   assert.ok(!calls.some(c => c[0] === 'signIn.finalize'));
 });
+
+test('resend sends the code again on the same attempt, without a new sign-in or sign-up', async () => {
+  const { resendCode } = await import('../src/signInFlow.ts');
+  const a = fakes();
+  await resendCode(a.signIn, a.signUp, { kind: 'phone', value: '+919876543210', mode: 'signIn' });
+  const b = fakes({ known: false });
+  await resendCode(b.signIn, b.signUp, { kind: 'email', value: 'a@b.in', mode: 'signUp' });
+  assert.deepEqual([...a.calls, ...b.calls].map(c => c[0]), ['signIn.phone.send', 'signUp.email.send']);
+});

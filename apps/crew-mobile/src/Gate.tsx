@@ -76,7 +76,9 @@ function Signed({ trip, render }: { trip: ActiveTrip | null; render: Render }) {
       if (!live) return;
       const ids = list.filter(m => m.role === 'crew').map(m => m.schoolId);
       setSchools(ids);
-      setSchool(current => (prefer && ids.includes(prefer) ? prefer : ids.includes(current) ? current : ids[0] ?? ''));
+      // A running trip stays on its own school; a fresh claim opens the school it added.
+      const first = [prefer, trip?.school].find(id => id && ids.includes(id));
+      setSchool(current => first ?? (ids.includes(current) ? current : ids[0] ?? ''));
     }, () => { if (live) setSchools('failed'); });
     return () => { live = false; };
   }, [isSignedIn, userId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps

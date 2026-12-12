@@ -75,6 +75,15 @@ export async function sendCode(signIn: SignInLike, signUp: SignUpLike, id: Ident
   return { ...id, mode: 'signIn' };
 }
 
+// Sends the code again for the same attempt (no new sign-in or sign-up).
+export async function resendCode(signIn: SignInLike, signUp: SignUpLike, pending: Pending): Promise<void> {
+  if (pending.mode === 'signIn') {
+    await check(pending.kind === 'phone' ? signIn.phoneCode.sendCode({ phoneNumber: pending.value }) : signIn.emailCode.sendCode({ emailAddress: pending.value }));
+  } else {
+    await check(pending.kind === 'phone' ? signUp.verifications.sendPhoneCode() : signUp.verifications.sendEmailCode());
+  }
+}
+
 // Checks the code and makes the new session the active one.
 export async function verifyCode(signIn: SignInLike, signUp: SignUpLike, pending: Pending, code: string): Promise<void> {
   const clean = code.replace(/\D/g, '');

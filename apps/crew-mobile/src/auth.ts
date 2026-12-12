@@ -12,6 +12,8 @@ export const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '
 const template = process.env.EXPO_PUBLIC_CLERK_JWT_TEMPLATE || undefined;
 export { tokenCache };
 
+// A load that never settles is deliberately not dropped on timeout: starting another would put
+// two loads on one instance. Each read then waits this long and returns null.
 const TOKEN_TIMEOUT_MS = 10_000;
 let loading: Promise<void> | null = null;
 
