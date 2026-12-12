@@ -154,10 +154,19 @@ test('alert preferences: guardians choose 5 to 30 minutes, default 10; other rol
       method, body: body && JSON.stringify(body), headers: { 'x-test-user': user, 'x-test-school': 's1', 'x-test-role': role } }));
     return { status: res.status, body: await res.json() };
   };
-  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10 });
+  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10, language: null });
   assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 15 })).status, 200);
   assert.equal((await call('g', 'guardian', 'GET')).body.leadMinutes, 15);
   assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 7 })).status, 400, 'only listed options');
+  // Language (#117): saved on its own without touching the lead time, and the other way round.
+  assert.equal((await call('g', 'guardian', 'PUT', { language: 'hi' })).body.leadMinutes, 15);
+  assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 20 })).body.language, 'hi');
+  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 20, options: [5, 10, 15, 20, 30], default: 10, language: 'hi' });
+  assert.equal((await call('g', 'guardian', 'PUT', { language: 'fr' })).status, 400);
+  assert.equal((await call('g', 'guardian', 'PUT', {})).status, 400, 'nothing to save');
+  // A guardian who only ever chose a language still gets the default lead time.
+  await setup.query("INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','g2','guardian')");
+  assert.deepEqual((await call('g2', 'guardian', 'PUT', { language: 'en' })).body, { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10, language: 'en' });
   assert.equal((await call('crew', 'crew', 'GET')).status, 403);
 });
 
@@ -205,4 +214,23 @@ test('push copy: hedges long estimates, ages minutes at send time, "almost at" w
   assert.deepEqual(copyFor('bus_near', { stopName: 'Park', etaMinutes: 27 }), { title: 'Bus is roughly 25 min from Park', body: 'We will alert you again when it is close.' });
   assert.deepEqual(copyFor('bus_near', { stopName: 'Park' }), { title: 'Bus is almost at Park', body: 'Tap to follow live.' });
   assert.deepEqual(copyFor('bus_near', { stopName: 'Park', etaMinutes: 1 }, 90_000), { title: 'Bus is almost at Park', body: 'Tap to follow live.' });
+});
+
+test('push language: each guardian gets the alert in their chosen language, read at send time', async t => {
+  const { setup, pool } = await runtimeSchema(t);
+  await setup.query(`INSERT INTO schools VALUES ('s1');
+    INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','disp','dispatcher'), ('s1','crew','crew'), ('s1','gHi','guardian'), ('s1','gEn','guardian');
+    INSERT INTO students (school_id, id, roster_number) VALUES ('s1','k1','1'), ('s1','k2','2');
+    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','k1','gHi'), ('s1','k2','gEn');
+    INSERT INTO push_tokens (token, user_id, platform) VALUES ('tok-hi','gHi','android'), ('tok-en','gEn','android')`);
+  const trips = postgresTrips(pool);
+  const tripId = randomUUID();
+  await trips.publish({ userId: 'disp', schoolId: 's1', role: 'dispatcher' }, tripId, 'crew', ['k1', 'k2'], '2026-12-10', { locationSource: 'phone', vehicleId: null, routeId: null });
+  await trips.transition({ userId: 'crew', schoolId: 's1', role: 'crew' }, tripId, { action: 'start' });
+  // Chosen after the event was queued: still applies, because the language is read when sending.
+  await setup.query("INSERT INTO guardian_alert_preferences (school_id, guardian_id, language) VALUES ('s1','gHi','hi')");
+  const sent = [];
+  await dispatchDue(pool, { async send(m) { sent.push(...m); return m.map(() => ({ ok: true })); } });
+  const byToken = Object.fromEntries(sent.map(m => [m.to, m.title]));
+  assert.deepEqual(byToken, { 'tok-hi': 'बस चल पड़ी है', 'tok-en': 'Bus has started' });
 });

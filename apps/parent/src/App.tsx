@@ -1,8 +1,8 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
-import { useEffect, useState } from 'react';
-import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
-import { attendanceLine, CLIENT_STALE_MS, errorMsg, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
-import { LANGS, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
+import { useEffect, useRef, useState } from 'react';
+import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
+import { attendanceLine, CLIENT_STALE_MS, errorMsg, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
@@ -15,7 +15,7 @@ function StopLine({ text }: { text: string | null }) {
 }
 
 // How early the bus-near alert comes. Loads the saved value; saving is immediate.
-function AlertLead({ identity, t, lang }: { identity: Identity; t: T; lang: Lang }) {
+function AlertLead({ identity, t, lang, onLanguage }: { identity: Identity; t: T; lang: Lang; onLanguage: (server: Lang | null) => void }) {
   const [prefs, setPrefs] = useState<{ leadMinutes: number; options: number[] } | null>(null);
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -23,7 +23,7 @@ function AlertLead({ identity, t, lang }: { identity: Identity; t: T; lang: Lang
   useEffect(() => {
     let live = true;
     setLoadFailed(false);
-    getAlertPreferences(identity).then(p => { if (live) setPrefs(p); }, () => { if (live) setLoadFailed(true); });
+    getAlertPreferences(identity).then(p => { if (live) { setPrefs(p); onLanguage(p.language); } }, () => { if (live) setLoadFailed(true); });
     return () => { live = false; };
   }, [identity.school, identity.user, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   if (loadFailed) {
@@ -80,7 +80,27 @@ export function App() {
   const [childrenLoading, setChildrenLoading] = useState(true);
   // Ticks while a trip is shown, so the ETA counts down and the client staleness guard applies.
   const [now, setNow] = useState(Date.now());
-  const { lang, t, setLang } = useLang();
+  const { lang, t, chosen, unsyncedFor, setLang, adopt, synced } = useLang();
+  const account = `${identity.school}/${identity.user}`;
+  const unsynced = unsyncedFor === account;
+  // Asked once, in both languages, when the parent has never chosen (#117).
+  const [askLang, setAskLang] = useState(false);
+  const latest = useRef({ lang, chosen, unsynced });
+  latest.current = { lang, chosen, unsynced };
+  // Saved locally either way; a failed save stays marked and is sent again on the next load.
+  const upload = (l: Lang) => void setLanguage(identity, l).then(() => synced(l), () => {});
+  function chooseLang(next: Lang) {
+    setLang(next, account);
+    setAskLang(false);
+    upload(next);
+  }
+  function onServerLanguage(server: Lang | null) {
+    const { lang: here, chosen: chosenHere, unsynced: pending } = latest.current;
+    const action = languageAction(server, chosenHere, pending);
+    if (action === 'adopt' && server) adopt(server);
+    else if (action === 'upload') upload(here);
+    else if (action === 'ask') setAskLang(true);
+  }
   useEffect(() => {
     if (!view || view === 'no-trip') return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -141,7 +161,7 @@ export function App() {
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <h1 style={{ margin: '0.67em 0' }}>{t('app.title')}</h1>
         <label>{t('lang.label')}{' '}
-          <select value={lang} onChange={e => setLang(e.target.value as Lang)}>
+          <select value={lang} onChange={e => chooseLang(e.target.value as Lang)}>
             {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
           </select>
         </label>
@@ -171,7 +191,13 @@ export function App() {
         {children && children.length === 0 && <p>{t('children.none')}</p>}
       </section>
 
-      <AlertLead identity={identity} t={t} lang={lang} />
+      {askLang && (
+        <section role="group" style={{ background: '#eef2ff', padding: 12, borderRadius: 8, margin: '12px 0' }}>
+          {LANGS.map(l => <p key={l.code} lang={l.code} style={{ margin: '0 0 6px' }}>{translator(l.code)('lang.ask')}</p>)}
+          {LANGS.map(l => <button key={l.code} type="button" lang={l.code} onClick={() => chooseLang(l.code)} style={{ marginRight: 8, padding: '8px 16px', fontSize: 16 }}>{l.name}</button>)}
+        </section>
+      )}
+      <AlertLead identity={identity} t={t} lang={lang} onLanguage={onServerLanguage} />
 
       <section aria-label={t('trip.statusRegion')} aria-live="polite" style={{ marginTop: 24 }}>
         {view === 'no-trip' && <p>{t('trip.noneOn', { date: serviceDate })}</p>}

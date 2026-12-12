@@ -6,3 +6,6 @@
 !apps/api/**
 !scripts/
 !scripts/migrate.mjs
+!packages/
+!packages/i18n/
+!packages/i18n/**

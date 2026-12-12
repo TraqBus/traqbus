@@ -8,12 +8,12 @@ import { api, guardianSession, MAP_STYLE } from './api.ts';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
 import { ageText, effectiveFreshness, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
-import { attendanceLine, errorMsg, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
-import { LANGS, type Msg } from '../../../packages/i18n/src/index.ts';
+import { attendanceLine, errorMsg, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { LANGS, translator, type Lang, type Msg } from '../../../packages/i18n/src/index.ts';
 import { LangProvider, useLang } from './lang.tsx';
 
 // How early the bus-near alert comes. Chips save immediately; failure keeps the old choice.
-function AlertLead({ school, user }: { school: string; user: string }) {
+function AlertLead({ school, user, onLanguage }: { school: string; user: string; onLanguage: (server: Lang | null) => void }) {
   const { t, lang } = useLang();
   const [prefs, setPrefs] = useState<{ leadMinutes: number; options: number[] } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -24,7 +24,7 @@ function AlertLead({ school, user }: { school: string; user: string }) {
   useEffect(() => {
     let live = true;
     setLoadFailed(false);
-    api.getAlertPreferences(guardianSession(school, user)).then(p => { if (live) setPrefs(p); }, () => { if (live) setLoadFailed(true); });
+    api.getAlertPreferences(guardianSession(school, user)).then(p => { if (live) { setPrefs(p); onLanguage(p.language); } }, () => { if (live) setLoadFailed(true); });
     return () => { live = false; };
   }, [school, user, attempt]);
   if (loadFailed) {
@@ -202,7 +202,11 @@ export default function App() {
 }
 
 function Home() {
-  const { t, lang, setLang } = useLang();
+  const { t, lang, chosen, unsyncedFor, setLang, adopt, synced } = useLang();
+  // Asked once, in both languages, when the parent has never chosen (#117).
+  const [askLang, setAskLang] = useState(false);
+  const latest = useRef({ lang, chosen, unsyncedFor });
+  latest.current = { lang, chosen, unsyncedFor };
   const [school, setSchool] = useState('school-a');
   const [user, setUser] = useState('guardian-a1');
   const [students, setStudents] = useState<Student[] | null>(null);
@@ -223,6 +227,22 @@ function Home() {
       setLoading(false);
     }
   }, [school, user]);
+
+  // Saved locally either way; a failed save stays marked and is sent again on the next load.
+  const upload = (l: Lang) => void api.setLanguage(guardianSession(school, user), l).then(() => synced(l), () => {});
+  const chooseLang = (next: Lang) => {
+    setLang(next, `${school}/${user}`);
+    setAskLang(false);
+    upload(next);
+  };
+  const onServerLanguage = (server: Lang | null) => {
+    const { lang: here, chosen: chosenHere, unsyncedFor: pendingFor } = latest.current;
+    // A choice still waiting to be saved counts only for the account it was made under.
+    const action = languageAction(server, chosenHere, pendingFor === `${school}/${user}`);
+    if (action === 'adopt' && server) adopt(server);
+    else if (action === 'upload') upload(here);
+    else if (action === 'ask') setAskLang(true);
+  };
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -254,7 +274,7 @@ function Home() {
           <View accessibilityRole="radiogroup" accessibilityLabel={t('lang.label')} style={styles.chips}>
             {LANGS.map(l => (
               <Pressable key={l.code} accessibilityRole="radio" accessibilityState={{ selected: lang === l.code }} accessibilityLabel={l.name} accessibilityLanguage={l.code}
-                onPress={() => setLang(l.code)} style={[styles.chip, lang === l.code && styles.chipOn]}>
+                onPress={() => chooseLang(l.code)} style={[styles.chip, lang === l.code && styles.chipOn]}>
                 <Text style={[styles.chipText, lang === l.code && styles.chipTextOn]}>{l.name}</Text>
               </Pressable>
             ))}
@@ -268,7 +288,19 @@ function Home() {
         )}
         {push === 'denied' && <Text style={styles.notice}>{t('push.off')}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.error}>{t(error.key, error.vars)}</Text>}
-        <AlertLead school={school} user={user} />
+        {askLang && (
+          <View accessibilityRole="alert" style={styles.askCard}>
+            {LANGS.map(l => <Text key={l.code} accessibilityLanguage={l.code} style={styles.cardTitle}>{translator(l.code)('lang.ask')}</Text>)}
+            <View style={styles.chips}>
+              {LANGS.map(l => (
+                <Pressable key={l.code} accessibilityRole="button" accessibilityLanguage={l.code} onPress={() => chooseLang(l.code)} style={[styles.chip, styles.askChoice]}>
+                  <Text style={styles.chipText}>{l.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+        <AlertLead school={school} user={user} onLanguage={onServerLanguage} />
         <Text style={styles.title}>{t('children.title')}</Text>
         {students === null && loading && <ActivityIndicator color={color.accent} />}
         {students?.length === 0 && <Text style={styles.muted}>{t('children.none')}</Text>}
@@ -291,6 +323,8 @@ function Home() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bg },
+  askCard: { gap: space(1), padding: space(2), borderRadius: radius.md, backgroundColor: color.surface },
+  askChoice: { paddingHorizontal: space(3), paddingVertical: space(1.5) },
   brandRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space(1) },
   list: { padding: space(3), gap: space(2) },
   brand: { color: color.text, fontSize: type.hero, fontWeight: '800', letterSpacing: 0.3, marginTop: space(2) },

@@ -169,3 +169,21 @@ test('present: Hindi lines for stop and attendance', async () => {
   assert.equal(leadLabel(10, 'hi'), '10 मिनट');
   assert.match(attendanceLine({ ...base, attendance: { state: 'boarded', at: Date.now() } }, 'hi'), /^बस में सवार हैं। सवार होने का समय: .+।$/);
 });
+
+test('languageAction: server choice wins, a local choice is uploaded, otherwise ask once', async () => {
+  const { languageAction } = await import('../packages/api-client/src/present.ts');
+  assert.equal(languageAction('hi', false), 'adopt');
+  assert.equal(languageAction('en', true), 'adopt');
+  assert.equal(languageAction(null, true), 'upload');
+  assert.equal(languageAction(null, false), 'ask');
+  assert.equal(languageAction('en', true, true), 'upload', 'a failed save is retried, not overwritten');
+  assert.equal(languageAction('en', false, true), 'adopt', 'nothing chosen here to protect');
+});
+
+test('push copy in Hindi keeps the stop name and minutes', async () => {
+  const { copyFor } = await import('../apps/api/src/notifications/outbox.ts');
+  assert.deepEqual(copyFor('bus_near', { stopName: 'Park Gate', etaMinutes: 8 }, 0, 'hi'), { title: 'बस Park Gate से करीब 8 मिनट दूर है', body: 'लाइव देखने के लिए टैप करें।' });
+  assert.equal(copyFor('bus_near', {}, 0, 'hi').title, 'बस आपके स्टॉप पहुँचने वाली है');
+  assert.equal(copyFor('trip_started', {}, 0, 'hi').title, 'बस चल पड़ी है');
+  assert.match(copyFor('student_boarded', { at: Date.UTC(2026, 11, 12, 2, 5) }, 0, 'hi').body, /^समय: 7:35 .+। लाइव देखने के लिए टैप करें।$/);
+});

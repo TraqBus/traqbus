@@ -5,7 +5,7 @@ import { App } from './App.tsx';
 import { LangProvider } from './lang.tsx';
 
 const ok = (body: unknown) => ({ ok: true, json: async () => body });
-const prefs = { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10 };
+const prefs = { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10, language: 'en' };
 
 // Answers by URL, so adding a request elsewhere on the page does not shift every response.
 function api(routes: Record<string, unknown>) {
@@ -24,7 +24,7 @@ function api(routes: Record<string, unknown>) {
 const students = { students: [{ studentId: 'student-a', rosterNumber: '042' }] };
 
 describe('Parent viewer', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
 
   it('lists the child, finds today\'s trip, and shows the live freshness and stop ETA', async () => {
     api({
@@ -136,5 +136,45 @@ describe('Parent viewer', () => {
     await userEvent.selectOptions(await screen.findByLabelText('Language'), 'hi');
     expect(await screen.findByText('आपके बच्चे की बस')).toBeTruthy();
     getItem.mockRestore(); setItem.mockRestore();
+  });
+
+  it('asks once, in both languages, when the parent has never chosen; the answer is saved on the server', async () => {
+    const calls = api({ '/v1/students': students, '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, language: 'hi' } : { ...prefs, language: null }) });
+    render(<LangProvider><App /></LangProvider>);
+    expect(await screen.findByText('Which language do you prefer? You can change it any time.')).toBeTruthy();
+    expect(screen.getByText('आप कौन-सी भाषा पसंद करेंगे? आप इसे कभी भी बदल सकते हैं।')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'हिन्दी' }));
+    expect(await screen.findByText('आपके बच्चे की बस')).toBeTruthy();
+    expect(screen.queryByText('Which language do you prefer? You can change it any time.')).toBeNull();
+    const put = calls.find(c => c.init?.method === 'PUT');
+    expect(JSON.parse(String(put?.init?.body))).toEqual({ language: 'hi' });
+  });
+
+  it('follows the language saved on the server, without asking', async () => {
+    api({ '/v1/students': students, '/v1/alert-preferences': { ...prefs, language: 'hi' } });
+    render(<LangProvider><App /></LangProvider>);
+    expect(await screen.findByText('आपके बच्चे की बस')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'English' })).toBeNull();
+  });
+
+  it('sends a choice already made on this device instead of asking again', async () => {
+    localStorage.setItem('traqbus.lang', 'hi');
+    const calls = api({ '/v1/students': students, '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, language: 'hi' } : { ...prefs, language: null }) });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByText('आपके बच्चे की बस');
+    await vi.waitFor(() => expect(calls.some(c => c.init?.method === 'PUT')).toBe(true));
+    expect(JSON.parse(String(calls.find(c => c.init?.method === 'PUT')?.init?.body))).toEqual({ language: 'hi' });
+    expect(screen.queryByText('Which language do you prefer? You can change it any time.')).toBeNull();
+  });
+
+  it('a switch that failed to save is sent again on the next load, not undone by the server', async () => {
+    localStorage.setItem('traqbus.lang', 'hi');
+    localStorage.setItem('traqbus.lang.unsynced', 'school-a/guardian-a1');
+    const calls = api({ '/v1/students': students, '/v1/alert-preferences': (init?: RequestInit) => ok(init?.method === 'PUT' ? { ...prefs, language: 'hi' } : { ...prefs, language: 'en' }) });
+    render(<LangProvider><App /></LangProvider>);
+    await vi.waitFor(() => expect(calls.some(c => c.init?.method === 'PUT')).toBe(true));
+    expect(JSON.parse(String(calls.find(c => c.init?.method === 'PUT')?.init?.body))).toEqual({ language: 'hi' });
+    expect(screen.getByText('आपके बच्चे की बस')).toBeTruthy();
+    await vi.waitFor(() => expect(localStorage.getItem('traqbus.lang.unsynced')).toBeNull());
   });
 });

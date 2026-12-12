@@ -29,6 +29,12 @@ jobs:
       - run: npm run test:integration
         env:
           TRAQBUS_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres
+      # The production image only gets what .dockerignore allows; check it builds and that modules
+      # importing outside apps/api (packages/i18n) resolve inside it.
+      - name: API image builds and resolves its imports
+        run: |
+          docker build -q -t traqbus-api-check .
+          docker run --rm traqbus-api-check node -e "Promise.all(['notifications/outbox.ts','notifications/preferences.ts'].map(m => import('/app/apps/api/src/' + m))).then(() => console.log('ok'))"
   deploy-staging:
     needs: trip-domain
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.DEPLOY_STAGING == 'true'))

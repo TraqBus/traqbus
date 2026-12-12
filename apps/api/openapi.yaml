@@ -606,7 +606,7 @@ paths:
     - $ref: '#/components/parameters/School'
     get:
       operationId: getAlertPreferences
-      summary: The guardian's bus-near lead time for the active school (default when never set)
+      summary: The guardian's bus-near lead time (default when never set) and language (null when never chosen) for the active school
       responses:
         '200':
           description: Effective lead time and the allowed options.
@@ -619,12 +619,12 @@ paths:
           $ref: '#/components/responses/Error403'
     put:
       operationId: putAlertPreferences
-      summary: Choose how early the bus-near alert comes (guardian)
+      summary: Choose how early the bus-near alert comes and/or the language for pushes and apps (guardian). A field left out keeps its value; at least one is required.
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [leadMinutes], properties: { leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] } } }
+            schema: { type: object, minProperties: 1, properties: { leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] }, language: { type: string, enum: [en, hi] } } }
       responses:
         '200':
           description: Stored.
@@ -1068,11 +1068,12 @@ components:
         stopId: { $ref: '#/components/schemas/Identifier' }
     AlertPreferences:
       type: object
-      required: [leadMinutes, options, default]
+      required: [leadMinutes, options, default, language]
       properties:
         leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] }
         options: { type: array, items: { type: integer } }
         default: { type: integer }
+        language: { type: [string, 'null'], enum: [en, hi, null], description: 'null until the guardian chooses; pushes are English until then' }
     TripPublication:
       type: object
       required:
