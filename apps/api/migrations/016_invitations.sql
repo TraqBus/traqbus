@@ -71,3 +71,30 @@ BEGIN
 END $$;
 CREATE TRIGGER school_members_runtime_limits BEFORE INSERT OR UPDATE ON school_members
   FOR EACH ROW EXECUTE FUNCTION school_members_runtime_limits();
+
+-- Same rule for logins: the API role may detach one (and holds UPDATE for the claim's FOR SHARE),
+-- never re-enable it.
+CREATE FUNCTION identities_runtime_limits() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER') THEN RETURN NEW; END IF;
+  IF OLD.disabled_at IS NOT NULL AND NEW.disabled_at IS NULL THEN
+    RAISE EXCEPTION 'a detached login is re-enabled by an operator';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER identities_runtime_limits BEFORE UPDATE ON identities
+  FOR EACH ROW EXECUTE FUNCTION identities_runtime_limits();
+
+-- The API role removes a guardian's links only while that guardian is removed from the school
+-- (re-invited for one child, ADR 0014).
+CREATE FUNCTION guardian_links_runtime_limits() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER') THEN RETURN OLD; END IF;
+  IF NOT EXISTS (SELECT 1 FROM school_members m WHERE m.school_id = OLD.school_id AND m.user_id = OLD.guardian_id
+                 AND m.role = 'guardian' AND m.revoked_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'links of an active guardian are removed by an operator';
+  END IF;
+  RETURN OLD;
+END $$;
+CREATE TRIGGER guardian_links_runtime_limits BEFORE DELETE ON guardian_links
+  FOR EACH ROW EXECUTE FUNCTION guardian_links_runtime_limits();

@@ -195,9 +195,12 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     await once(g2, 'connect');
     g2.write(buildPacket({ imei: '869999999999998', at: Date.now() - 1000, lat: 1, lon: 1 }) + '\r\n');
     await once(g2, 'close');
-    await wait(50);
-    const rows = (await setup.query(`SELECT imei, outcome FROM "${schema}".gateway_captures ORDER BY id OFFSET ${before}`)).rows;
-    assert.deepEqual(rows, [{ imei: '869999999999999', outcome: 'location' }]);
+    // The capture write is asynchronous: wait for it (a fixed 50 ms sleep was flaky under load), then
+    // a little longer, so a wrongly captured second packet would also have landed.
+    const captured = async () => (await setup.query(`SELECT imei, outcome FROM "${schema}".gateway_captures ORDER BY id OFFSET ${before}`)).rows;
+    for (let i = 0; i < 60 && (await captured()).length === 0; i++) await wait(50);
+    await wait(100);
+    assert.deepEqual(await captured(), [{ imei: '869999999999999', outcome: 'location' }]);
     assert(seen.some(e => e.msg === 'capture stopped' && e.reason === 'limit'));
   });
 

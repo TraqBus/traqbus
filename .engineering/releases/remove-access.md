@@ -42,13 +42,18 @@ request from that person; no session has to expire first. Other memberships the 
    identity: `UPDATE identities SET disabled_at = now() WHERE user_id = '<user>';`
 
 4. Cancel the person's pending invitations, or they could let themselves back in with one
-   (ADR 0014). For a parent, by their phone; for crew, by the name on the invite:
+   (ADR 0014). For a parent, by their phone. For crew, list them first and cancel by id, since
+   names are not unique:
 
    ```sql
-   UPDATE invitations SET revoked_at = now(), revoked_by = 'operator:<your name>'
+   SELECT id, role, name, phone, created_at FROM invitations
    WHERE school_id = '<school>' AND claimed_at IS NULL AND revoked_at IS NULL
-     AND (phone = '<+91 phone>' OR name = '<crew name>');
+     AND (phone = '<+91 phone>' OR name ILIKE '%<crew name>%');
+   UPDATE invitations SET revoked_at = now(), revoked_by = 'operator:<your name>'
+   WHERE school_id = '<school>' AND id IN ('<id>', ...) AND claimed_at IS NULL AND revoked_at IS NULL;
    ```
+
+   Removing a dispatcher needs no step here: codes they made stop working with them.
 
 5. Check: a request made with that person's token now gets 401. From the apps, they see a "signed
    out" or "no access" screen on their next action.

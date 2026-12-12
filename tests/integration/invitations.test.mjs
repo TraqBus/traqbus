@@ -103,7 +103,7 @@ test('invitations: a parent claims a code and gets exactly that student, once', 
 });
 
 test('invitations: resend, revoke, expiry, roster change, disabled logins, re-invite, crew', async t => {
-  const { setup, pool, disp, claim, actingAs } = await setupAll(t);
+  const { setup, pool, disp, as, claim, actingAs } = await setupAll(t);
   const make = async body => (await disp('POST', '/v1/invitations', body)).body;
 
   // Resend: a new invite for the same student and phone cancels the pending one.
@@ -183,6 +183,24 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
   await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'disp'");
   await assert.rejects(pool.query("UPDATE school_members SET revoked_at = NULL WHERE user_id = 'disp'"), /operator/);
   await setup.query("UPDATE school_members SET revoked_at = NULL WHERE user_id = 'disp'");
+  // Nor re-enable a detached login, nor drop an active guardian's links.
+  await assert.rejects(pool.query('UPDATE identities SET disabled_at = NULL WHERE subject = $1', [winner]), /operator/);
+  await assert.rejects(pool.query('DELETE FROM guardian_links WHERE guardian_id = $1', [ids[0].user_id]), /operator/);
+
+  // One brand-new person, two parent codes at once: no error, one membership, both children.
+  const twin1 = await make({ role: 'guardian', studentId: 'stu1', phone: MUM });
+  const twin2 = await make({ role: 'guardian', studentId: 'stu2', phone: MUM });
+  await Promise.all(racers.map(() => pool.query('SELECT pg_sleep(0.05)')));
+  const pair = await Promise.allSettled([twin1, twin2].map(x => store.claim({ issuer: ISSUER, subject: 'user_twin' }, normalizeCode(x.code))));
+  assert.deepEqual(pair.map(r => r.status), ['fulfilled', 'fulfilled'], String(pair.find(r => r.reason)?.reason));
+  const { rows: twinLinks } = await setup.query("SELECT l.student_id FROM guardian_links l JOIN identities i ON i.user_id = l.guardian_id WHERE i.subject = 'user_twin' ORDER BY 1");
+  assert.deepEqual(twinLinks.map(r => r.student_id), ['stu1', 'stu2']);
+
+  // Codes made by a dispatcher who is then removed stop working.
+  await setup.query("INSERT INTO school_members (school_id, user_id, role) VALUES ('s1', 'temp', 'dispatcher')");
+  const byTemp = (await as('temp', 's1', 'dispatcher')('POST', '/v1/invitations', { role: 'crew', name: 'Mahesh' })).body;
+  await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'temp'");
+  assert.equal((await claim('user_mahesh', byTemp.code)).body.reason, 'cancelled');
 });
 
 test('invitations: bulk invites every roster phone without a live invite, once', async t => {
@@ -202,4 +220,13 @@ test('invitations: bulk invites every roster phone without a live invite, once',
   assert.deepEqual((await disp('POST', '/v1/invitations/bulk', {})).body.invites, [], 'running it again invites nobody twice');
   assert.equal((await claim('user_dad', first.body.invites[0].code)).status, 200, 'bulk codes work');
   assert.deepEqual((await disp('POST', '/v1/invitations/bulk', { studentIds: ['stu2'] })).body.invites, []);
+
+  // The printout was lost: replace the pending ones (stu2's), not used ones.
+  const lost = (await disp('GET', '/v1/invitations')).body.invitations.find(i => i.studentId === 'stu2' && i.status === 'pending');
+  assert.equal((await disp('POST', '/v1/invitations/bulk', { replacePending: 'yes' })).status, 400);
+  const again = await disp('POST', '/v1/invitations/bulk', { replacePending: true });
+  assert.deepEqual(again.body.invites.map(i => [i.invitation.studentId, i.invitation.phone]), [['stu2', MUM]]);
+  const after = (await disp('GET', '/v1/invitations')).body.invitations;
+  assert.equal(after.find(i => i.id === lost.id).status, 'revoked');
+  assert.equal((await claim('user_x', again.body.invites[0].code)).status, 200);
 });

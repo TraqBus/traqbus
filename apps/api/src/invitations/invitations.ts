@@ -112,10 +112,17 @@ export function invitationStore(pool: Pool, codeKey: string) {
     },
 
     // Invite every roster guardian phone (optionally for some students) that has no pending or used
-    // invite yet, in one go, so the school office can print or send them all. Codes are returned once.
-    async bulk(actor: SchoolActor, studentIds?: string[]): Promise<{ invites: { invitation: Invitation; code: string }[] }> {
+    // invite yet, in one go, so the school office can print or send them all. Codes are returned once;
+    // if that response is lost, replacePending cancels the pending ones and issues them again.
+    async bulk(actor: SchoolActor, studentIds?: string[], replacePending = false): Promise<{ invites: { invitation: Invitation; code: string }[] }> {
       requireDispatcher(actor);
       const made = await inTransaction(pool, async client => {
+        if (replacePending) {
+          await client.query(
+            `UPDATE invitations SET revoked_at = now(), revoked_by = $3
+             WHERE school_id = $1 AND role = 'guardian' AND claimed_at IS NULL AND revoked_at IS NULL
+               AND ($2::text[] IS NULL OR student_id = ANY($2))`, [actor.schoolId, studentIds ?? null, actor.userId]);
+        }
         const { rows: contacts } = await client.query<{ student_id: string; phone: string }>(
           `SELECT c.student_id, c.phone FROM guardian_contacts c
            WHERE c.school_id = $1 AND ($2::text[] IS NULL OR c.student_id = ANY($2))
@@ -170,12 +177,14 @@ export function invitationStore(pool: Pool, codeKey: string) {
       return inTransaction(pool, async client => {
         const { rows: [inv] } = await client.query<{
           school_id: string; id: string; role: InviteRole; student_id: string | null; phone: string | null; name: string | null;
-          claimed: boolean; revoked: boolean; expired: boolean; contact: boolean;
+          claimed: boolean; revoked: boolean; expired: boolean; contact: boolean; creator: boolean;
         }>(
           `SELECT i.school_id, i.id, i.role, i.student_id, i.phone, i.name,
                   i.claimed_at IS NOT NULL AS claimed, i.revoked_at IS NOT NULL AS revoked, i.expires_at <= now() AS expired,
                   i.role <> 'guardian' OR EXISTS (SELECT 1 FROM guardian_contacts c
-                    WHERE c.school_id = i.school_id AND c.student_id = i.student_id AND c.phone = i.phone) AS contact
+                    WHERE c.school_id = i.school_id AND c.student_id = i.student_id AND c.phone = i.phone) AS contact,
+                  EXISTS (SELECT 1 FROM school_members m WHERE m.school_id = i.school_id AND m.user_id = i.created_by
+                    AND m.role = 'dispatcher' AND m.revoked_at IS NULL) AS creator
            FROM invitations i WHERE i.code_hash = $1 FOR UPDATE OF i`, [hashOf(code)]);
         if (!inv) throw new ClaimProblem(404, 'invalid');
         if (inv.claimed) throw new ClaimProblem(410, 'used');
@@ -184,6 +193,8 @@ export function invitationStore(pool: Pool, codeKey: string) {
         // The school has since changed this student's guardian phones: the code went to a number
         // the school no longer holds for them.
         if (!inv.contact) throw new ClaimProblem(410, 'cancelled');
+        // Codes made by a dispatcher the school has since removed stop working with them.
+        if (!inv.creator) throw new ClaimProblem(410, 'cancelled');
 
         let userId = login.userId;
         if (login.issuer !== 'fixture') {
@@ -201,13 +212,14 @@ export function invitationStore(pool: Pool, codeKey: string) {
           userId = mapped.user_id;
         }
         if (!userId) throw new ClaimProblem(404, 'invalid');
+        // Insert-if-missing first, so two first claims by one person at once do not collide.
+        await client.query(
+          'INSERT INTO school_members (school_id, user_id, role, display_name) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+          [inv.school_id, userId, inv.role, inv.name]);
         const { rows: [member] } = await client.query<{ revoked: boolean }>(
           'SELECT revoked_at IS NOT NULL AS revoked FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = $3 FOR UPDATE',
           [inv.school_id, userId, inv.role]);
-        if (!member) {
-          await client.query('INSERT INTO school_members (school_id, user_id, role, display_name) VALUES ($1, $2, $3, $4)',
-            [inv.school_id, userId, inv.role, inv.name]);
-        } else if (member.revoked) {
+        if (member.revoked) {
           // Re-invited after the school removed them: access comes back for this invite only. Their
           // old links to other children are dropped; each needs its own invite again.
           if (inv.role === 'guardian') {
@@ -270,11 +282,12 @@ export function invitationHttp(store: InvitationStore, authenticate: Authenticat
       if (actor.role !== 'dispatcher') return respond(403, { error: 'Action not allowed' });
       if (m[1] === 'bulk') {
         if (request.method !== 'POST') return respond(405, { error: 'Method not allowed' });
-        const { studentIds } = await readBody(request, 262_144);
+        const { studentIds, replacePending } = await readBody(request, 262_144);
+        if (replacePending !== undefined && typeof replacePending !== 'boolean') throw new TripProblem(400, 'replacePending must be true or false');
         if (studentIds !== undefined && (!Array.isArray(studentIds) || studentIds.length > BULK_LIMIT || !studentIds.every(isId))) {
           throw new TripProblem(400, 'studentIds must be a list of student ids');
         }
-        return respond(201, await store.bulk(actor, studentIds as string[] | undefined));
+        return respond(201, await store.bulk(actor, studentIds as string[] | undefined, replacePending === true));
       }
       if (!m[2]) {
         if (request.method === 'GET') return respond(200, { invitations: await store.list(actor) });
