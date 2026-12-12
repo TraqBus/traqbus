@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Animated, Linking, Pressable, RefreshControl,
 import type { TripRow } from '../../../packages/api-client/src/index.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
+import { PanicBanner } from './PanicBanner.tsx';
 import { ago } from './points.ts';
 import { Boarding } from './Boarding.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
@@ -99,6 +100,7 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
   const stale = lastSentAt === null || now - lastSentAt > 30_000;
   return (
     <ScrollView contentContainerStyle={styles.activeScroll}>
+      <PanicBanner school={trip.school} user={trip.user} />
       <Pulse />
       <Text style={styles.hero}>{t('active.hero')}</Text>
       <Text style={styles.muted}>{t('active.live')}</Text>

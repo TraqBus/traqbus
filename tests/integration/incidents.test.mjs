@@ -12,7 +12,7 @@ test('panic incidents: open, join, buffered, acknowledge, resolve; school-scoped
   const { setup, pool } = await runtimeSchema(t);
   await setup.query(`INSERT INTO schools VALUES ('s1'), ('s2');
     INSERT INTO school_members (school_id, user_id, role) VALUES
-      ('s1','disp','dispatcher'), ('s1','disp3','dispatcher'), ('s1','crew','crew'), ('s2','disp2','dispatcher');
+      ('s1','disp','dispatcher'), ('s1','disp3','dispatcher'), ('s1','crew','crew'), ('s1','crew2','crew'), ('s1','mum','guardian'), ('s2','disp2','dispatcher');
     INSERT INTO vehicles (school_id, id, registration) VALUES ('s1','bus1','DL01AB1234');
     INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at)
       VALUES ('${IMEI}','s1','bus1','ais140','${'a'.repeat(64)}', now());
@@ -56,7 +56,13 @@ test('panic incidents: open, join, buffered, acknowledge, resolve; school-scoped
   assert.deepEqual(delayed.map(d => [d.vehicleId, d.registration, d.capturedAt]), [['bus1', 'DL01AB1234', clock]]);
 
   // Only this school's dispatchers.
-  assert.equal((await call('crew', 's1', 'crew', 'GET', '/v1/incidents')).status, 403);
+  // The trip's crew sees it (read only, small shape); other crew and parents do not.
+  const crewView = await call('crew', 's1', 'crew', 'GET', '/v1/incidents');
+  assert.deepEqual(crewView.body.incidents.map(i => [i.id, i.registration, i.tripId, i.presses, i.acknowledgedAt, i.acknowledgedBy]),
+    [[first.id, 'DL01AB1234', TRIP, 2, null, undefined]]);
+  assert.deepEqual((await call('crew2', 's1', 'crew', 'GET', '/v1/incidents')).body.incidents, []);
+  assert.equal((await call('mum', 's1', 'guardian', 'GET', '/v1/incidents')).status, 403);
+  assert.equal((await call('crew', 's1', 'crew', 'POST', `/v1/incidents/${first.id}/acknowledge`)).status, 403);
   assert.deepEqual((await call('disp2', 's2', 'dispatcher', 'GET', '/v1/incidents')).body.incidents, []);
   assert.equal((await call('disp2', 's2', 'dispatcher', 'POST', `/v1/incidents/${first.id}/acknowledge`)).status, 404);
   assert.equal((await disp('POST', '/v1/incidents/not-a-uuid/acknowledge')).status, 404);
@@ -75,6 +81,7 @@ test('panic incidents: open, join, buffered, acknowledge, resolve; school-scoped
   const done = await disp('POST', `/v1/incidents/${first.id}/resolve`, { resolution: 'accidental', note: ' A child pressed it. ' });
   assert.deepEqual([done.body.incident.resolution, done.body.incident.note, done.body.incident.resolvedBy], ['accidental', 'A child pressed it.', 'disp']);
   assert.equal((await disp('POST', `/v1/incidents/${first.id}/resolve`, { resolution: 'genuine' })).status, 409, 'not rewritten');
+  assert.deepEqual((await call('crew', 's1', 'crew', 'GET', '/v1/incidents')).body.incidents, [], 'closed: gone from the crew view');
 
   // A press after resolution is a new incident, even within 10 minutes.
   await press();

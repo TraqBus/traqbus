@@ -40,6 +40,8 @@ Give this to the school in writing before the first trip, and get it acknowledge
   If the app shows "The panic alarm sound is off", click "Turn on alarm sound".
 - The alert does not show who to call yet (https://github.com/TraqBus/traqbus/issues/173). Keep a printed list of crew phone numbers
   next to that computer.
+- The trip's crew also see the alert, with a Call 112 button, while the Traqbus trip screen is
+  open on their phone (it vibrates). Keep the app on the trip screen during trips.
 - Parents are not told. The crew decides whether to escalate, to the transport in-charge or 112.
 - Traqbus is not an emergency service. For a real emergency, call 112.
 - Phone-only buses (no fitted unit) have no panic button in Traqbus yet.

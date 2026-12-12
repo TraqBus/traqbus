@@ -8,6 +8,7 @@ const trips = { ok: true, json: async () => ({ trips: [{ tripId: 'trip-1', statu
 
 // Route fetch by URL + method so the geolocation-driven recordFix call (fired from a
 // callback, not in order) resolves correctly.
+let panic: unknown[] = [];
 let marks: (init: { method?: string; body?: string }) => Promise<unknown> | unknown = () => ({ ok: true, json: async () => ({ state: 'boarded', at: 1 }) });
 function routedFetch() {
   return vi.fn(async (url: string, init?: { method?: string }) => {
@@ -17,6 +18,7 @@ function routedFetch() {
     if (url.includes('/attendance') && init?.method === 'POST') return marks(init);
     if (url.includes('/attendance')) return { ok: true, json: async () => ({ students: [{ studentId: 'student-a', rosterNumber: '12', state: null, at: null }] }) };
     if (url.includes('/v1/trips?')) return trips;
+    if (url.includes('/v1/incidents')) return { ok: true, json: async () => ({ incidents: panic }) };
     throw new Error(`unexpected ${init?.method} ${url}`);
   });
 }
@@ -25,6 +27,7 @@ let geoSuccess: ((position: { coords: { latitude: number; longitude: number }; t
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  panic = [];
   geoSuccess = null;
   Object.defineProperty(globalThis.navigator, 'geolocation', {
     configurable: true,
@@ -65,6 +68,22 @@ describe('Crew console', () => {
     expect(screen.getByText('बच्चे (बस में: 0)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'यात्रा खत्म करें' })).toBeTruthy();
     expect(localStorage.getItem('traqbus.crew.lang')).toBe('hi');
+    localStorage.removeItem('traqbus.crew.lang');
+  });
+
+  it('shows a panic on this bus during the trip, with a call to 112, in English and Hindi', async () => {
+    panic = [{ id: 'inc1', registration: 'DL01AB1234', tripId: 'trip-1', openedAt: '2026-12-12T02:00:00Z', lastPressAt: '2026-12-12T02:01:00Z', presses: 2, acknowledgedAt: null }];
+    vi.stubGlobal('fetch', routedFetch());
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('option', { name: /trip-1/ });
+    expect(screen.queryByRole('alert', { name: /Panic/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
+    const alert = await screen.findByRole('alert', { name: 'Panic button pressed on this bus' });
+    expect(alert.textContent).toContain('The school office has not responded yet.');
+    expect(screen.getByRole('link', { name: 'Call 112' }).getAttribute('href')).toBe('tel:112');
+    await userEvent.selectOptions(screen.getByLabelText('Language'), 'hi');
+    expect(screen.getByRole('alert', { name: 'इस बस में पैनिक बटन दबाया गया' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '112 पर फ़ोन करें' })).toBeTruthy();
     localStorage.removeItem('traqbus.crew.lang');
   });
 

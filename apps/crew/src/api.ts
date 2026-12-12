@@ -22,6 +22,7 @@ export const startTrip = (id: Identity, tripId: string) => client.startTrip(as(i
 export const recordFix = (id: Identity, tripId: string, captureSession: string, fix: Fix) =>
   client.recordFix(as(id), tripId, captureSession, fix);
 export const listAttendance = (id: Identity, tripId: string) => client.listAttendance(as(id), tripId);
+export const crewIncidents = (id: Identity) => client.crewIncidents(as(id));
 export const markAttendance = (id: Identity, tripId: string, mark: Mark) => client.markAttendance(as(id), tripId, mark);
 export const endTrip = (id: Identity, tripId: string, captureSession: string, finalSequence: number) =>
   client.endTrip(as(id), tripId, captureSession, finalSequence);

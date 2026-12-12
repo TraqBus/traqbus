@@ -48,6 +48,8 @@ export type Incident = {
   acknowledgedAt: string | null; acknowledgedBy: string | null;
   resolvedAt: string | null; resolvedBy: string | null; resolution: Resolution | null; note: string | null;
 };
+// The crew's view: open incidents on their own running trips (read only).
+export type CrewIncident = { id: string; registration: string; tripId: string; openedAt: string; lastPressAt: string; presses: number; acknowledgedAt: string | null };
 export type DelayedPanic = { vehicleId: string; registration: string; capturedAt: number | null; receivedAt: string };
 // language: null until the guardian has chosen one (the app then asks once).
 export type AlertPreferences = { leadMinutes: number; options: number[]; default: number; language: Lang | null };
@@ -134,6 +136,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     revokeDevice: (s: Session, vehicleId: string, deviceId: string) =>
       json<{ revoked: boolean }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}/devices/${encodeURIComponent(deviceId)}/revoke`, 'POST'),
     listIncidents: (s: Session) => json<{ incidents: Incident[]; delayed: DelayedPanic[] }>(s, '/v1/incidents'),
+    crewIncidents: async (s: Session) => (await json<{ incidents: CrewIncident[] }>(s, '/v1/incidents')).incidents,
     acknowledgeIncident: async (s: Session, id: string) =>
       (await json<{ incident: Incident }>(s, `/v1/incidents/${encodeURIComponent(id)}/acknowledge`, 'POST')).incident,
     resolveIncident: async (s: Session, id: string, resolution: Resolution, note?: string) =>

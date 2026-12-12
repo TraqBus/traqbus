@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { endTrip, listTrips, recordFix, startTrip, type Identity, type TripRow } from './api.ts';
 import { Capture, type Point } from './capture.ts';
 import { Boarding } from './Boarding.tsx';
+import { PanicBanner } from './PanicBanner.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -182,6 +183,7 @@ export function App() {
         {!session && !done && (
           <button type="button" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
         )}
+        {session && <PanicBanner identity={identity} />}
         {session && (
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
             <p style={{ margin: 0, fontWeight: 600, color: '#065f46' }}>{t('capture.sharing')}</p>

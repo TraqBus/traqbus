@@ -63,8 +63,14 @@ Built:
   title. It has acknowledge and close controls, a last-position link and the 112 line (point 7),
   in English and Hindi.
 
+Built in the second slice:
+- The trip's crew sees open incidents on their own running trip (point 1). GET /v1/incidents
+  returns a small, read-only shape for crew. The crew apps check every 15 seconds on the trip
+  screen, show a red banner (check the bus; you decide on the transport in-charge or 112; whether
+  the school office has seen it) and a Call 112 button. The phone vibrates when a new incident
+  appears. This is in-app only: it reaches the crew while the trip screen is open.
+
 Not built yet:
-- Notifying the trip's crew (point 1).
 - Dispatcher push or SMS. The alert reaches a dispatcher only while the school office app is
   open. Schools must be told this plainly (see Consequences).
 - Our own on-call alert when nobody has acknowledged (point 6).
