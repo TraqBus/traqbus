@@ -6,7 +6,7 @@
 export type Kind = 'phone' | 'email';
 export type Identifier = { kind: Kind; value: string };
 // Messages the screen shows; keys of the crew catalog.
-export type FlowProblem = 'signin.badIdentifier' | 'signin.badCode' | 'signin.codeExpired' | 'signin.tooMany' | 'signin.notAllowed' | 'signin.failed';
+export type FlowProblem = 'signin.badPhone' | 'signin.badEmail' | 'signin.badIdentifier' | 'signin.badCode' | 'signin.codeExpired' | 'signin.tooMany' | 'signin.notAllowed' | 'signin.failed';
 
 type ApiErrorLike = { code?: string; status?: number; errors?: { code?: string }[] } | null;
 type Result = Promise<{ error: ApiErrorLike }>;
