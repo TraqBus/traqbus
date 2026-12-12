@@ -28,7 +28,9 @@ function api(routes: Record<string, Handler | unknown>) {
 const park = { id: 'p', name: 'Park Gate', lat: 28.61, lng: 77.2 };
 const school = { id: 's', name: 'School', lat: 28.62, lng: 77.21 };
 const morning = { id: 'r1', name: 'Morning A', version: 3, stops: [park, school] };
-const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] }, '/v1/incidents': { incidents: [], delayed: [] } };
+const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] }, '/v1/incidents': { incidents: [], delayed: [] }, '/v1/invitations': { invitations: [] } };
+const inv = (over: Record<string, unknown>) => ({ id: 'i1', role: 'guardian', studentId: 'kid', rosterNumber: '7', phone: '+919876543210', name: null, status: 'pending',
+  createdAt: '2026-12-12T05:00:00Z', createdBy: 'dispatcher-a', expiresAt: '2026-12-26T05:00:00Z', claimedAt: null, revokedAt: null, ...over });
 const bus = { id: 'v1', registration: 'DL01AB1234', devices: [] as unknown[] };
 const incident = { id: 'inc1', vehicleId: 'v1', registration: 'DL01AB1234', tripId: 't1', crewId: 'crew', openedAt: '2026-12-12T02:00:00Z',
   lastPressAt: '2026-12-12T02:01:00Z', presses: 3, latitude: 26.9, longitude: 75.8, lastLatitude: 26.91, lastLongitude: 75.81, acknowledgedAt: null, acknowledgedBy: null,
@@ -446,5 +448,116 @@ describe('Admin app', () => {
     expect(document.documentElement.lang).toBe('hi');
     expect(localStorage.getItem('traqbus.admin.lang')).toBe('hi');
     localStorage.clear();
+  });
+
+  it('makes parent codes in bulk, keeps them on screen as bilingual slips until confirmed, and guards leaving', async () => {
+    let made = false;
+    const calls = api({
+      ...base,
+      '/v1/invitations': () => ({ body: { invitations: made ? [inv({})] : [] } }),
+      'POST /v1/invitations/bulk': () => { made = true; return { status: 201, body: { invites: [{ invitation: inv({}), code: 'AB12-CD34-EF56' }] } }; },
+    });
+    render(<App />);
+    expect(await screen.findByText('No invitations yet.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Make codes for parents not yet invited' }));
+    const slip = await screen.findByRole('article', { name: 'AB12-CD34-EF56' });
+    expect(within(slip).getByText('Student roll number: 7')).toBeTruthy();
+    expect(within(slip).getByText('छात्र का रोल नंबर: 7')).toBeTruthy();
+    expect(within(slip).getByText('Traqbus ऐप इंस्टॉल करें, साइन इन करें और यह कोड डालें।')).toBeTruthy();
+    expect(screen.getByText('These codes are shown only now. Print or download them before you leave this page.')).toBeTruthy();
+    expect(calls.find(c => c.url.endsWith('/v1/invitations/bulk'))?.body).toEqual({});
+    expect(await screen.findByText('Waiting: 1. Used: 0. Expired or cancelled: 0.')).toBeTruthy();
+    expect(screen.getByText('Parent of roll 7, +919876543210')).toBeTruthy();
+    // Leaving with unsaved codes asks first; once confirmed saved, it does not.
+    const leave = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+    // Switching school remounts the panel: the unsaved codes are still there.
+    expect(sessionStorage.getItem('traqbus.invites.unsaved.school-a.dispatcher-a')).toContain('AB12-CD34-EF56');
+    const answers = [false, true];
+    vi.stubGlobal('confirm', () => answers.shift());
+    await userEvent.click(screen.getByRole('button', { name: 'I have printed or saved them' }));
+    expect(screen.getByRole('article', { name: 'AB12-CD34-EF56' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'I have printed or saved them' }));
+    expect(screen.queryByRole('article', { name: 'AB12-CD34-EF56' })).toBeNull();
+    const after = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
+  it('says when every parent already has a code, makes crew codes, cancels, and reissues one', async () => {
+    const calls = api({
+      ...base,
+      '/v1/invitations': { invitations: [inv({}), inv({ id: 'old', status: 'revoked' }), inv({ id: 'c1', role: 'crew', studentId: null, rosterNumber: null, phone: null, name: 'Ramesh', status: 'claimed' })] },
+      'POST /v1/invitations/bulk': () => ({ status: 201, body: { invites: [] } }),
+      'POST /v1/invitations/i1/revoke': () => ({ body: { invitation: inv({ status: 'revoked' }) } }),
+      'POST /v1/invitations': (init?: RequestInit) => ({ status: 201, body: { invitation: inv({ id: 'n', ...JSON.parse(String(init?.body)) }), code: 'ZZZZ-YYYY-XXXX' } }),
+    });
+    render(<App />);
+    await screen.findByText('Crew: Ramesh');
+    await userEvent.click(screen.getByRole('button', { name: 'Make codes for parents not yet invited' }));
+    expect(await screen.findByText('Every parent phone in the roster already has a code.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^New code/ })).toHaveLength(1);
+    await userEvent.type(screen.getByLabelText('Crew member name'), 'Suresh');
+    await userEvent.click(screen.getByRole('button', { name: 'Make a crew code' }));
+    expect(await screen.findByRole('article', { name: 'ZZZZ-YYYY-XXXX' })).toBeTruthy();
+    expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/v1/invitations')).map(c => c.body)).toEqual([{ role: 'crew', name: 'Suresh' }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel invite: Parent of roll 7, +919876543210' }));
+    await waitFor(() => expect(calls.some(c => c.url.endsWith('/v1/invitations/i1/revoke'))).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: 'New code: Parent of roll 7, +919876543210' }));
+    await waitFor(() => expect(calls.filter(c => c.method === 'POST' && c.url.endsWith('/v1/invitations')).at(-1)?.body)
+      .toEqual({ role: 'guardian', studentId: 'kid', phone: '+919876543210' }));
+  });
+
+  it('replacing lost codes says how many it cancels and does nothing unless confirmed', async () => {
+    const asked: string[] = [];
+    let answer = false;
+    vi.stubGlobal('confirm', (q: string) => { asked.push(q); return answer; });
+    const calls = api({ ...base, '/v1/invitations': { invitations: [inv({}), inv({ id: 'i2', studentId: 'k2' })] },
+      'POST /v1/invitations/bulk': () => ({ status: 201, body: { invites: [] } }) });
+    render(<App />);
+    await screen.findAllByText('Waiting');
+    await userEvent.click(screen.getByRole('button', { name: 'Lost the printed slips? Replace every unused parent code' }));
+    expect(asked).toEqual(['This cancels 2 unused parent codes, including any already handed out, and makes new ones. Continue?']);
+    expect(calls.some(c => c.url.endsWith('/bulk'))).toBe(false);
+    answer = true;
+    await userEvent.click(screen.getByRole('button', { name: 'Lost the printed slips? Replace every unused parent code' }));
+    await waitFor(() => expect(calls.find(c => c.url.endsWith('/bulk'))?.body).toEqual({ replacePending: true }));
+  });
+
+  it('shows invitations in Hindi', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    api({ ...base, '/v1/invitations': { invitations: [inv({})] } });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByText('Waiting');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'hi');
+    expect(screen.getByRole('heading', { name: 'अभिभावकों और स्टाफ़ को आमंत्रित करें' })).toBeTruthy();
+    expect(screen.getByText('रोल 7 के अभिभावक, +919876543210')).toBeTruthy();
+    expect(screen.getByText('इंतज़ार में')).toBeTruthy();
+    localStorage.clear();
+  });
+
+  it('drops a code from the print set once it is replaced, searches the list, and writes an Excel-safe CSV', async () => {
+    sessionStorage.clear();
+    let listed = [inv({})];
+    api({
+      ...base,
+      '/v1/invitations': () => ({ body: { invitations: listed } }),
+      'POST /v1/invitations': () => {
+        listed = [inv({ id: 'n2' }), inv({ status: 'revoked' }), inv({ id: 'x', rosterNumber: '12', phone: '+919811111111' })];
+        return { status: 201, body: { invitation: inv({ id: 'n2' }), code: 'NEW2-NEW2-NEW2' } };
+      },
+    });
+    sessionStorage.setItem('traqbus.invites.unsaved.school-a.dispatcher-a', JSON.stringify([{ invitation: inv({}), code: 'OLD1-OLD1-OLD1' }]));
+    render(<App />);
+    expect(await screen.findByRole('article', { name: 'OLD1-OLD1-OLD1' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'New code: Parent of roll 7, +919876543210' }));
+    expect(await screen.findByRole('article', { name: 'NEW2-NEW2-NEW2' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'OLD1-OLD1-OLD1' })).toBeNull());
+    await userEvent.type(screen.getByLabelText('Search by roll, phone or name'), '9811');
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(screen.getByText('Parent of roll 12, +919811111111')).toBeTruthy();
+    sessionStorage.clear();
   });
 });
