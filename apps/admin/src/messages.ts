@@ -30,5 +30,6 @@ export function errorMsg(error: unknown, conflict?: AdminKey): Msg {
 
 export function serverReason(error: ApiError): string | undefined {
   const reason = (error.body as { error?: unknown } | null)?.error;
-  return typeof reason === 'string' && reason.length <= 200 ? reason : undefined;
+  if (typeof reason !== 'string' || !reason) return undefined;
+  return reason.length > 200 ? reason.slice(0, 199) + '…' : reason;
 }

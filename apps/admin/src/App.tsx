@@ -86,7 +86,7 @@ export function App() {
         // The server's reason names what is wrong ("Vehicle is unavailable"); a 409 has its own wording.
         const reason = (result.body as { error?: unknown }).error;
         const m = statusMsg(result.status, 'publish.conflict');
-        setError(result.status !== 409 && typeof reason === 'string' && reason.length <= 200 ? { ...m, detail: reason } : m);
+        setError(result.status !== 409 && typeof reason === 'string' && reason ? { ...m, detail: reason.length > 200 ? reason.slice(0, 199) + '…' : reason } : m);
       }
     } catch (publishError) {
       setError(errorMsg(publishError));
