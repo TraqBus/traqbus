@@ -37,7 +37,9 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      "@clerk/expo",
+      "expo-secure-store"
     ]
   }
 }
