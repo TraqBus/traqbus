@@ -14,9 +14,9 @@ const en = adminT('en');
 const hi = adminT('hi');
 
 // For Excel: a BOM so Hindi names open correctly; every cell quoted; a leading = + - @ made text
-// (no formulas from a typed name, and phones keep their +91).
+// (no formulas from a typed name, and phones keep their +91), and so is a roll like 007.
 export function csvOf(issued: IssuedInvite[]): string {
-  const cell = (v: string) => `"${(/^[=+\-@\t\r]/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`;
+  const cell = (v: string) => `"${(/^([=+\-@\t\r]|0\d)/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`;
   const rows = issued.map(({ invitation: i, code }) =>
     [i.role, i.rosterNumber ?? '', i.phone ?? '', i.name ?? '', code, i.expiresAt.slice(0, 10)].map(cell).join(','));
   return '\uFEFF' + ['role,roll,phone,name,code,valid_until', ...rows].join('\r\n') + '\r\n';

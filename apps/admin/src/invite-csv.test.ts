@@ -7,6 +7,6 @@ describe('invite CSV', () => {
       status: 'pending' as const, createdAt: '', createdBy: '', expiresAt: '2026-12-26T05:00:00Z', claimedAt: null, revokedAt: null };
     const csv = csvOf([{ invitation, code: 'AB12-CD34-EF56' }]);
     expect(csv.startsWith('﻿role,roll,phone,name,code,valid_until\r\n')).toBe(true);
-    expect(csv).toContain('"crew","007","\'+919876543210","\'=HYPERLINK(""x"") ""Ram""","AB12-CD34-EF56","2026-12-26"\r\n');
+    expect(csv).toContain('"crew","'007","\'+919876543210","\'=HYPERLINK(""x"") ""Ram""","AB12-CD34-EF56","2026-12-26"\r\n');
   });
 });
