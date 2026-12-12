@@ -3,7 +3,7 @@
 // school passes it on (printed slip or message). The person signs in with the identity provider
 // and enters the code: that maps their login to a Traqbus user and grants the membership (and the
 // guardian link) in one transaction. Nothing is ever linked on phone number or email alone.
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Authenticate, Claimant, Login } from '../auth.ts';
 import type { SchoolActor } from '../trips/trip.ts';
@@ -18,7 +18,8 @@ export type Invitation = {
   status: InviteStatus; createdAt: string; createdBy: string; expiresAt: string; claimedAt: string | null; revokedAt: string | null;
 };
 // Why a code was refused, as a stable key the apps translate.
-export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'loginDisabled';
+// cancelled: the school cancelled it, sent a newer one, or no longer holds that phone for the student.
+export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled';
 export class ClaimProblem extends Error {
   readonly status: number;
   readonly reason: ClaimRefusal;
@@ -26,7 +27,8 @@ export class ClaimProblem extends Error {
 }
 
 export const INVITE_DAYS = 14;
-export const INVITATIONS_PATH = /^\/v1\/invitations(?:\/(claim)|\/([^/]+)\/(revoke))?$/;
+export const INVITATIONS_PATH = /^\/v1\/invitations(?:\/(claim|bulk)|\/([^/]+)\/(revoke))?$/;
+export const BULK_LIMIT = 2000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PHONE = /^\+91[6-9][0-9]{9}$/;
 
@@ -44,7 +46,9 @@ export function normalizeCode(input: string): string | undefined {
   const code = input.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
   return /^[0-9A-HJKMNP-TV-Z]{12}$/.test(code) ? code : undefined;
 }
-const hashOf = (code: string) => createHash('sha256').update(code).digest('hex');
+// Keyed with a secret kept outside the database (INVITE_CODE_KEY), so a copy of the database
+// (a leaked backup) cannot be turned into working codes by trying all 2^60 of them.
+const hasher = (key: string) => (code: string) => createHmac('sha256', key).update(code).digest('hex');
 
 const SELECT = `
   SELECT i.id, i.role, i.student_id AS "studentId", s.roster_number AS "rosterNumber", i.phone, i.name,
@@ -76,7 +80,9 @@ async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promis
 
 export type CreateInvite = { role: 'guardian'; studentId: string; phone: string; name?: string } | { role: 'crew'; name: string };
 
-export function invitationStore(pool: Pool) {
+export function invitationStore(pool: Pool, codeKey: string) {
+  if (codeKey.length < 32) throw new Error('INVITE_CODE_KEY must be at least 32 characters');
+  const hashOf = hasher(codeKey);
   const one = async (schoolId: string, id: string) =>
     (await pool.query<Invitation>(`${SELECT} WHERE i.school_id = $1 AND i.id = $2`, [schoolId, id])).rows[0];
   return {
@@ -97,12 +103,40 @@ export function invitationStore(pool: Pool) {
             [actor.schoolId, input.studentId, input.phone, actor.userId]);
         }
         await client.query(
-          `INSERT INTO invitations (school_id, id, role, student_id, phone, name, code_sha256, created_by, expires_at)
+          `INSERT INTO invitations (school_id, id, role, student_id, phone, name, code_hash, created_by, expires_at)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(days => $9))`,
           [actor.schoolId, id, input.role, input.role === 'guardian' ? input.studentId : null, input.role === 'guardian' ? input.phone : null,
             input.name ?? null, hashOf(code), actor.userId, INVITE_DAYS]);
       });
       return { invitation: (await one(actor.schoolId, id))!, code: formatCode(code) };
+    },
+
+    // Invite every roster guardian phone (optionally for some students) that has no pending or used
+    // invite yet, in one go, so the school office can print or send them all. Codes are returned once.
+    async bulk(actor: SchoolActor, studentIds?: string[]): Promise<{ invites: { invitation: Invitation; code: string }[] }> {
+      requireDispatcher(actor);
+      const made = await inTransaction(pool, async client => {
+        const { rows: contacts } = await client.query<{ student_id: string; phone: string }>(
+          `SELECT c.student_id, c.phone FROM guardian_contacts c
+           WHERE c.school_id = $1 AND ($2::text[] IS NULL OR c.student_id = ANY($2))
+             AND NOT EXISTS (SELECT 1 FROM invitations i
+               WHERE i.school_id = c.school_id AND i.student_id = c.student_id AND i.phone = c.phone
+                 AND i.revoked_at IS NULL AND (i.claimed_at IS NOT NULL OR i.expires_at > now()))
+           ORDER BY c.student_id, c.phone LIMIT $3`, [actor.schoolId, studentIds ?? null, BULK_LIMIT]);
+        const rows = contacts.map(c => ({ ...c, id: randomUUID(), code: newCode() }));
+        if (rows.length) {
+          await client.query(
+            `INSERT INTO invitations (school_id, id, role, student_id, phone, code_hash, created_by, expires_at)
+             SELECT $1, id, 'guardian', student_id, phone, hash, $2, now() + make_interval(days => $3)
+             FROM unnest($4::uuid[], $5::text[], $6::text[], $7::text[]) AS t(id, student_id, phone, hash)`,
+            [actor.schoolId, actor.userId, INVITE_DAYS, rows.map(r => r.id), rows.map(r => r.student_id), rows.map(r => r.phone), rows.map(r => hashOf(r.code))]);
+        }
+        return rows;
+      });
+      if (!made.length) return { invites: [] };
+      const { rows } = await pool.query<Invitation>(`${SELECT} WHERE i.school_id = $1 AND i.id = ANY($2::uuid[])`, [actor.schoolId, made.map(r => r.id)]);
+      const byId = new Map(rows.map(r => [r.id, r]));
+      return { invites: made.map(r => ({ invitation: byId.get(r.id)!, code: formatCode(r.code) })) };
     },
 
     // Pending invites, and everything from the last 30 days.
@@ -111,7 +145,7 @@ export function invitationStore(pool: Pool) {
       const { rows } = await pool.query<Invitation>(
         `${SELECT}
          WHERE i.school_id = $1 AND ((i.claimed_at IS NULL AND i.revoked_at IS NULL) OR i.created_at > now() - interval '30 days')
-         ORDER BY i.created_at DESC LIMIT 500`, [actor.schoolId]);
+         ORDER BY i.created_at DESC LIMIT 3000`, [actor.schoolId]);
       return rows;
     },
 
@@ -142,32 +176,47 @@ export function invitationStore(pool: Pool) {
                   i.claimed_at IS NOT NULL AS claimed, i.revoked_at IS NOT NULL AS revoked, i.expires_at <= now() AS expired,
                   i.role <> 'guardian' OR EXISTS (SELECT 1 FROM guardian_contacts c
                     WHERE c.school_id = i.school_id AND c.student_id = i.student_id AND c.phone = i.phone) AS contact
-           FROM invitations i WHERE i.code_sha256 = $1 FOR UPDATE OF i`, [hashOf(code)]);
+           FROM invitations i WHERE i.code_hash = $1 FOR UPDATE OF i`, [hashOf(code)]);
         if (!inv) throw new ClaimProblem(404, 'invalid');
-        if (inv.claimed || inv.revoked) throw new ClaimProblem(410, 'used');
+        if (inv.claimed) throw new ClaimProblem(410, 'used');
+        if (inv.revoked) throw new ClaimProblem(410, 'cancelled');
         if (inv.expired) throw new ClaimProblem(410, 'expired');
         // The school has since changed this student's guardian phones: the code went to a number
         // the school no longer holds for them.
-        if (!inv.contact) throw new ClaimProblem(410, 'used');
+        if (!inv.contact) throw new ClaimProblem(410, 'cancelled');
 
         let userId = login.userId;
-        if (!userId) {
-          // A first sign-in. Two claims by the same new login at once both land on one user.
-          await client.query(
-            'INSERT INTO identities (issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT (issuer, subject) DO NOTHING',
-            [login.issuer, login.subject, randomUUID()]);
+        if (login.issuer !== 'fixture') {
+          // Map the login (a first sign-in gets a new user; two claims by the same new login at once
+          // land on one user), and check it is not detached. FOR SHARE: detaching waits for us.
+          if (!userId) {
+            await client.query(
+              'INSERT INTO identities (issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT (issuer, subject) DO NOTHING',
+              [login.issuer, login.subject, randomUUID()]);
+          }
           const { rows: [mapped] } = await client.query<{ user_id: string; disabled: boolean }>(
-            'SELECT user_id, disabled_at IS NOT NULL AS disabled FROM identities WHERE issuer = $1 AND subject = $2',
+            'SELECT user_id, disabled_at IS NOT NULL AS disabled FROM identities WHERE issuer = $1 AND subject = $2 FOR SHARE',
             [login.issuer, login.subject]);
           if (mapped.disabled) throw new ClaimProblem(403, 'loginDisabled');
           userId = mapped.user_id;
         }
-        // A school re-inviting someone it removed restores the membership.
-        await client.query(
-          `INSERT INTO school_members (school_id, user_id, role, display_name) VALUES ($1, $2, $3, $4)
-           ON CONFLICT (school_id, user_id, role)
-           DO UPDATE SET revoked_at = NULL, display_name = coalesce(school_members.display_name, EXCLUDED.display_name)`,
-          [inv.school_id, userId, inv.role, inv.name]);
+        if (!userId) throw new ClaimProblem(404, 'invalid');
+        const { rows: [member] } = await client.query<{ revoked: boolean }>(
+          'SELECT revoked_at IS NOT NULL AS revoked FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = $3 FOR UPDATE',
+          [inv.school_id, userId, inv.role]);
+        if (!member) {
+          await client.query('INSERT INTO school_members (school_id, user_id, role, display_name) VALUES ($1, $2, $3, $4)',
+            [inv.school_id, userId, inv.role, inv.name]);
+        } else if (member.revoked) {
+          // Re-invited after the school removed them: access comes back for this invite only. Their
+          // old links to other children are dropped; each needs its own invite again.
+          if (inv.role === 'guardian') {
+            await client.query('DELETE FROM guardian_links WHERE school_id = $1 AND guardian_id = $2', [inv.school_id, userId]);
+          }
+          await client.query(
+            'UPDATE school_members SET revoked_at = NULL, display_name = coalesce(display_name, $4) WHERE school_id = $1 AND user_id = $2 AND role = $3',
+            [inv.school_id, userId, inv.role, inv.name]);
+        }
         if (inv.role === 'guardian') {
           await client.query(
             'INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
@@ -219,6 +268,14 @@ export function invitationHttp(store: InvitationStore, authenticate: Authenticat
       const actor = await authenticate(request);
       if (!actor) return respond(401, { error: 'Sign-in required' });
       if (actor.role !== 'dispatcher') return respond(403, { error: 'Action not allowed' });
+      if (m[1] === 'bulk') {
+        if (request.method !== 'POST') return respond(405, { error: 'Method not allowed' });
+        const { studentIds } = await readBody(request, 262_144);
+        if (studentIds !== undefined && (!Array.isArray(studentIds) || studentIds.length > BULK_LIMIT || !studentIds.every(isId))) {
+          throw new TripProblem(400, 'studentIds must be a list of student ids');
+        }
+        return respond(201, await store.bulk(actor, studentIds as string[] | undefined));
+      }
       if (!m[2]) {
         if (request.method === 'GET') return respond(200, { invitations: await store.list(actor) });
         if (request.method === 'POST') return respond(201, await store.create(actor, parseCreate(await readBody(request))));

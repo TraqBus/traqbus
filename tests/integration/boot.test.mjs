@@ -62,4 +62,6 @@ test('buildServer refuses an unset AUTH_MODE and fixture auth under production',
   assert.throws(() => buildServer({ DATABASE_URL: 'postgres://x/y' }), /AUTH_MODE must be/);
   assert.throws(() => buildServer({ DATABASE_URL: 'postgres://x/y', AUTH_MODE: 'fixture', NODE_ENV: 'production' }),
     /not allowed under NODE_ENV=production/);
+  assert.throws(() => buildServer({ DATABASE_URL: 'postgres://x/y', AUTH_MODE: 'oidc', OIDC_ISSUER: 'https://i', OIDC_JWKS_URI: 'https://i/jwks', OIDC_AUDIENCE: 'a' }),
+    /INVITE_CODE_KEY is required/, 'production needs the invite code key');
 });

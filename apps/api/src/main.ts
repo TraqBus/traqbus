@@ -82,7 +82,11 @@ export function buildServer(env: Env) {
   const fleet = fleetHttp(fleetStore(pool), authenticate, reportError);
   const incidents = incidentHttp(incidentStore(pool), authenticate, reportError);
   const alertPreferences = alertPreferencesHttp(pool, authenticate, reportError);
-  const invitations = invitationHttp(invitationStore(pool), authenticate, claimant, reportError);
+  // Invite codes are stored as an HMAC keyed by this secret (ADR 0014). Fixture mode (never
+  // production) has a fixed dev key so local runs need no setup.
+  const codeKey = env.INVITE_CODE_KEY || (env.AUTH_MODE === 'fixture' ? 'fixture-only-invite-code-key-not-a-secret' : '');
+  if (!codeKey) throw new Error('INVITE_CODE_KEY is required (at least 32 random characters)');
+  const invitations = invitationHttp(invitationStore(pool, codeKey), authenticate, claimant, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;

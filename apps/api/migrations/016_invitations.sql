@@ -12,8 +12,9 @@ CREATE TABLE invitations (
   phone text CHECK (phone ~ '^\+91[6-9][0-9]{9}$'),
   -- Who it is for, as the school wrote it; becomes the member's display name on claim.
   name text CHECK (char_length(name) BETWEEN 1 AND 80),
-  -- Only a hash of the code is stored; the code is shown once, when the invite is made.
-  code_sha256 text NOT NULL UNIQUE CHECK (code_sha256 ~ '^[0-9a-f]{64}$'),
+  -- Only an HMAC-SHA256 of the code, keyed by a secret outside the database (INVITE_CODE_KEY), is
+  -- stored; the code is shown once, when the invite is made.
+  code_hash text NOT NULL UNIQUE CHECK (code_hash ~ '^[0-9a-f]{64}$'),
   created_by text NOT NULL,
   creator_role text GENERATED ALWAYS AS ('dispatcher'::text) STORED,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -44,8 +45,8 @@ BEGIN
   IF (OLD.claimed_at IS NOT NULL OR OLD.revoked_at IS NOT NULL) AND NEW IS DISTINCT FROM OLD THEN
     RAISE EXCEPTION 'a claimed or revoked invitation is final';
   END IF;
-  IF (NEW.school_id, NEW.id, NEW.role, NEW.student_id, NEW.phone, NEW.name, NEW.code_sha256, NEW.created_by, NEW.created_at, NEW.expires_at)
-     IS DISTINCT FROM (OLD.school_id, OLD.id, OLD.role, OLD.student_id, OLD.phone, OLD.name, OLD.code_sha256, OLD.created_by, OLD.created_at, OLD.expires_at) THEN
+  IF (NEW.school_id, NEW.id, NEW.role, NEW.student_id, NEW.phone, NEW.name, NEW.code_hash, NEW.created_by, NEW.created_at, NEW.expires_at)
+     IS DISTINCT FROM (OLD.school_id, OLD.id, OLD.role, OLD.student_id, OLD.phone, OLD.name, OLD.code_hash, OLD.created_by, OLD.created_at, OLD.expires_at) THEN
     RAISE EXCEPTION 'an invitation''s terms do not change';
   END IF;
   IF NEW.claimed_at IS NOT NULL THEN NEW.claimed_at := now(); END IF;
@@ -54,3 +55,19 @@ BEGIN
 END $$;
 CREATE TRIGGER invitations_keep_record BEFORE UPDATE OR DELETE ON invitations
   FOR EACH ROW EXECUTE FUNCTION invitations_keep_record();
+
+-- The API's database role may add and restore parents and crew (claiming an invitation), never
+-- school office staff: dispatchers are created and restored by an operator (the table owner).
+CREATE FUNCTION school_members_runtime_limits() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER') THEN RETURN NEW; END IF;
+  IF TG_OP = 'INSERT' AND NEW.role = 'dispatcher' THEN
+    RAISE EXCEPTION 'school office staff are added by an operator';
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.role = 'dispatcher' AND OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL THEN
+    RAISE EXCEPTION 'school office staff are restored by an operator';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER school_members_runtime_limits BEFORE INSERT OR UPDATE ON school_members
+  FOR EACH ROW EXECUTE FUNCTION school_members_runtime_limits();

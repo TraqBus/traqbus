@@ -22,7 +22,7 @@ The `Tests` workflow runs typecheck, unit tests and PostgreSQL 18 integration te
      has_table_privilege(current_user, 'public.schema_migrations', 'SELECT') AS can_read_ledger;
    ```
 
-4. Set the Fly app's Clerk configuration via `OIDC_ISSUER`, `OIDC_JWKS_URI` and the intended token restriction, either `OIDC_AUDIENCE` or `OIDC_AUTHORIZED_PARTIES`. The image runs with production settings and OIDC.
+4. Set the Fly app's Clerk configuration via `OIDC_ISSUER`, `OIDC_JWKS_URI` and the intended token restriction, either `OIDC_AUDIENCE` or `OIDC_AUTHORIZED_PARTIES`. Also set `INVITE_CODE_KEY` as a Fly secret: at least 32 random characters (`openssl rand -base64 48`), kept out of the database and its backups (ADR 0014). Changing it invalidates every pending invite code. The image runs with production settings and OIDC.
 5. Run `Tests` from the Actions tab on `main`. The deployment step probes `/healthz` and `/readyz` over HTTPS. Verify a real Clerk sign-in against a correctly provisioned staging membership when the client and fixture work lands.
 
 ## Failed deploy

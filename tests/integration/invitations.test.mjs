@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { fixtureAuthenticate, oidcAuthenticate, oidcClaimant, membershipsFor } from '../../apps/api/src/auth.ts';
@@ -9,6 +9,7 @@ import { runtimeSchema } from '../helpers/runtime-schema.mjs';
 const ISSUER = 'https://idp.test';
 const MUM = '+919876543210';
 const DAD = '+919812345678';
+const KEY = 'test-invite-code-key-0123456789abcdef';
 
 async function setupAll(t) {
   const { setup, pool } = await runtimeSchema(t);
@@ -21,7 +22,7 @@ async function setupAll(t) {
   const config = { issuer: ISSUER, audience: 'traqbus', jwksUri: 'unused' };
   const token = sub => new SignJWT({ sub }).setProtectedHeader({ alg: 'RS256', kid: 'k1' })
     .setIssuer(ISSUER).setAudience('traqbus').setExpirationTime('5m').sign(key.privateKey);
-  const handler = invitationHttp(invitationStore(pool), fixtureAuthenticate(pool), oidcClaimant(pool, config, jwks), e => { throw e; });
+  const handler = invitationHttp(invitationStore(pool, KEY), fixtureAuthenticate(pool), oidcClaimant(pool, config, jwks), e => { throw e; });
   const send = async (method, path, headers, body) => {
     const res = await handler(new Request('http://x' + path, {
       method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers },
@@ -54,8 +55,9 @@ test('invitations: a parent claims a code and gets exactly that student, once', 
   assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
   assert.deepEqual([invitation.role, invitation.studentId, invitation.rosterNumber, invitation.phone, invitation.name, invitation.status, invitation.createdBy],
     ['guardian', 'stu1', 'A-1', MUM, 'Asha (mother)', 'pending', 'disp']);
-  const { rows: [stored] } = await setup.query('SELECT code_sha256 FROM invitations WHERE id = $1', [invitation.id]);
-  assert.equal(stored.code_sha256, createHash('sha256').update(code.replaceAll('-', '')).digest('hex'), 'only the hash is stored');
+  const { rows: [stored] } = await setup.query('SELECT code_hash FROM invitations WHERE id = $1', [invitation.id]);
+  assert.equal(stored.code_hash, createHmac('sha256', KEY).update(code.replaceAll('-', '')).digest('hex'), 'only a keyed hash is stored');
+  assert.throws(() => invitationStore(pool, 'short'), /at least 32/);
   const listed = (await disp('GET', '/v1/invitations')).body.invitations;
   assert.deepEqual(listed.map(i => i.id), [invitation.id]);
   assert.equal(JSON.stringify(listed).includes(code.slice(0, 4) + '-'), false, 'the list never shows the code');
@@ -107,14 +109,14 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
   // Resend: a new invite for the same student and phone cancels the pending one.
   const first = await make({ role: 'guardian', studentId: 'stu1', phone: DAD });
   const resent = await make({ role: 'guardian', studentId: 'stu1', phone: DAD });
-  assert.deepEqual([(await claim('user_dad', first.code)).status, (await claim('user_dad', first.code)).body.reason], [410, 'used']);
+  assert.deepEqual([(await claim('user_dad', first.code)).status, (await claim('user_dad', first.code)).body.reason], [410, 'cancelled']);
   const statuses = Object.fromEntries((await disp('GET', '/v1/invitations')).body.invitations.map(i => [i.id, i.status]));
   assert.deepEqual([statuses[first.invitation.id], statuses[resent.invitation.id]], ['revoked', 'pending']);
 
   // Revoke a pending invite.
   const revoked = await disp('POST', `/v1/invitations/${resent.invitation.id}/revoke`);
   assert.equal(revoked.body.invitation.status, 'revoked');
-  assert.equal((await claim('user_dad', resent.code)).body.reason, 'used');
+  assert.equal((await claim('user_dad', resent.code)).body.reason, 'cancelled');
   assert.equal((await disp('POST', `/v1/invitations/${resent.invitation.id}/revoke`)).status, 409);
 
   // Expired: shown as expired, refused with that reason.
@@ -128,14 +130,14 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
   // The school changed this student's phones after inviting: the old code no longer works.
   const stale = await make({ role: 'guardian', studentId: 'stu1', phone: DAD });
   await setup.query(`DELETE FROM guardian_contacts WHERE student_id = 'stu1' AND phone = '${DAD}'`);
-  assert.equal((await claim('user_dad', stale.code)).body.reason, 'used');
+  assert.equal((await claim('user_dad', stale.code)).body.reason, 'cancelled');
   assert.equal(await actingAs('user_dad', 's1', 'guardian'), undefined);
 
   // One code submitted twice at once (two people, or a double tap): exactly one wins.
   const race = await make({ role: 'guardian', studentId: 'stu1', phone: MUM });
   const racers = ['user_a', 'user_b', 'user_c', 'user_d', 'user_e', 'user_f', 'user_g', 'user_h'];
   // Straight to the store, so the claims really overlap in the database (no token signing between).
-  const store = invitationStore(pool);
+  const store = invitationStore(pool, KEY);
   // Open the connections first: otherwise the one warm connection finishes before the rest connect.
   await Promise.all(racers.map(() => pool.query('SELECT pg_sleep(0.05)')));
   const settled = await Promise.allSettled(racers.map(subject => store.claim({ issuer: ISSUER, subject }, normalizeCode(race.code))));
@@ -164,10 +166,40 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
   assert.deepEqual([refused.status, refused.body.reason], [403, 'loginDisabled']);
   assert.equal((await disp('GET', '/v1/invitations')).body.invitations.find(i => i.id === again.invitation.id).status, 'pending', 'the code is not used up');
 
-  // Removed, then re-invited by the school: access comes back.
+  // Removed, then re-invited by the school for one child: access comes back for that child only.
+  const extra = await make({ role: 'guardian', studentId: 'stu1', phone: MUM });
+  assert.equal((await claim('user_new', extra.code)).status, 200);
+  const links = async () => (await setup.query('SELECT student_id FROM guardian_links WHERE guardian_id = $1 ORDER BY student_id', [ids[0].user_id])).rows.map(r => r.student_id);
+  assert.deepEqual(await links(), ['stu1', 'stu2']);
   const back = await make({ role: 'guardian', studentId: 'stu2', phone: MUM });
   await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = $1 AND role = 'guardian'", [ids[0].user_id]);
   assert.equal(await actingAs('user_new', 's1', 'guardian'), undefined);
   assert.equal((await claim('user_new', back.code)).status, 200);
   assert.equal((await actingAs('user_new', 's1', 'guardian'))?.role, 'guardian');
+  assert.deepEqual(await links(), ['stu2'], 'not the child from before the removal');
+
+  // The API role cannot add or restore school office staff, even directly.
+  await assert.rejects(pool.query("INSERT INTO school_members (school_id, user_id, role) VALUES ('s1', 'sneaky', 'dispatcher')"), /operator/);
+  await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'disp'");
+  await assert.rejects(pool.query("UPDATE school_members SET revoked_at = NULL WHERE user_id = 'disp'"), /operator/);
+  await setup.query("UPDATE school_members SET revoked_at = NULL WHERE user_id = 'disp'");
+});
+
+test('invitations: bulk invites every roster phone without a live invite, once', async t => {
+  const { disp, as, claim } = await setupAll(t);
+  // One already used, one pending: neither is invited again.
+  const used = (await disp('POST', '/v1/invitations', { role: 'guardian', studentId: 'stu1', phone: MUM })).body;
+  assert.equal((await claim('user_mum', used.code)).status, 200);
+  await disp('POST', '/v1/invitations', { role: 'guardian', studentId: 'stu2', phone: MUM });
+  assert.equal((await as('crewx', 's1', 'crew')('POST', '/v1/invitations/bulk', {})).status, 403);
+  assert.equal((await disp('POST', '/v1/invitations/bulk', { studentIds: 'stu1' })).status, 400);
+
+  const first = await disp('POST', '/v1/invitations/bulk', {});
+  assert.equal(first.status, 201);
+  assert.deepEqual(first.body.invites.map(i => [i.invitation.studentId, i.invitation.rosterNumber, i.invitation.phone, i.invitation.status]),
+    [['stu1', 'A-1', DAD, 'pending']], 'only the phone with no live invite, and only this school');
+  assert.match(first.body.invites[0].code, /^.{4}-.{4}-.{4}$/);
+  assert.deepEqual((await disp('POST', '/v1/invitations/bulk', {})).body.invites, [], 'running it again invites nobody twice');
+  assert.equal((await claim('user_dad', first.body.invites[0].code)).status, 200, 'bulk codes work');
+  assert.deepEqual((await disp('POST', '/v1/invitations/bulk', { studentIds: ['stu2'] })).body.invites, []);
 });

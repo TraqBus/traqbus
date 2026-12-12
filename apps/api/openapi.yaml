@@ -964,7 +964,7 @@ paths:
     get:
       operationId: listInvitations
       summary: Invitations (dispatcher)
-      description: Pending invitations and all from the last 30 days, newest first. Codes are never listed; only a hash is stored (ADR 0014).
+      description: Pending invitations and all from the last 30 days, newest first. Codes are never listed; only a keyed hash is stored (ADR 0014).
       responses:
         '200':
           description: Invitations.
@@ -1033,6 +1033,36 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /v1/invitations/bulk:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    post:
+      operationId: bulkInvitations
+      summary: Invite every roster guardian phone that has no live invite (dispatcher)
+      description: For printing or sending a whole school's slips at once. Skips phones with a pending or used invite, so running it again invites nobody twice. Optionally limited to some students. At most 2000 per call. Codes are returned once, here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { studentIds: { type: array, maxItems: 2000, items: { type: string } } } }
+      responses:
+        '201':
+          description: The new invitations with their codes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invites]
+                properties:
+                  invites:
+                    type: array
+                    items: { type: object, required: [invitation, code], properties: { invitation: { $ref: '#/components/schemas/Invitation' }, code: { type: string } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
   /v1/invitations/claim:
     post:
       operationId: claimInvitation
@@ -1067,7 +1097,7 @@ paths:
           description: 'No such code. reason: invalid.'
           content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
         '410':
-          description: 'reason: used (already used, cancelled, or the school changed this phone) or expired.'
+          description: 'reason: used, expired, or cancelled (cancelled, replaced by a newer invite, or the school no longer holds this phone for the student).'
           content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
 components:
   securitySchemes:
@@ -1148,7 +1178,7 @@ components:
       required: [error, reason]
       properties:
         error: { type: string }
-        reason: { type: string, enum: [invalid, expired, used, loginDisabled] }
+        reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled] }
     Incident:
       type: object
       description: A panic incident (ADR 0011).

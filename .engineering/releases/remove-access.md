@@ -41,14 +41,26 @@ request from that person; no session has to expire first. Other memberships the 
 3. For a lost phone where the person should lose all access everywhere, also disable the sign-in
    identity: `UPDATE identities SET disabled_at = now() WHERE user_id = '<user>';`
 
-4. Check: a request made with that person's token now gets 401. From the apps, they see a "signed
+4. Cancel the person's pending invitations, or they could let themselves back in with one
+   (ADR 0014). For a parent, by their phone; for crew, by the name on the invite:
+
+   ```sql
+   UPDATE invitations SET revoked_at = now(), revoked_by = 'operator:<your name>'
+   WHERE school_id = '<school>' AND claimed_at IS NULL AND revoked_at IS NULL
+     AND (phone = '<+91 phone>' OR name = '<crew name>');
+   ```
+
+5. Check: a request made with that person's token now gets 401. From the apps, they see a "signed
    out" or "no access" screen on their next action.
 
-5. Tell the school it is done, with the time.
+6. Tell the school it is done, with the time.
 
 ## Undo
 
-`UPDATE school_members SET revoked_at = NULL WHERE ...` for the same row. Do the same for
+Prefer a new invitation from the school office: it restores the membership with only the invited
+child linked (links to other children are dropped then, and each needs its own invite). For staff
+(dispatchers) only an operator can restore: `UPDATE school_members SET revoked_at = NULL WHERE ...`
+for the same row. Do the same for
 `identities.disabled_at` if you set it.
 
 ## Gaps
