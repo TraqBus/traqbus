@@ -821,6 +821,45 @@ paths:
           $ref: '#/components/responses/Error403'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/roster/import:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    post:
+      operationId: importRoster
+      summary: Preview or apply a roster CSV (dispatcher, ADR 0013)
+      description: >-
+        Columns (case-insensitive): roll number (required; aliases roll, roll no, admission number), optional
+        route and stop pairs (route, stop, route 2, stop 2) naming existing routes and stops, and up to two
+        phone columns (phone, mobile, parent phone, guardian phone 2). Students are matched by roll number,
+        added with an opaque id, and never deleted. With apply false nothing is written. With apply true the
+        file is planned again against the current roster and applied in one transaction only if no row
+        has an error. Students missing from the file are counted in notInFile. At most 5000 rows, 2 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: { type: string, description: The CSV file text (UTF-8). }
+                apply: { type: boolean, default: false }
+      responses:
+        '200':
+          description: The row-by-row report, and whether it was applied.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RosterImportReport' }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
 components:
   securitySchemes:
     BearerAuth:
@@ -866,6 +905,28 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    RosterImportReport:
+      type: object
+      required: [rows, summary, notInFile, applied]
+      properties:
+        applied: { type: boolean }
+        fileError: { type: string, description: A problem with the whole file (no rows planned). }
+        notInFile: { type: integer, description: Students in Traqbus whose roll number is not in the file (never deleted). }
+        summary:
+          type: object
+          required: [create, update, unchanged, error]
+          properties: { create: { type: integer }, update: { type: integer }, unchanged: { type: integer }, error: { type: integer } }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [line, roll, action, errors, changes]
+            properties:
+              line: { type: integer, description: Line number in the file (the header is line 1). }
+              roll: { type: string }
+              action: { type: string, enum: [create, update, unchanged, error] }
+              errors: { type: array, items: { type: string } }
+              changes: { type: array, items: { type: string } }
     AttendanceState:
       type: string
       nullable: true

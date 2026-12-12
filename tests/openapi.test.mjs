@@ -13,7 +13,7 @@ test('openapi.yaml parses, every $ref resolves, and every routed path is documen
   assert.deepEqual([...new Set(unresolved)], []);
   for (const path of ['/v1/trips', '/v1/students', '/v1/me', '/v1/push-tokens', '/v1/devices/{deviceId}/positions',
     '/v1/routes', '/v1/routes/{routeId}', '/v1/routes/{routeId}/assignments', '/v1/routes/{routeId}/assignments/{studentId}', '/v1/alert-preferences',
-    '/v1/vehicles', '/v1/vehicles/{vehicleId}', '/v1/vehicles/{vehicleId}/devices', '/v1/vehicles/{vehicleId}/devices/{deviceId}/revoke', '/v1/trips/{tripId}/attendance']) {
+    '/v1/vehicles', '/v1/vehicles/{vehicleId}', '/v1/vehicles/{vehicleId}/devices', '/v1/vehicles/{vehicleId}/devices/{deviceId}/revoke', '/v1/trips/{tripId}/attendance', '/v1/roster/import']) {
     assert.ok(doc.paths[path], 'documented: ' + path);
   }
   // Sections appear once (a bad text edit once pasted a second copy of components into paths).
