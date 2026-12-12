@@ -1,14 +1,16 @@
 // Boarding list for the active trip (ADR 0012). Taps show at once and are queued; the queue
 // retries every few seconds, so marks taken in a dead zone go through when signal returns.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MarkQueue, memoryMarks, nextKind, stateLabel, withPending, type Rejected } from '../../../packages/api-client/src/boarding.ts';
+import { markKey, MarkQueue, memoryMarks, nextKind, stateLabel, withPending, type Rejected } from '../../../packages/api-client/src/boarding.ts';
 import type { AttendanceRow, Mark, MarkKind } from '../../../packages/api-client/src/index.ts';
 import { listAttendance, markAttendance, type Identity } from './api.ts';
+import { useLang } from './lang.tsx';
 
 const RETRY_MS = 5000;
-const verb = (kind: MarkKind) => kind === 'boarded' ? 'Boarded' : kind === 'dropped' ? 'Dropped off' : kind === 'absent' ? 'Absent' : 'Undo';
 
 export function Boarding({ identity, tripId, onBusRolls }: { identity: Identity; tripId: string; onBusRolls?: (rolls: string[]) => void }) {
+  const { t, lang } = useLang();
+  const verb = (kind: MarkKind) => t(markKey(kind));
   const [rows, setRows] = useState<AttendanceRow[] | null>(null);
   const [pending, setPending] = useState<Mark[]>([]);
   const [rejected, setRejected] = useState<Rejected[]>([]);
@@ -48,25 +50,27 @@ export function Boarding({ identity, tripId, onBusRolls }: { identity: Identity;
   const onBus = shown?.filter(r => r.state === 'boarded').length ?? 0;
 
   if (!shown) return (
-    <section aria-label="Boarding" style={{ marginTop: 16 }}>
-      {loadError ? <p>Could not load the student list. <button type="button" onClick={() => void load()}>Retry</button></p> : <p>Loading students…</p>}
+    <section aria-label={t('board.region')} style={{ marginTop: 16 }}>
+      {loadError ? <p>{t('board.loadFailed')} <button type="button" onClick={() => void load()}>{t('action.retry')}</button></p> : <p>{t('board.loading')}</p>}
     </section>
   );
   return (
-    <section aria-label="Boarding" style={{ marginTop: 16 }}>
-      <h2 style={{ fontSize: 18 }}>Students ({onBus} on bus)</h2>
-      {pending.length > 0 && <p role="status" style={{ color: '#92400e' }}>{pending.length} mark{pending.length === 1 ? '' : 's'} waiting for signal. They are kept and sent automatically.</p>}
-      {rejected.map(r => <p key={r.mark.clientEventId} role="alert" style={{ color: '#b91c1c' }}>Roll {shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId}: {verb(r.mark.kind)} was not saved. {r.reason}</p>)}
+    <section aria-label={t('board.region')} style={{ marginTop: 16 }}>
+      <h2 style={{ fontSize: 18 }}>{t('board.heading', { n: onBus })}</h2>
+      {pending.length > 0 && <p role="status" style={{ color: '#92400e' }}>{t('board.pending', { n: pending.length })}</p>}
+      {/* The server's reason (English) follows the translated line: it says why. */}
+      {rejected.map(r => <p key={r.mark.clientEventId} role="alert" style={{ color: '#b91c1c' }}>
+        {t('board.notSaved', { roll: shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId, action: verb(r.mark.kind) })}{r.reason ? ` ${r.reason}` : ''}</p>)}
       <ul style={{ listStyle: 'none', padding: 0 }}>
         {shown.map(row => {
           const next = nextKind(row.state);
           return (
             <li key={row.studentId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #e5e7eb' }}>
-              <span style={{ flex: 1 }}><strong>Roll {row.rosterNumber}</strong> <span style={{ color: '#6b7280' }}>{stateLabel(row.state)}</span>
-                {row.state !== null && <>{' '}<button type="button" onClick={() => void tap(row.studentId, 'cleared')} aria-label={`Undo mark for roll ${row.rosterNumber}`}
-                  style={{ background: 'none', border: 'none', color: '#6b7280', textDecoration: 'underline', cursor: 'pointer' }}>Undo</button></>}</span>
-              {next && <button type="button" onClick={() => void tap(row.studentId, next)} aria-label={`Mark roll ${row.rosterNumber} ${verb(next).toLowerCase()}`}>{verb(next)}</button>}
-              {row.state === null && <button type="button" onClick={() => void tap(row.studentId, 'absent')} aria-label={`Mark roll ${row.rosterNumber} absent`}>Absent</button>}
+              <span style={{ flex: 1 }}><strong>{t('board.roll', { roll: row.rosterNumber })}</strong> <span style={{ color: '#6b7280' }}>{stateLabel(row.state, lang)}</span>
+                {row.state !== null && <>{' '}<button type="button" onClick={() => void tap(row.studentId, 'cleared')} aria-label={t('mark.undoAria', { roll: row.rosterNumber })}
+                  style={{ background: 'none', border: 'none', color: '#6b7280', textDecoration: 'underline', cursor: 'pointer' }}>{t('mark.undo')}</button></>}</span>
+              {next && <button type="button" onClick={() => void tap(row.studentId, next)} aria-label={t('mark.aria', { roll: row.rosterNumber, action: verb(next) })}>{verb(next)}</button>}
+              {row.state === null && <button type="button" onClick={() => void tap(row.studentId, 'absent')} aria-label={t('mark.aria', { roll: row.rosterNumber, action: t('mark.absent') })}>{t('mark.absent')}</button>}
             </li>
           );
         })}

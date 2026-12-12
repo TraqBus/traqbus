@@ -17,4 +17,5 @@ test('ago formats seconds and minutes', () => {
   assert.equal(ago(null, 0), 'never');
   assert.equal(ago(1000, 6000), '5s ago');
   assert.equal(ago(0, 180_000), '3m ago');
+  assert.equal(ago(1000, 6000, 'hi'), '5 सेकंड पहले');
 });

@@ -145,14 +145,22 @@ test('attendanceLine: boarded, dropped, absent, unmarked', async () => {
 
 test('i18n: every Hindi key exists, placeholders match, language picked from preferences', async () => {
   const { translator, pickLang } = await import('../packages/i18n/src/index.ts');
-  const src = (await import('node:fs')).readFileSync(new URL('../packages/i18n/src/index.ts', import.meta.url), 'utf8');
-  const keys = [...src.matchAll(/^\s+'([a-z]+\.[A-Za-z]+)': /gm)].map(m => m[1]);
-  const unique = [...new Set(keys)];
   const en = translator('en'), hi = translator('hi');
-  for (const key of unique) {
-    const vars = name => [...name.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
-    assert.deepEqual(vars(hi(key)), vars(en(key)), `placeholders differ for ${key}`);
-    assert.ok(!/[—–]/.test(en(key) + hi(key)), `no dashes in ${key}`);
+  // Every catalog file: same keys, same placeholders, no dashes, no empty strings.
+  const { readdirSync } = await import('node:fs');
+  for (const file of readdirSync(new URL('../packages/i18n/src/', import.meta.url)).filter(f => f.endsWith('.ts'))) {
+    const mod = await import(`../packages/i18n/src/${file}`);
+    const catalogs = Object.entries(mod).filter(([, v]) => v && typeof v === 'object' && 'en' in v && 'hi' in v);
+    assert.ok(catalogs.length, `${file} exports a catalog`);
+    for (const [name, c] of catalogs) {
+      assert.deepEqual(Object.keys(c.hi).sort(), Object.keys(c.en).sort(), `${file}:${name} keys`);
+      const vars = text => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
+      for (const key of Object.keys(c.en)) {
+        assert.deepEqual(vars(c.hi[key]), vars(c.en[key]), `placeholders differ for ${file}:${key}`);
+        assert.ok(!/[—–]/.test(c.en[key] + c.hi[key]), `no dashes in ${file}:${key}`);
+        assert.ok(c.en[key].trim() && c.hi[key].trim(), `empty string in ${file}:${key}`);
+      }
+    }
   }
   assert.equal(en('stop.about', { n: 8, stop: 'Park Gate' }), 'About 8 min to Park Gate');
   assert.equal(hi('stop.about', { n: 8, stop: 'Park Gate' }), 'Park Gate तक करीब 8 मिनट');

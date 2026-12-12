@@ -31,8 +31,12 @@
       "expo-sqlite",
       [
         "expo-camera",
-        { "cameraPermission": "Traqbus uses the camera only to scan student boarding cards.", "recordAudioAndroid": false }
-      ]
+        {
+          "cameraPermission": "Traqbus uses the camera only to scan student boarding cards.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-localization"
     ]
   }
 }
