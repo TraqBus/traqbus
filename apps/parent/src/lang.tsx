@@ -12,13 +12,15 @@ function remember(lang: Lang) {
   try { globalThis.localStorage?.setItem(KEY, lang); } catch { /* not remembered */ }
 }
 
-type Ctx = { lang: Lang; t: T; setLang: (lang: Lang) => void };
-const LangContext = createContext<Ctx>({ lang: 'en', t: translator('en'), setLang: () => {} });
+// chosen: the reader picked a language on this device (not just the browser or phone default).
+type Ctx = { lang: Lang; t: T; chosen: boolean; setLang: (lang: Lang) => void };
+const LangContext = createContext<Ctx>({ lang: 'en', t: translator('en'), chosen: false, setLang: () => {} });
 
 export function LangProvider({ children }: { children: ReactNode }) {
+  const [chosen, setChosen] = useState(() => saved() !== null);
   const [lang, setLangState] = useState<Lang>(() => saved() ?? pickLang(globalThis.navigator?.languages ?? []));
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
-  const value = useMemo<Ctx>(() => ({ lang, t: translator(lang), setLang: next => { setLangState(next); remember(next); } }), [lang]);
+  const value = useMemo<Ctx>(() => ({ lang, t: translator(lang), chosen, setLang: next => { setLangState(next); setChosen(true); remember(next); } }), [lang, chosen]);
   return <LangContext.Provider value={value}>{children}</LangContext.Provider>;
 }
 

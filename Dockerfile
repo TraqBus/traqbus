@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY apps/api ./apps/api
+COPY packages/i18n ./packages/i18n
 COPY scripts/migrate.mjs ./scripts/migrate.mjs
 
 USER node

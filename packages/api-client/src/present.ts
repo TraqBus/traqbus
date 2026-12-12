@@ -3,6 +3,12 @@
 import { ApiError, type Snapshot } from './index.ts';
 import { locale, translator, type Lang, type Msg } from '../../i18n/src/index.ts';
 
+// The server's language wins when set (every switch is saved there, so it follows the parent across
+// devices). Unset: send a choice already made on this device, else ask once.
+export function languageAction(server: Lang | null, chosenHere: boolean): 'adopt' | 'upload' | 'ask' {
+  return server ? 'adopt' : chosenHere ? 'upload' : 'ask';
+}
+
 // What to tell a parent when a request fails. Never the server's raw English error text.
 // retrying: only where the app really does retry by itself (live polling).
 export function errorMsg(error: unknown, retrying = false): Msg {

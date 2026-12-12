@@ -14,6 +14,7 @@ const client = createClient({ baseUrl: import.meta.env.VITE_API_URL ?? '', auth 
 
 export type { Freshness, Snapshot, Student, TripRow, TripStatus } from '../../../packages/api-client/src/index.ts';
 export type Identity = { school: string; user: string };
+type Lang = import('../../../packages/i18n/src/index.ts').Lang;
 const as = (id: Identity): Session => ({ ...id, role: 'guardian' });
 
 export const listStudents = (id: Identity) => client.listStudents(as(id));
@@ -21,6 +22,7 @@ export const listTrips = (id: Identity, serviceDate: string) => client.listTrips
 export const getSnapshot = (id: Identity, tripId: string, studentId: string) => client.getSnapshot(as(id), tripId, studentId);
 export const getAlertPreferences = (id: Identity) => client.getAlertPreferences(as(id));
 export const setAlertPreferences = (id: Identity, leadMinutes: number) => client.setAlertPreferences(as(id), leadMinutes);
+export const setLanguage = (id: Identity, language: Lang) => client.setLanguage(as(id), language);
 
 export type { Membership } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).

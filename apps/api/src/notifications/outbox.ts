@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { isLang, locale, translator, type Lang } from '../../../../packages/i18n/src/index.ts';
 
 // Delivery is behind an interface: Expo push today, direct FCM/APNs or SMS later.
 export type PushMessage = { to: string; title: string; body: string; data: Record<string, unknown> };
@@ -11,29 +12,29 @@ export interface Notifier {
 export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped';
 
 // School buses run in India; show times in IST. (Per-school time zones when a school needs it.)
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+const clock = (ms: number, lang: Lang) => new Date(ms).toLocaleTimeString(locale(lang), { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
 
 // Copy carries no location and no child names; the app fetches details after sign-in.
 // bus_near names the stop (a guardian with children at two stops can tell them apart) and reads
 // the same for a morning pickup and an evening drop-off.
 // ageMs: time since the event was created, so a delayed delivery does not show stale minutes.
 // Long estimates are rounded and hedged; they come with a follow-up alert near the stop.
-export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs = 0): { title: string; body: string } {
-  if (kind === 'trip_started') return { title: 'Bus has started', body: 'Tap to follow the bus live.' };
-  if (kind === 'trip_ended') return { title: 'Trip completed', body: 'The bus has finished this trip.' };
+// lang: the guardian's chosen language, read at send time (English until they choose).
+export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs = 0, lang: Lang = 'en'): { title: string; body: string } {
+  const t = translator(lang);
+  if (kind === 'trip_started') return { title: t('push.started'), body: t('push.followLive') };
+  if (kind === 'trip_ended') return { title: t('push.ended'), body: t('push.endedBody') };
   if (kind === 'student_boarded' || kind === 'student_dropped') {
-    const at = typeof data.at === 'number' ? `At ${clock(data.at)}.` : '';
+    const at = typeof data.at === 'number' ? t('push.at', { time: clock(data.at, lang) }) + ' ' : '';
     return kind === 'student_boarded'
-      ? { title: 'Your child boarded the bus', body: `${at} Tap to follow live.`.trim() }
-      : { title: 'Your child got off the bus', body: `${at} Marked by the bus crew.`.trim() };
+      ? { title: t('push.boarded'), body: at + t('push.tapLive') }
+      : { title: t('push.dropped'), body: at + t('push.byCrew') };
   }
-  const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : 'your stop';
+  const stop = typeof data.stopName === 'string' && data.stopName ? data.stopName : t('push.yourStop');
   const raw = typeof data.etaMinutes === 'number' ? data.etaMinutes - Math.floor(ageMs / 60_000) : null;
-  if (raw === null || raw < 1) return { title: `Bus is almost at ${stop}`, body: 'Tap to follow live.' };
-  if (raw >= 15) {
-    return { title: `Bus is roughly ${Math.round(raw / 5) * 5} min from ${stop}`, body: 'We will alert you again when it is close.' };
-  }
-  return { title: `Bus is about ${raw} min from ${stop}`, body: 'Tap to follow live.' };
+  if (raw === null || raw < 1) return { title: t('push.almost', { stop }), body: t('push.tapLive') };
+  if (raw >= 15) return { title: t('push.roughly', { n: Math.round(raw / 5) * 5, stop }), body: t('push.again') };
+  return { title: t('push.about', { n: raw, stop }), body: t('push.tapLive') };
 }
 export const CHUNK = 100;
 export const MAX_ATTEMPTS = 6;
@@ -155,14 +156,16 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
        SELECT 1 FROM push_tokens p WHERE p.token = d.token AND p.user_id = d.user_id)`,
   );
   result.expired = (expired.rowCount ?? 0) + (moved.rowCount ?? 0);
-  const { rows: claimed } = await pool.query<{ id: string; token: string; data: Record<string, unknown>; attempts: number; kind: OutboxKind; age_ms: string }>(
+  const { rows: claimed } = await pool.query<{ id: string; token: string; data: Record<string, unknown>; attempts: number; kind: OutboxKind; age_ms: string; language: string | null }>(
     `UPDATE notification_deliveries d SET locked_until = now() + make_interval(secs => $2), attempts = d.attempts + 1
      FROM notification_outbox o
      WHERE d.outbox_id = o.id AND d.id IN (
        SELECT id FROM notification_deliveries
        WHERE status = 'pending' AND next_attempt_at <= now() AND (locked_until IS NULL OR locked_until < now())
        ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-     RETURNING d.id, d.token, d.data, d.attempts, o.kind, (extract(epoch FROM (now() - o.created_at)) * 1000)::bigint AS age_ms`,
+     RETURNING d.id, d.token, d.data, d.attempts, o.kind, (extract(epoch FROM (now() - o.created_at)) * 1000)::bigint AS age_ms,
+       -- Read at send time, so a language chosen after the event still applies.
+       (SELECT gp.language FROM guardian_alert_preferences gp WHERE gp.school_id = o.school_id AND gp.guardian_id = d.user_id) AS language`,
     [CHUNK, LEASE_SECONDS],
   );
   if (!claimed.length) return result;
@@ -181,7 +184,7 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
 
   let tickets: PushResult[];
   try {
-    tickets = await notifier.send(claimed.map(d => ({ to: d.token, ...copyFor(d.kind, d.data, Number(d.age_ms)), data: d.data })));
+    tickets = await notifier.send(claimed.map(d => ({ to: d.token, ...copyFor(d.kind, d.data, Number(d.age_ms), isLang(d.language) ? d.language : 'en'), data: d.data })));
   } catch (error) {
     await retry(claimed.map(d => d.id), claimed.map(d => d.attempts), String(error));
     return result;

@@ -2,6 +2,7 @@
 // Identity is pluggable: an AuthAdapter turns a session into request headers. Swapping the
 // identity provider (Clerk today; Zitadel, Keycloak or Better Auth later) means writing one
 // new adapter. Nothing else changes.
+import type { Lang } from '../../i18n/src/index.ts';
 export type Role = 'dispatcher' | 'crew' | 'guardian';
 export type Session = { school: string; user: string; role: Role };
 export type TripStatus = 'scheduled' | 'active' | 'completed';
@@ -35,7 +36,8 @@ export type Mark = { studentId: string; kind: MarkKind; recordedAt: number; clie
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
 export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
-export type AlertPreferences = { leadMinutes: number; options: number[]; default: number };
+// language: null until the guardian has chosen one (the app then asks once).
+export type AlertPreferences = { leadMinutes: number; options: number[]; default: number; language: Lang | null };
 export type RouteStop = { id: string; name: string; lat: number; lng: number };
 export type Route = { id: string; name: string; version: number; stops: RouteStop[] };
 export type StopAssignment = { studentId: string; stopId: string };
@@ -120,6 +122,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       json<{ revoked: boolean }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}/devices/${encodeURIComponent(deviceId)}/revoke`, 'POST'),
     getAlertPreferences: (s: Session) => json<AlertPreferences>(s, '/v1/alert-preferences'),
     setAlertPreferences: (s: Session, leadMinutes: number) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { leadMinutes }),
+    setLanguage: (s: Session, language: Lang) => json<AlertPreferences>(s, '/v1/alert-preferences', 'PUT', { language }),
     // Routes (dispatcher edits; crew reads). Edits send the loaded version; 409 means reload.
     listRoutes: async (s: Session) => (await json<{ routes: Route[] }>(s, '/v1/routes')).routes,
     putRoute: async (s: Session, routeId: string, edit: RouteEdit) =>
