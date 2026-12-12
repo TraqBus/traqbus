@@ -4,6 +4,7 @@ import { listRoster, listTrips, publishTrip, type Identity, type Route, type Stu
 import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
+import { ImportPanel } from './ImportPanel.tsx';
 
 const STATUS_LABEL: Record<TripRow['status'], string> = {
   scheduled: 'Scheduled',
@@ -33,6 +34,7 @@ export function App() {
   const tracked = vehicles.filter(hasActiveDevice);
   const [roster, setRoster] = useState<Student[]>([]);
   const [rosterNote, setRosterNote] = useState('');
+  const [rosterVersion, setRosterVersion] = useState(0);
   useEffect(() => {
     let live = true;
     listRoster(identity).then(
@@ -40,7 +42,7 @@ export function App() {
       () => { if (live) { setRoster([]); setRosterNote('Could not load the student list; assignments are unavailable.'); } },
     );
     return () => { live = false; };
-  }, [identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [identity.school, identity.user, identity.role, rosterVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onPublish(event: FormEvent) {
     event.preventDefault();
@@ -153,6 +155,7 @@ export function App() {
         if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');
       }} />
       <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
+      <ImportPanel identity={identity} onImported={() => setRosterVersion(v => v + 1)} />
       <CardsPanel students={roster} />
     </main>
   );

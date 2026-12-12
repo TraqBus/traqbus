@@ -20,6 +20,10 @@ GRANT DELETE ON device_events TO traqbus_runtime; -- health purge only (kind = '
 GRANT SELECT, INSERT, DELETE ON gateway_captures TO traqbus_runtime;
 GRANT USAGE ON SEQUENCE device_events_id_seq, gateway_captures_id_seq TO traqbus_runtime;
 GRANT SELECT, INSERT ON attendance_events TO traqbus_runtime;
+-- Roster import (ADR 0013): add students (never delete or renumber them) and their guardian phones.
+GRANT INSERT (school_id, id, roster_number) ON students TO traqbus_runtime;
+GRANT UPDATE (roster_key) ON schools TO traqbus_runtime;
+GRANT SELECT, INSERT, DELETE ON guardian_contacts TO traqbus_runtime;
 GRANT USAGE ON SEQUENCE attendance_events_id_seq TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON push_tokens TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE ON notification_outbox, notification_deliveries TO traqbus_runtime;

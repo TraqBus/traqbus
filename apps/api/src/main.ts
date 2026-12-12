@@ -13,6 +13,7 @@ import { respond } from './trips/http.ts';
 import { routeHttp, routeStore } from './routes/routes.ts';
 import { fleetHttp, fleetStore } from './devices/fleet.ts';
 import { ATTENDANCE_PATH, attendanceHttp, attendanceStore } from './trips/attendance.ts';
+import { rosterImport, rosterImportHttp } from './roster/import.ts';
 import { alertPreferencesHttp } from './notifications/preferences.ts';
 
 const { Pool } = pg;
@@ -71,6 +72,7 @@ export function buildServer(env: Env) {
   const reportError = (error: unknown) => log('error', { msg: 'unhandled', error: String(error) });
   const trips = tripHttp(store, authenticate, reportError);
   const attendance = attendanceHttp(attendanceStore(pool), authenticate, reportError);
+  const roster = rosterImportHttp(rosterImport(pool), authenticate, reportError);
   // Devices authenticate with their own secret, so they are routed before user auth.
   const devices = deviceIngestHttp(deviceStore(pool), reportError);
   const pushTokens = pushTokenHttp(pool, authenticate, reportError);
@@ -97,6 +99,7 @@ export function buildServer(env: Env) {
     if (path === '/v1/routes' || path.startsWith('/v1/routes/')) return routes(request);
     if (path === '/v1/vehicles' || path.startsWith('/v1/vehicles/')) return fleet(request);
     if (ATTENDANCE_PATH.test(path)) return attendance(request);
+    if (path === '/v1/roster/import') return roster(request);
     // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
     if (path === '/v1/me') {
       if (request.method !== 'GET') return respond(405, { error: 'Method not allowed' });

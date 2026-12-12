@@ -821,6 +821,51 @@ paths:
           $ref: '#/components/responses/Error403'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/roster/import:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    post:
+      operationId: importRoster
+      summary: Preview or apply a roster CSV (dispatcher, ADR 0013)
+      description: >-
+        Columns (case-insensitive): the student key is the admission number column when present (aliases adm no,
+        sr no, scholar number); otherwise class, section and roll number together (key "6-A-12"; roll alone only
+        without a class column). Optional
+        route and stop pairs (route, stop, route 2, stop 2) naming existing routes and stops, and up to two
+        phone columns (phone, mobile, parent phone, guardian phone 2); a number that is not an Indian mobile is
+        skipped with a warning. Route and stop names match ignoring case and punctuation. Students are matched by key,
+        added with an opaque id, and never deleted. With apply false nothing is written. With apply true the
+        file is planned again against the current roster and applied in one transaction only if no row
+        has an error and the plan still matches the preview (planHash). A blank or unusable phone cell keeps
+        the student's contacts; listed numbers replace them. Students missing from the file are counted in
+        notInFile. At most 5000 rows, 32 columns, 2 MB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: { type: string, description: The CSV file text (UTF-8). }
+                apply: { type: boolean, default: false }
+                planHash: { type: string, pattern: '^[0-9a-f]{64}$', description: Required with apply true. The planHash from the preview; 409 if the plan changed since. }
+      responses:
+        '200':
+          description: The row-by-row report, and whether it was applied.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RosterImportReport' }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
 components:
   securitySchemes:
     BearerAuth:
@@ -866,6 +911,32 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    RosterImportReport:
+      type: object
+      required: [rows, summary, notInFile, phonesRemoved, applied, planHash]
+      properties:
+        applied: { type: boolean }
+        planHash: { type: string, description: Fingerprint of this report; send it back to apply. }
+        keyType: { type: string, enum: [admission, class_roll, roll], description: How this file identifies students. The school's first import fixes it; a file with another key type is refused (fileError). }
+        phonesRemoved: { type: integer, description: Existing guardian phones that listed numbers will replace. }
+        fileError: { type: string, description: A problem with the whole file (no rows planned). }
+        notInFile: { type: integer, description: Students in Traqbus whose roll number is not in the file (never deleted). }
+        summary:
+          type: object
+          required: [create, update, unchanged, error]
+          properties: { create: { type: integer }, update: { type: integer }, unchanged: { type: integer }, error: { type: integer } }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [line, roll, action, errors, warnings, changes]
+            properties:
+              line: { type: integer, description: Line number in the file (the header is line 1). }
+              roll: { type: string, description: "The student's key: admission number, or class-section-roll." }
+              action: { type: string, enum: [create, update, unchanged, error] }
+              errors: { type: array, items: { type: string } }
+              warnings: { type: array, items: { type: string }, description: Skipped values; the row still imports. }
+              changes: { type: array, items: { type: string } }
     AttendanceState:
       type: string
       nullable: true

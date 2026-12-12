@@ -16,3 +16,4 @@ Append each new decision here with its status. An accepted ADR records who appro
 - [ADR 0010 · Routes, stops, ETA and bus-near alerts](0010-routes-eta.md) · approved 2026-12-09; straight-line stop path with detour factor, guardian-chosen alert lead (default 10 min) or 800 m closing geofence.
 - [ADR 0011 · Panic button response](0011-panic-response.md) · proposed 2026-12-09, awaiting HoE; who is alerted, acknowledgement and escalation, resolution.
 - [ADR 0012 · Boarding and drop-off marks](0012-boarding.md) · proposed 2026-12-09; crew-only append-only marks with offline queue, guardian push on change to boarded or dropped, absent not pushed yet.
+- [ADR 0013 · Roster CSV import](0013-roster-import.md) · proposed 2026-12-12; preview then all-or-nothing apply, matched by roll number, never deletes, guardian phones kept as contacts for invitations.
