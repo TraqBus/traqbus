@@ -57,7 +57,12 @@ export async function checkPanic(trip: ActiveTrip, now = Date.now()): Promise<vo
   try {
     const saved = await loadSetting('lang');
     const lang: Lang = isLang(saved) ? saved : 'en';
-    await notifyNew(await api.crewIncidents(crewSession(trip.school, trip.user)), lang);
+    // A stalled network must not hold the location task: give up after 8 s, retry next time.
+    const list = await Promise.race([
+      api.crewIncidents(crewSession(trip.school, trip.user)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 8_000)),
+    ]);
+    await notifyNew(list, lang);
   } catch {
     // Offline or signed out: the next check retries.
   }

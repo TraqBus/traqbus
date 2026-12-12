@@ -49,7 +49,8 @@ Give this to the school in writing before the first trip, and get it acknowledge
 
 Before go-live, verify the crew alert on a pilot crew phone (Android 13 or later). Start a trip,
 lock the screen, and send a panic with scripts/ais140-sim.mjs. A notification must appear within
-30 seconds. Try with Do Not Disturb both off and on, and record the result.
+30 seconds. Try it with the phone moving and with it standing still, and with Do Not Disturb
+both off and on. Record the results.
 
 Before go-live, run a dry press at the pilot school during a morning trip without warning the
 office, once with the app in front and once with it in a background tab. Time how long it takes
