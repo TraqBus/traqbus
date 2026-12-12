@@ -79,7 +79,7 @@ describe('Crew console', () => {
     expect(screen.queryByRole('alert', { name: /Panic/ })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
     const alert = await screen.findByRole('alert', { name: 'Panic button pressed on this bus' });
-    expect(alert.textContent).toContain('The school office has not responded yet.');
+    expect(alert.textContent).toContain('The school office has not seen it yet.');
     expect(screen.getByRole('link', { name: 'Call 112' }).getAttribute('href')).toBe('tel:112');
     await userEvent.selectOptions(screen.getByLabelText('Language'), 'hi');
     expect(screen.getByRole('alert', { name: 'इस बस में पैनिक बटन दबाया गया' })).toBeTruthy();

@@ -98,3 +98,14 @@ Open for the Head of Engineering:
 - A vehicle gets a new incident after 10 idle minutes, even if the older one is still open. The
   alternative is one unresolved incident per vehicle.
 - Crew contact data for the alert (new staff personal data), tracked in an issue.
+
+Open for the Head of Engineering (from the first-principles review of the crew alert, PR #174):
+- A child may press the button because of the driver or attendant. The crew alert tells that
+  person within 15 seconds. Options:
+  - (a) Keep the approved rule: the crew are alerted at once.
+  - (b) Alert the crew only after a dispatcher acknowledges, so the school office has seen it
+    first.
+  - (c) Alert the crew after a short delay.
+  PR #174 implements (a) and is held unmerged until this is decided.
+- Only the trip's crew_id user is alerted (usually one phone). If the driver holds that phone,
+  the attendant may never see it. The copy now opens with "If you are driving, stop safely first".
