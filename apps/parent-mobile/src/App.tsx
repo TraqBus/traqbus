@@ -8,7 +8,7 @@ import { api, guardianSession, MAP_STYLE } from './api.ts';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
 import { ageText, effectiveFreshness, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
-import { attendanceLine, errorMsg, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { attendanceLine, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Lang, type Msg } from '../../../packages/i18n/src/index.ts';
 import { LangProvider, useLang } from './lang.tsx';
 
@@ -174,7 +174,14 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
       </SafeAreaView>
       <View style={styles.sheet}>
         <View style={styles.sheetHandle} />
-        {f && (
+        {/* A cancelled trip, or one running late (ADR 0015). */}
+        {snapshot && exceptionLines(snapshot, lang) && (
+          <View accessibilityLiveRegion="polite" style={[styles.exception, { borderColor: snapshot.status === 'cancelled' ? color.danger : color.warn }]}>
+            <Text style={[styles.status, { color: snapshot.status === 'cancelled' ? color.danger : color.warn }]}>{exceptionLines(snapshot, lang)!.title}</Text>
+            <Text style={styles.muted}>{exceptionLines(snapshot, lang)!.detail}</Text>
+          </View>
+        )}
+        {f && snapshot?.status !== 'cancelled' && (
           <View style={styles.row}>
             <View style={[styles.dot, { backgroundColor: tone }]} />
             <Text accessibilityLiveRegion="polite" style={[styles.status, { color: tone }]}>{t(f.label)}</Text>
@@ -185,7 +192,7 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
           const line = stopLine(snapshot, fetchedAt, now, lang);
           return line ? <Text accessibilityLiveRegion="polite" style={styles.stop}>{line}</Text> : null;
         }}</Age>}
-        {snapshot && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{age => <Text style={styles.muted}>{age ?? (snapshot.status === 'completed' ? t('trip.finished') : t('trip.notifyStart'))}</Text>}</Age>}
+        {snapshot && snapshot.status !== 'cancelled' && <Age snapshot={snapshot} fetchedAt={fetchedAt}>{age => <Text style={styles.muted}>{age ?? (snapshot.status === 'completed' ? t('trip.finished') : t('trip.notifyStart'))}</Text>}</Age>}
         {freshness === 'stale' && <Text style={[styles.muted, { color: color.warn }]}>{t('trip.stale')}</Text>}
         {point && <Text style={styles.source}>{t(point.source === 'device' ? 'source.device' : 'source.phone')}</Text>}
         {error && <Text accessibilityRole="alert" style={styles.error}>{t(error.key, error.vars)}</Text>}
@@ -350,6 +357,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space(1) },
   dot: { width: 10, height: 10, borderRadius: 5 },
   status: { fontSize: type.title, fontWeight: '800' },
+  exception: { borderWidth: 1, borderRadius: radius.md, padding: space(1.5), marginBottom: space(1), gap: 4 },
   source: { color: color.muted, fontSize: 12, marginTop: space(1) },
   stop: { color: color.text, fontSize: type.body, fontWeight: '700', marginTop: space(0.5) },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space(1) },

@@ -2,7 +2,7 @@ import { SchoolPicker, useActiveSchool, useReloadSchools } from './auth-gate.tsx
 import { ClaimForm } from './claim.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
-import { attendanceLine, CLIENT_STALE_MS, errorMsg, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { attendanceLine, CLIENT_STALE_MS, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
 
@@ -215,10 +215,13 @@ export function App() {
         {view === 'no-trip' && <p>{t('trip.noneOn', { date: serviceDate })}</p>}
         {view && view !== 'no-trip' && (
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
-            <p style={{ margin: 0, fontWeight: 600, color: FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].color }}>
-              {t(FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label)}
-            </p>
-            <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t(`trip.${view.snapshot.status}`)}</p>
+            <Exception lines={exceptionLines(view.snapshot, lang)} cancelled={view.snapshot.status === 'cancelled'} />
+            {view.snapshot.status !== 'cancelled' && <>
+              <p style={{ margin: 0, fontWeight: 600, color: FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].color }}>
+                {t(FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label)}
+              </p>
+              <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t(`trip.${view.snapshot.status}`)}</p>
+            </>}
             <StopLine text={attendanceLine(view.snapshot, lang)} />
             <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt), lang)} />
             {view.snapshot.latest && view.snapshot.freshness !== 'completed' && (
@@ -230,5 +233,16 @@ export function App() {
         )}
       </section>
     </main>
+  );
+}
+
+// A cancelled trip, or one running late (ADR 0015), above the live status.
+function Exception({ lines, cancelled }: { lines: { title: string; detail: string } | null; cancelled: boolean }) {
+  if (!lines) return null;
+  return (
+    <div style={{ background: cancelled ? '#fee2e2' : '#fef3c7', color: cancelled ? '#991b1b' : '#92400e', borderRadius: 8, padding: '8px 12px', marginBottom: 8 }}>
+      <p style={{ margin: 0, fontWeight: 700 }}>{lines.title}</p>
+      <p style={{ margin: '4px 0 0' }}>{lines.detail}</p>
+    </div>
   );
 }
