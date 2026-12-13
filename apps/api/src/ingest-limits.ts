@@ -9,7 +9,10 @@ export type BudgetKind = 'crew' | 'trip' | 'device' | 'guardian';
 // 5 per second: a phone back from 30 minutes offline (about 360 fixes) catches up in about a
 // minute. Devices and guardian polling stay at 1 per second.
 export const BUDGETS: Record<BudgetKind, { burst: number; stepSeconds: number }> = {
-  crew: { burst: 120, stepSeconds: 0.2 },
+  // The crew budget is checked before the body is read (it guards the login against floods of
+  // requests that never reach a trip), so resends of stored fixes do spend it. It is twice the trip
+  // budget, so for a real trip the trip budget, which only new fixes spend, is the one that binds.
+  crew: { burst: 240, stepSeconds: 0.1 },
   trip: { burst: 120, stepSeconds: 0.2 },
   device: { burst: 30, stepSeconds: 1 },
   guardian: { burst: 30, stepSeconds: 1 },

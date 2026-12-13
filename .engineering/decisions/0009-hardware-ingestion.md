@@ -52,7 +52,8 @@ Open:
 
 1. **Replay after an outage.** Fixes are sent one per request. Crew phone budgets (per trip and per
    crew login) were therefore set to a burst of 120, then 5 per second, so a phone back from 30
-   minutes offline (about 360 fixes) catches up in about a minute. Devices and guardian polling stay
+   minutes offline (about 360 fixes) catches up in about a minute. The per-login crew budget is twice that
+   (burst 240, 10 per second) so resends of stored fixes, which spend it, never bind. Devices and guardian polling stay
    at a burst of 30, then 1 per second. Confirm the numbers; a batch fixes endpoint (#11) would remove
    the need. No load evidence yet for the extra write per request.
 2. **Panic storage is unbounded.** Emergencies are unique per unit and GPS time, but a spoofed
