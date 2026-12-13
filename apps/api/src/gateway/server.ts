@@ -202,7 +202,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         capture({ remote, imei: parsed.kind === 'ignored' ? bound?.imei ?? null : parsed.imei ?? bound?.imei ?? null, packet,
           outcome: parsed.kind === 'ignored' ? `ignored: ${parsed.reason}` : parsed.kind });
         if (parsed.kind === 'ignored') { drop(parsed.reason); continue; }
-        let panic = parsed.kind === 'emergency' || (parsed.kind === 'location' && parsed.emergency);
+        const panic = parsed.kind === 'emergency' || (parsed.kind === 'location' && parsed.emergency);
         if (panic && parsed.live) onEvent({ msg: 'emergency received', imei: parsed.imei, remote });
         // A unit without a GPS fix still logs in and sends health packets: bind on those too,
         // so it is not disconnected in a loop while it waits for satellites.
@@ -253,11 +253,12 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         // evidence); only a live one is an alarm, raised before the database write.
         // A replayed (buffered) panic is evidence, not an alarm: cap how many a connection may store
         // per minute so a spoofed IMEI cannot fill the undeletable emergency log. Live panics always pass.
+        let storePanic = panic;
         if (panic && !parsed.live) {
           if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
-          if (++window.panic > maxBufferedPanicsPerMinute) { drop('panic rate limit'); if (parsed.kind === 'emergency') continue; panic = false; }
+          if (++window.panic > maxBufferedPanicsPerMinute) { drop('panic rate limit'); storePanic = false; }
         }
-        if (panic) {
+        if (storePanic) {
           if (parsed.live) onEvent({ msg: 'emergency', imei: bound.imei, ...bound.device, capturedAt: parsed.capturedAt });
           const savedPanic = await saveEvent({ kind: 'emergency', capturedAt: parsed.capturedAt, live: parsed.live,
             latitude: parsed.kind === 'location' ? parsed.latitude : null, longitude: parsed.kind === 'location' ? parsed.longitude : null,
@@ -266,6 +267,8 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
           if (savedPanic) ack('emergency');
           if (parsed.kind === 'emergency') continue;
         }
+        // A bare emergency packet carries no position; whether stored or capped it ends here.
+        if (parsed.kind === 'emergency') continue;
         const position = { capturedAt: parsed.capturedAt, latitude: parsed.latitude, longitude: parsed.longitude };
         if (!isValidPosition(position, now())) { drop('invalid position'); continue; }
         if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
