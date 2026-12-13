@@ -26,3 +26,21 @@ export function expiryStatus(expiry: string | null | undefined, today: string, p
 export function indiaToday(now = Date.now()): string {
   return new Date(now + 330 * 60_000).toISOString().slice(0, 10);
 }
+
+// Monthly report (#128). Document statuses are as on the last day of the month.
+export type PanicOutcomes = { open: number; genuine: number; accidental: number; test: number };
+export type ReportVehicle = {
+  vehicleId: string; registration: string; tripsRun: number; distanceKm: number | null;
+  overSpeedEvents: number | null; maxSpeedKmh: number | null; panic: PanicOutcomes;
+  documents: Record<DocumentKind, ExpiryStatus>; driverLicence: ExpiryStatus; driver: string | null; attendant: string | null;
+};
+export type MonthlyReport = {
+  schoolId: string; month: string; monthEnd: string; speedLimitKmh: number; generatedAt: string;
+  tripsWithoutBus: number; vehicles: ReportVehicle[];
+};
+
+// The month before the given India day (YYYY-MM-DD), as YYYY-MM: the report most often wanted.
+export function previousMonth(today: string): string {
+  const [y, m] = today.split('-').map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}

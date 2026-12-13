@@ -2,7 +2,7 @@
 // names, every cell quoted, and cells that Excel would read as a formula, or whose leading zero
 // it would drop, are kept as text with a leading apostrophe. Column names are the file format and
 // stay English.
-import { DOCUMENT_KINDS, expiryStatus, type StaffRecord, type VehicleProfile } from '../../../packages/api-client/src/compliance.ts';
+import { DOCUMENT_KINDS, expiryStatus, type MonthlyReport, type StaffRecord, type VehicleProfile } from '../../../packages/api-client/src/compliance.ts';
 
 type Cell = string | number | null | undefined;
 
@@ -41,4 +41,14 @@ export function profileRows(vehicles: VehicleProfile[], today: string): Cell[][]
     }),
     ...staffCells(v.driver), ...staffCells(v.attendant),
   ])];
+}
+
+// The monthly report (#128): one row per bus, every document status at month end.
+export function reportRows(report: MonthlyReport): Cell[][] {
+  const header = ['month', 'registration', 'trips_run', 'distance_km', 'over_speed_events', `speed_limit_kmh`, 'max_speed_kmh',
+    'panic_open', 'panic_genuine', 'panic_accidental', 'panic_test',
+    ...DOCUMENT_KINDS.map(k => `${k}_status`), 'driver', 'driver_licence_status', 'attendant'];
+  return [header, ...report.vehicles.map(v => [report.month, v.registration, v.tripsRun, v.distanceKm, v.overSpeedEvents, report.speedLimitKmh, v.maxSpeedKmh,
+    v.panic.open, v.panic.genuine, v.panic.accidental, v.panic.test,
+    ...DOCUMENT_KINDS.map(k => v.documents[k]), v.driver, v.driverLicence, v.attendant])];
 }

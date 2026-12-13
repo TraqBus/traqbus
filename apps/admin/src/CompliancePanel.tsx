@@ -1,13 +1,13 @@
 // Compliance (#99, ADR 0015). A table of every bus with its documents, driver and attendant:
 // red when expired, amber when it expires within 30 days, with the status in words too so it
 // does not rely on colour. Each save is a new revision on the server. CSV export for the school's
-// own records or an inspector.
+// own records or an inspector. Below it, the monthly report (#128) to download or print on A4.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { DOCUMENT_KINDS, expiryStatus, indiaToday, type ExpiryStatus } from '../../../packages/api-client/src/compliance.ts';
+import { DOCUMENT_KINDS, expiryStatus, indiaToday, previousMonth, type ExpiryStatus, type MonthlyReport, type ReportVehicle } from '../../../packages/api-client/src/compliance.ts';
 import { locale, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { AdminKey } from '../../../packages/i18n/src/admin.ts';
-import { listCompliance, saveCompliance, setSpeedLimit, type ComplianceProfile, type DocumentKind, type Identity, type StaffRecord, type VehicleProfile } from './api.ts';
-import { downloadCsv, profileRows } from './compliance-export.ts';
+import { complianceReport, listCompliance, saveCompliance, setSpeedLimit, type ComplianceProfile, type DocumentKind, type Identity, type StaffRecord, type VehicleProfile } from './api.ts';
+import { downloadCsv, profileRows, reportRows } from './compliance-export.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
 
@@ -241,6 +241,122 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
           <button type="submit">{t('compliance.speedSave')}</button>
         </form>
       )}
+      {vehicles !== null && vehicles.length > 0 && <ReportSection identity={identity} />}
     </section>
+  );
+}
+
+// Print shows only the report, on A4, with table headers repeated on each page.
+const PRINT_CSS = `
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  body * { visibility: hidden; }
+  .traqbus-print, .traqbus-print * { visibility: visible; }
+  .traqbus-print { position: absolute; left: 0; top: 0; width: 100%; font: 10pt/1.3 system-ui, sans-serif; color: #000; }
+  .traqbus-print .no-print { display: none !important; }
+  .traqbus-print table { width: 100%; border-collapse: collapse; }
+  .traqbus-print th, .traqbus-print td { border: 1px solid #000 !important; padding: 3px 4px; background: none !important; color: #000 !important; }
+  .traqbus-print thead { display: table-header-group; }
+  .traqbus-print tr { break-inside: avoid; }
+}`;
+
+export function documentSummary(v: ReportVehicle, t: ReturnType<typeof useLang>['t']): string {
+  const names = (status: ExpiryStatus) => DOCUMENT_KINDS.filter(k => v.documents[k] === status).map(k => t(`compliance.doc.${k}`)).join(', ');
+  const parts = (['expired', 'expiring', 'missing'] as const).filter(s => names(s)).map(s => t(`report.docs.${s}`, { list: names(s) }));
+  return parts.length ? parts.join('. ') : t('report.docs.ok');
+}
+
+function ReportSection({ identity }: { identity: Identity }) {
+  const { t, lang } = useLang();
+  const [month, setMonth] = useState(() => previousMonth(indiaToday()));
+  const [report, setReport] = useState<MonthlyReport | null>(null);
+  const [error, setError] = useState<Msg | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function show_(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      setReport(await complianceReport(identity, month));
+    } catch (e) {
+      setReport(null);
+      setError(errorMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const monthName = (m: string) => {
+    const [y, mo] = m.split('-').map(Number);
+    return new Date(y, mo - 1, 1).toLocaleDateString(locale(lang), { month: 'long', year: 'numeric' });
+  };
+  const cell = { border: '1px solid #e5e7eb', padding: 4, verticalAlign: 'top' as const };
+  const panicText = (p: ReportVehicle['panic']) => {
+    const total = p.open + p.genuine + p.accidental + p.test;
+    return total ? t('report.panic.summary', { total, ...p }) : t('report.panic.none');
+  };
+
+  return (
+    <div style={{ marginTop: 24 }}>
+      <style>{PRINT_CSS}</style>
+      <h3>{t('report.title')}</h3>
+      <p style={{ color: '#6b7280', margin: '4px 0' }}>{t('report.intro')}</p>
+      <form onSubmit={e => void show_(e)}>
+        <label>{t('report.month')}{' '}
+          <input type="month" value={month} required onChange={e => setMonth(e.target.value)} />
+        </label>{' '}
+        <button type="submit" disabled={busy || !month}>{t('report.show')}</button>
+      </form>
+      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{error ? `${t('report.loadFailed')} ${show(t, error)}` : ''}</p>
+      {report && (
+        <div className="traqbus-print">
+          <p className="no-print">
+            <button type="button" onClick={() => downloadCsv(`traqbus-report-${report.month}.csv`, reportRows(report))}>{t('report.export')}</button>{' '}
+            <button type="button" onClick={() => globalThis.print?.()}>{t('report.print')}</button>
+          </p>
+          <h4 style={{ margin: '8px 0 4px' }}>{t('report.heading', { month: monthName(report.month) })}</h4>
+          <p style={{ margin: '0 0 8px' }}>{t('report.meta', { school: report.schoolId, limit: report.speedLimitKmh,
+            date: formatDate(report.monthEnd, lang), generated: new Date(report.generatedAt).toLocaleString(locale(lang)) })}</p>
+          {report.tripsWithoutBus > 0 && <p>{t('report.withoutBus', { n: report.tripsWithoutBus })}</p>}
+          {report.vehicles.length === 0 ? <p>{t('report.empty')}</p> : (
+            <table style={{ borderCollapse: 'collapse', fontSize: 13 }}>
+              <thead>
+                <tr>
+                  <th style={cell}>{t('compliance.col.bus')}</th>
+                  <th style={cell}>{t('report.col.trips')}</th>
+                  <th style={cell}>{t('report.col.distance')}</th>
+                  <th style={cell}>{t('report.col.overSpeed')}</th>
+                  <th style={cell}>{t('report.col.panic')}</th>
+                  <th style={cell}>{t('report.col.documents')}</th>
+                  <th style={cell}>{t('report.col.licence')}</th>
+                  <th style={cell}>{t('report.col.staff')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.vehicles.map(v => {
+                  const docs = documentSummary(v, t);
+                  const worst: ExpiryStatus = DOCUMENT_KINDS.some(k => v.documents[k] === 'expired') ? 'expired'
+                    : DOCUMENT_KINDS.some(k => v.documents[k] === 'expiring') ? 'expiring' : 'valid';
+                  return (
+                    <tr key={v.vehicleId}>
+                      <th scope="row" style={cell}>{v.registration}</th>
+                      <td style={cell}>{v.tripsRun}</td>
+                      <td style={cell}>{v.distanceKm ?? '-'}</td>
+                      <td style={cell}>{v.overSpeedEvents === null ? t('report.noSpeed') : t('report.maxSpeed', { n: v.overSpeedEvents, max: v.maxSpeedKmh ?? 0 })}</td>
+                      <td style={cell}>{panicText(v.panic)}</td>
+                      <td style={{ ...cell, ...TONE[worst] }}>{docs}</td>
+                      <td style={{ ...cell, ...TONE[v.driverLicence] }}>{t(`compliance.status.${v.driverLicence}`, { date: '' }).trim()}</td>
+                      <td style={cell}>{[v.driver, v.attendant].filter(Boolean).join(', ') || t('compliance.staff.none')}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          <p style={{ color: '#6b7280', fontSize: 12 }}>{t('report.notes')}</p>
+        </div>
+      )}
+    </div>
   );
 }

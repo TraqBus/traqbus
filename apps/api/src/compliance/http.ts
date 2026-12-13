@@ -1,17 +1,18 @@
-// Compliance routes for school dispatchers (ADR 0015): per-bus profiles (#99) and the school's
-// over-speed limit.
+// Compliance routes for school dispatchers (ADR 0015): per-bus profiles (#99), the school's
+// over-speed limit and the monthly report (#128).
 import type { Authenticate } from '../auth.ts';
 import { readBody, respond } from '../trips/http.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import { isId } from '../trips/validation.ts';
 import { parseProfile, requireDispatcher, type ProfileStore } from './profiles.ts';
+import type { ReportStore } from './report.ts';
 
-export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings)|\/vehicles\/([^/]+))?$/;
+export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings|report)|\/vehicles\/([^/]+))?$/;
 
-export type ComplianceDeps = { profiles: ProfileStore };
+export type ComplianceDeps = { profiles: ProfileStore; report: ReportStore };
 
 export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate, reportError: (error: unknown) => void) {
-  const { profiles } = deps;
+  const { profiles, report } = deps;
   return async (request: Request): Promise<Response> => {
     try {
       const actor = await authenticate(request);
@@ -22,6 +23,10 @@ export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate,
       const [, settings, vehicleId] = m;
       const method = request.method;
 
+      if (settings === 'report') {
+        if (method !== 'GET') return respond(405, { error: 'Method not allowed' });
+        return respond(200, await report.monthly(actor, new URL(request.url).searchParams.get('month') ?? ''));
+      }
       if (settings) {
         if (method !== 'PUT') return respond(405, { error: 'Method not allowed' });
         const { speedLimitKmh } = await readBody(request);

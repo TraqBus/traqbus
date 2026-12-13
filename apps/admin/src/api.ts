@@ -56,5 +56,7 @@ export const loadMemberships = async () =>
 export const listCompliance = (id: Identity) => client.listCompliance(id);
 export const saveCompliance = (id: Identity, vehicleId: string, profile: ComplianceProfile) => client.saveCompliance(id, vehicleId, profile);
 export const setSpeedLimit = (id: Identity, speedLimitKmh: number) => client.setSpeedLimit(id, speedLimitKmh);
+export const complianceReport = (id: Identity, month: string) => client.complianceReport(id, month);
+export type { MonthlyReport, ReportVehicle } from '../../../packages/api-client/src/compliance.ts';
 export type { ComplianceDocument, ComplianceProfile, DocumentKind, StaffRecord, VehicleProfile } from '../../../packages/api-client/src/compliance.ts';
 import type { ComplianceProfile } from '../../../packages/api-client/src/compliance.ts';

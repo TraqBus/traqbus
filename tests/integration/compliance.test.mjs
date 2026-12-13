@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { fixtureAuthenticate } from '../../apps/api/src/auth.ts';
 import { complianceHttp } from '../../apps/api/src/compliance/http.ts';
 import { profileStore } from '../../apps/api/src/compliance/profiles.ts';
+import { reportStore } from '../../apps/api/src/compliance/report.ts';
 import { runtimeSchema } from '../helpers/runtime-schema.mjs';
 
 async function school(t) {
@@ -28,7 +29,7 @@ const fitness = { kind: 'fitness', number: 'FC-1', issueDate: '2026-01-10', expi
 
 test('compliance profiles: save revisions, list, clear; dispatcher of the school only; kept', async t => {
   const { setup, pool } = await school(t);
-  const call = caller(complianceHttp({ profiles: profileStore(pool) }, fixtureAuthenticate(pool), error => { throw error; }));
+  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool) }, fixtureAuthenticate(pool), error => { throw error; }));
   const disp = (m, p, b) => call('disp', 's1', 'dispatcher', m, p, b);
 
   let list = await disp('GET', '/v1/compliance');
@@ -91,4 +92,74 @@ test('compliance profiles: save revisions, list, clear; dispatcher of the school
   list = await disp('GET', '/v1/compliance');
   assert.equal(list.body.speedLimitKmh, 50);
   assert.equal((await call('disp2', 's2', 'dispatcher', 'GET', '/v1/compliance')).body.speedLimitKmh, 40);
+});
+
+test('monthly report: trips, distance, over-speed runs, panic outcomes and documents at month end', async t => {
+  const { setup, pool } = await school(t);
+  const IMEI = '861234567890123';
+  const at = iso => Date.parse(iso);
+  await setup.query(`INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at)
+      VALUES ('${IMEI}','s1','bus1','ais140','${'a'.repeat(64)}', now());
+    INSERT INTO trips (school_id, id, service_date, crew_id, status, capture_session, final_sequence, location_source, vehicle_id) VALUES
+      ('s1','11111111-1111-4111-8111-111111111111','2026-11-05','crew','completed',gen_random_uuid(),0,'device','bus1'),
+      ('s1','22222222-2222-4222-8222-222222222222','2026-11-06','crew','completed',gen_random_uuid(),3,'phone','bus2'),
+      ('s1','44444444-4444-4444-8444-444444444444','2026-12-01','crew','completed',gen_random_uuid(),0,'device','bus1'),
+      ('s1','55555555-5555-4555-8555-555555555555','2026-11-30','crew','active',gen_random_uuid(),NULL,'phone',NULL);
+    INSERT INTO trips (school_id, id, service_date, crew_id, location_source, vehicle_id) VALUES
+      ('s1','33333333-3333-4333-8333-333333333333','2026-11-07','crew','device','bus1')`);
+  // Tracker on 5 Nov from 08:00 India time: 0.01 degree steps of latitude (1.11 km) a minute apart,
+  // one GPS jump, and speeds 30, 45, 50, 30, 42 (limit 40: two runs over it).
+  const start = at('2026-11-05T02:30:00Z');
+  const track = [[28.60, 30], [28.61, 45], [28.62, 50], [29.50, 50], [28.63, 30], [28.64, 42]];
+  for (const [i, [lat, speed]] of track.entries()) {
+    const when = lat === 29.50 ? start + i * 60_000 - 59_000 : start + i * 60_000;
+    await setup.query(`INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh, live)
+      VALUES ($1,'s1','bus1',$2,$3,77.2,$4,true)`, [IMEI, when, lat, speed]);
+  }
+  // Before the month starts in India (31 Oct 18:00 UTC is 23:30 IST): not counted.
+  await setup.query(`INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh, live)
+    VALUES ($1,'s1','bus1',$2,10,77.2,90,true)`, [IMEI, at('2026-10-31T18:00:00Z')]);
+  for (const [seq, lat] of [[1, 28.70], [2, 28.71], [3, 28.72]]) {
+    await setup.query(`INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at)
+      VALUES ('s1','22222222-2222-4222-8222-222222222222',$1,$2,77.3,$3)`, [seq, lat, at('2026-11-06T03:00:00Z') + seq * 60_000]);
+  }
+  await setup.query(`INSERT INTO panic_incidents (school_id, id, vehicle_id, device_id, opened_at, acknowledged_at, acknowledged_by, resolved_at, resolved_by, resolution) VALUES
+    ('s1', gen_random_uuid(), 'bus1', '${IMEI}', '2026-11-05T03:00:00Z', '2026-11-05T03:01:00Z', 'disp', '2026-11-05T03:05:00Z', 'disp', 'genuine'),
+    ('s1', gen_random_uuid(), 'bus1', '${IMEI}', '2026-11-30T18:00:00Z', '2026-11-30T18:01:00Z', 'disp', '2026-11-30T18:40:00Z', 'disp', 'test'),
+    ('s1', gen_random_uuid(), 'bus1', '${IMEI}', '2026-10-30T03:00:00Z', NULL, NULL, NULL, NULL, NULL)`);
+  const documents = (fitness) => JSON.stringify([
+    { kind: 'fitness', number: 'F', issueDate: null, expiryDate: fitness },
+    { kind: 'puc', number: 'P', issueDate: null, expiryDate: '2026-12-15' },
+    { kind: 'insurance', number: 'I', issueDate: null, expiryDate: '2027-06-30' },
+    { kind: 'cctv', number: 'C', issueDate: null, expiryDate: null }]);
+  await setup.query(`INSERT INTO vehicle_compliance_versions (school_id, vehicle_id, recorded_by, recorded_at, documents, driver, attendant) VALUES
+    ('s1','bus1','disp','2026-11-02T05:00:00Z',$1,'{"name":"Ram","licenceNumber":"L1","licenceExpiry":"2026-11-10"}','{"name":"Sita"}'),
+    ('s1','bus1','disp','2026-12-02T05:00:00Z',$2,'{"name":"Ram","licenceNumber":"L1","licenceExpiry":"2031-11-10"}',NULL)`,
+    [documents('2026-11-20'), documents('2027-11-20')]);
+
+  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool) }, fixtureAuthenticate(pool), error => { throw error; }));
+  const disp = (m, p) => call('disp', 's1', 'dispatcher', m, p);
+  for (const bad of ['', '2026-13', '2026-1', 'x']) assert.equal((await disp('GET', '/v1/compliance/report?month=' + bad)).status, 400, bad);
+  assert.equal((await call('crew', 's1', 'crew', 'GET', '/v1/compliance/report?month=2026-11')).status, 403);
+  assert.equal((await disp('POST', '/v1/compliance/report?month=2026-11')).status, 405);
+
+  const { status, body } = await disp('GET', '/v1/compliance/report?month=2026-11');
+  assert.equal(status, 200);
+  assert.deepEqual([body.month, body.monthEnd, body.speedLimitKmh, body.tripsWithoutBus], ['2026-11', '2026-11-30', 40, 1]);
+  const [bus2, bus1] = body.vehicles;
+  assert.deepEqual([bus1.registration, bus1.tripsRun, bus1.overSpeedEvents, bus1.maxSpeedKmh], ['DL01AB1234', 1, 2, 50]);
+  // Both segments touching the jump are dropped, so the distance errs low (3 of 4 real segments).
+  assert.ok(Math.abs(bus1.distanceKm - 3.3) < 0.1, 'the jump is dropped: ' + bus1.distanceKm);
+  assert.deepEqual(bus1.panic, { open: 1, genuine: 1, accidental: 0, test: 0 }, 'resolved after month end counts as open');
+  assert.deepEqual([bus1.documents.fitness, bus1.documents.puc, bus1.documents.insurance, bus1.documents.cctv, bus1.documents.permit],
+    ['expired', 'expiring', 'valid', 'recorded', 'missing'], 'the revision in force at month end, not the later renewal');
+  assert.deepEqual([bus1.driverLicence, bus1.driver, bus1.attendant], ['expired', 'Ram', 'Sita']);
+  assert.deepEqual([bus2.registration, bus2.tripsRun, bus2.overSpeedEvents, bus2.driverLicence], ['DL01AB0001', 1, null, 'missing']);
+  assert.ok(Math.abs(bus2.distanceKm - 2.2) < 0.1, 'phone fixes: ' + bus2.distanceKm);
+
+  // A limit change applies to the next report.
+  await setup.query("UPDATE schools SET speed_limit_kmh = 44 WHERE id = 's1'");
+  assert.equal((await disp('GET', '/v1/compliance/report?month=2026-11')).body.vehicles[1].overSpeedEvents, 1);
+  // Another school sees only its own buses.
+  assert.deepEqual((await call('disp2', 's2', 'dispatcher', 'GET', '/v1/compliance/report?month=2026-11')).body.vehicles.map(v => [v.vehicleId, v.tripsRun]), [['bus9', 0]]);
 });

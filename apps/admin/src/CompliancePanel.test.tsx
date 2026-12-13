@@ -96,3 +96,40 @@ describe('compliance CSV', () => {
     expect(csv).toContain(`"'0042"`);
   });
 });
+
+describe('monthly report', () => {
+  const docs = Object.fromEntries(['registration', 'fitness', 'permit', 'insurance', 'puc', 'speedGovernor', 'gps', 'cctv', 'firstAid', 'fireExtinguisher'].map(k => [k, 'valid']));
+  const report = { schoolId: 's1', month: '2026-11', monthEnd: '2026-11-30', speedLimitKmh: 40, generatedAt: '2026-12-13T06:00:00Z', tripsWithoutBus: 2,
+    vehicles: [{ vehicleId: 'v1', registration: 'DL01AB1234', tripsRun: 40, distanceKm: 812.4, overSpeedEvents: 3, maxSpeedKmh: 52,
+      panic: { open: 0, genuine: 1, accidental: 1, test: 0 }, documents: { ...docs, fitness: 'expired', permit: 'missing' }, driverLicence: 'valid', driver: 'Ram', attendant: null }] };
+
+  it('loads a month, shows the summary, prints and exports', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-13T06:00:00Z'));
+    const calls = api({ 'GET /v1/compliance/report': () => ({ body: report }), 'GET /v1/compliance': () => ({ body: { speedLimitKmh: 40, vehicles: [bus()] } }) });
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
+    render(<CompliancePanel identity={identity} />);
+    expect((await screen.findByLabelText('Month') as HTMLInputElement).value).toBe('2026-11');
+    await userEvent.click(screen.getByRole('button', { name: 'Show report' }));
+    expect(await screen.findByText('Expired: Fitness certificate. Not recorded: Permit')).toBeTruthy();
+    expect(screen.getByText('2 trips ran without a bus chosen and are not counted below.')).toBeTruthy();
+    expect(screen.getByText('3 (top 52 km/h)')).toBeTruthy();
+    expect(screen.getByText('2: 1 genuine, 1 accidental, 0 test, 0 open')).toBeTruthy();
+    expect(calls.some(c => c.url.endsWith('/v1/compliance/report?month=2026-11'))).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Print' }));
+    expect(print).toHaveBeenCalled();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    await userEvent.click(screen.getAllByRole('button', { name: 'Download CSV' })[1]);
+    expect(click).toHaveBeenCalled();
+  });
+
+  it('report CSV has every document status', async () => {
+    const { reportRows } = await import('./compliance-export.ts');
+    const rows = reportRows(report as never);
+    expect(rows[1].slice(0, 7)).toEqual(['2026-11', 'DL01AB1234', 40, 812.4, 3, 40, 52]);
+    expect(rows[0]).toContain('fitness_status');
+    expect(rows[1]).toContain('expired');
+  });
+});

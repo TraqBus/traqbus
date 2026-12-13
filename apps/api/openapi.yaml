@@ -1204,6 +1204,30 @@ paths:
           $ref: '#/components/responses/Error403'
         '404':
           $ref: '#/components/responses/Error404'
+  /v1/compliance/report:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: getComplianceReport
+      summary: Monthly per-vehicle compliance report (dispatcher)
+      description: For one India calendar month. Trips run (published trips started on a service date in the month, by bus), distance (straight-line segments between consecutive positions; per bus and day the tracker with the most readings, else the crew phone; segments over 150 km/h are dropped as GPS jumps), over-speed events (a run of consecutive tracker readings above the school's limit counts once; null when the bus sent no speed), panic incidents opened in the month by outcome at month end, and document status on the last day of the month from the profile revision in force then (ADR 0015).
+      parameters:
+      - name: month
+        in: query
+        required: true
+        schema: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$' }
+      responses:
+        '200':
+          description: Report.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ComplianceReport' }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
 components:
   securitySchemes:
     BearerAuth:
@@ -1249,6 +1273,47 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    DocumentStatus:
+      type: string
+      enum: [missing, recorded, expired, expiring, valid]
+      description: missing, nothing recorded; recorded, no expiry date; expiring, within 30 days.
+    ComplianceReport:
+      type: object
+      required: [schoolId, month, monthEnd, speedLimitKmh, generatedAt, tripsWithoutBus, vehicles]
+      properties:
+        schoolId: { type: string }
+        month: { type: string }
+        monthEnd: { type: string, format: date }
+        speedLimitKmh: { type: integer }
+        generatedAt: { type: string, format: date-time }
+        tripsWithoutBus: { type: integer, description: Trips run in the month with no bus chosen; not in any row. }
+        vehicles:
+          type: array
+          items:
+            type: object
+            required: [vehicleId, registration, tripsRun, distanceKm, overSpeedEvents, maxSpeedKmh, panic, documents, driverLicence, driver, attendant]
+            properties:
+              vehicleId: { type: string }
+              registration: { type: string }
+              tripsRun: { type: integer }
+              distanceKm: { type: number, nullable: true }
+              overSpeedEvents: { type: integer, nullable: true }
+              maxSpeedKmh: { type: number, nullable: true }
+              panic:
+                type: object
+                required: [open, genuine, accidental, test]
+                properties:
+                  open: { type: integer }
+                  genuine: { type: integer }
+                  accidental: { type: integer }
+                  test: { type: integer }
+              documents:
+                type: object
+                description: One status per document kind.
+                additionalProperties: { $ref: '#/components/schemas/DocumentStatus' }
+              driverLicence: { $ref: '#/components/schemas/DocumentStatus' }
+              driver: { type: string, nullable: true }
+              attendant: { type: string, nullable: true }
     ComplianceDocument:
       type: object
       required: [kind, number, issueDate, expiryDate]
