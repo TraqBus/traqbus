@@ -9,6 +9,7 @@ import { PanicBanner } from './PanicBanner.tsx';
 import { askNotificationPermission } from './panicAlert.ts';
 import { ago } from './points.ts';
 import { Boarding } from './Boarding.tsx';
+import { DelayReport } from './DelayReport.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
 import { LANGS } from '../../../packages/i18n/src/index.ts';
 import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
@@ -104,6 +105,7 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
           <Text style={[styles.statValue, pending > 0 && { color: color.warn }]}>{pending}</Text></View>
       </View>
       {pending > 0 && <Button tone="quiet" label={t('active.retryUpload')} onPress={() => void flush(trip)} />}
+      <DelayReport school={trip.school} user={trip.user} tripId={trip.tripId} />
       <Boarding trip={trip} onBusRolls={rolls => { onBus.current = rolls; }} />
       <View style={{ height: space(2) }} />
       <Button tone="danger" label={t('trip.end')} busy={busy} onPress={end} />
@@ -218,8 +220,15 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>{t('trip.students', { n: trip.studentIds.length })}</Text>
                 <Text style={styles.muted}>{t(`trip.${trip.status}`)}</Text>
+                {/* A cancelled trip cannot be started (ADR 0015); the server refuses it too. */}
+                {trip.status === 'cancelled' && <Text style={styles.cancelled}>{t('trip.cancelledNote')}</Text>}
+                {(trip.status === 'scheduled' || trip.status === 'active') && (
+                  <View style={{ marginTop: space(1) }}>
+                    <DelayReport school={school} user={user} tripId={trip.tripId} reported={trip.delay?.minutes ?? null} />
+                  </View>
+                )}
               </View>
-              {trip.status !== 'completed' && (
+              {(trip.status === 'scheduled' || trip.status === 'active') && (
                 <View style={{ width: 150 }}>
                   <Button label={t(trip.status === 'active' ? 'trip.resume' : 'trip.start')} busy={starting === trip.tripId} onPress={() => void start(trip.tripId)} />
                 </View>
@@ -250,6 +259,7 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.surface, borderRadius: radius.lg, padding: space(2.5), borderWidth: 1, borderColor: color.line, gap: space(2) },
   cardTitle: { color: color.text, fontSize: type.body, fontWeight: '700' },
   muted: { color: color.muted, fontSize: type.small, marginTop: 2 },
+  cancelled: { color: color.danger, fontSize: type.small, fontWeight: '700', marginTop: 4 },
   error: { color: color.danger, marginHorizontal: space(3), marginTop: space(1), fontSize: type.small },
   banner: { backgroundColor: '#2A2111', borderColor: color.warn, borderWidth: 1, borderRadius: radius.md, marginHorizontal: space(3), marginTop: space(1), padding: space(2) },
   bannerText: { color: color.warn, fontSize: type.small, fontWeight: '600' },

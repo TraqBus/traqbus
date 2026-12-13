@@ -4,6 +4,7 @@ import { endTrip, listTrips, recordFix, startTrip, type Identity, type TripRow }
 import { Capture, type Point } from './capture.ts';
 import { Boarding } from './Boarding.tsx';
 import { PanicBanner } from './PanicBanner.tsx';
+import { DelayReport } from './DelayReport.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -43,6 +44,10 @@ export function App() {
   const { lang, t, setLang } = useLang();
 
   const capture = useRef<Capture | null>(null);
+  // The chosen trip. A cancelled one cannot be started (ADR 0015); the server refuses it too.
+  const chosen = trips?.find(trip => trip.tripId === (session?.tripId ?? selected));
+  const cancelled = chosen?.status === 'cancelled';
+  const canDelay = !!session || chosen?.status === 'scheduled' || chosen?.status === 'active';
   const watchId = useRef<number | null>(null);
   const wakeLock = useRef<WakeLockSentinel | null>(null);
 
@@ -181,8 +186,9 @@ export function App() {
 
       <section aria-label={t('capture.sharing')} aria-live="polite" style={{ marginTop: 24 }}>
         {!session && !done && (
-          <button type="button" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
+          <button type="button" onClick={start} disabled={!selected || cancelled}>{t('trip.startShare')}</button>
         )}
+        {!session && cancelled && <p role="status" style={{ color: '#991b1b', fontWeight: 600 }}>{t('trip.cancelledNote')}</p>}
         {session && <PanicBanner identity={identity} />}
         {session && (
           <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
@@ -194,6 +200,7 @@ export function App() {
             <button type="button" onClick={end} style={{ marginTop: 12 }}>{t('trip.end')}</button>
           </div>
         )}
+        {canDelay && !done && (session?.tripId ?? selected) && <DelayReport key={session?.tripId ?? selected} identity={identity} tripId={session?.tripId ?? selected} reported={chosen?.delay?.minutes ?? null} />}
         {session && <Boarding identity={identity} tripId={session.tripId} onBusRolls={rolls => { onBus.current = rolls; }} />}
         {done && <p style={{ fontWeight: 600, color: '#374151' }}>{t('trip.ended')}</p>}
       </section>
