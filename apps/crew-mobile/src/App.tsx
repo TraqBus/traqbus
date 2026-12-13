@@ -216,7 +216,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
           {trips?.map(trip => (
             <View key={trip.tripId} style={styles.card}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{t('trip.students', { n: trip.studentIds.length })}</Text>
+                <Text style={styles.cardTitle}>{trip.routeName ? trip.routeName + ' · ' : ''}{t('trip.students', { n: trip.studentCount ?? trip.studentIds.length })}</Text>
                 <Text style={styles.muted}>{t(`trip.${trip.status}`)}</Text>
               </View>
               {trip.status !== 'completed' && (

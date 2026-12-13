@@ -9,6 +9,7 @@ import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
 import { useLang } from './lang.tsx';
+import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
 // Errors are kept as a key (translated when shown) or as the browser's own location message.
 // detail: the server's own reason (English), shown after the translated line in every language,
@@ -26,17 +27,21 @@ const show = (t: CrewT, p: Problem | null) => (p ? t(p.key, p.vars) + (p.detail 
 
 type Session = { tripId: string; captureSession: string };
 
+export { localToday };
+
 export function App() {
   // Dev identity (crew). The hosted build replaces this with a Clerk session; the bar
   // is gated on import.meta.env.DEV so it never ships to production.
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
   const activeSchool = useActiveSchool();
   const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '' } : { school: 'school-a', user: 'crew-a1' });
-  const [serviceDate, setServiceDate] = useState('2026-11-28');
+  const [serviceDate, setServiceDate] = useState(localToday);
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [tripsLoading, setTripsLoading] = useState(true);
   const [selected, setSelected] = useState('');
   const [session, setSession] = useState<Session | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  sessionRef.current = session;
   const [sent, setSent] = useState(0);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<Problem | null>(null);
@@ -128,6 +133,18 @@ export function App() {
     }
   }
 
+  // The date the page last showed as today, so a trip that runs past midnight can still move on once it ends.
+  const shownToday = useRef(localToday());
+  function followToday() {
+    if (sessionRef.current) return;
+    const today = localToday();
+    if (today === shownToday.current) return;
+    setServiceDate(d => (d === shownToday.current ? today : d));
+    shownToday.current = today;
+  }
+  useEffect(() => watchNewDay(followToday), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A trip that ran past midnight: move on once it ends.
+  useEffect(() => { if (!session) followToday(); }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
   const onBus = useRef<string[]>([]);
   async function end() {
     if (!session || !capture.current) return;
@@ -146,9 +163,9 @@ export function App() {
   }
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
+    <main style={{ maxWidth: 560 }}>
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <h1 style={{ margin: '0.67em 0' }}>{t('app.title')}</h1>
+        <h1>{t('app.title')}</h1>
         <label>{t('lang.label')}{' '}
           <select value={lang} onChange={e => setLang(e.target.value as Lang)}>
             {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
@@ -166,32 +183,32 @@ export function App() {
         </section>
       )}
 
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{show(t, error)}</p>
+      <p role="alert">{show(t, error)}</p>
 
-      <section aria-label={`${t('trip.label')}, ${t('date.label')}`}>
-        <label>{t('trip.label')}{' '}
+      <section aria-label={`${t('trip.label')}, ${t('date.label')}`} className="field-row">
+        <label className="field">{t('trip.label')}{' '}
           <select value={selected} onChange={e => setSelected(e.target.value)} disabled={tripsLoading || !!session}>
             {tripsLoading && <option value="">{t('trips.loading')}</option>}
-            {(trips ?? []).map(trip => <option key={trip.tripId} value={trip.tripId}>{t('trip.option', { id: trip.tripId, status: t(`trip.${trip.status}`), n: trip.studentIds.length })}</option>)}
+            {(trips ?? []).map(trip => <option key={trip.tripId} value={trip.tripId}>{t('trip.option', { id: trip.routeName ?? trip.tripId.slice(0, 8), status: t(`trip.${trip.status}`), n: trip.studentCount ?? trip.studentIds.length })}</option>)}
           </select>
         </label>{' '}
-        <label>{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} disabled={!!session} /></label>
-        {trips && trips.length === 0 && <p>{t('trips.noneOn', { date: serviceDate })}</p>}
+        <label className="field">{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} disabled={!!session} /></label>
+        {trips && trips.length === 0 && <p className="empty">{t('trips.noneOn', { date: serviceDate })}</p>}
       </section>
 
-      <section aria-label={t('capture.sharing')} aria-live="polite" style={{ marginTop: 24 }}>
+      <section aria-label={t('capture.sharing')} aria-live="polite">
         {!session && !done && (
-          <button type="button" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
+          <button type="button" className="primary big" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
         )}
         {session && <PanicBanner identity={identity} />}
         {session && (
-          <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
-            <p style={{ margin: 0, fontWeight: 600, color: '#065f46' }}>{t('capture.sharing')}</p>
+          <div className="hero fresh">
+            <p style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--ok)' }}>{t('capture.sharing')}</p>
             <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t('capture.sent', { n: sent })}</p>
             <p style={{ margin: '6px 0 0', color: '#92400e', fontSize: 14 }}>
               {t('capture.keepOn')}
             </p>
-            <button type="button" onClick={end} style={{ marginTop: 12 }}>{t('trip.end')}</button>
+            <button type="button" className="danger big" onClick={end} style={{ marginTop: 12 }}>{t('trip.end')}</button>
           </div>
         )}
         {session && <Boarding identity={identity} tripId={session.tripId} onBusRolls={rolls => { onBus.current = rolls; }} />}

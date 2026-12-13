@@ -11,7 +11,8 @@ export type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 export type LocationSource = 'phone' | 'device';
 export type Membership = { schoolId: string; role: Role };
 export type Student = { studentId: string; rosterNumber: string };
-export type TripRow = { tripId: string; status: TripStatus; studentIds: string[] };
+export type TripRow = { tripId: string; status: TripStatus; studentIds: string[]; studentCount?: number | null; routeName?: string | null; crewName?: string | null; vehicleRegistration?: string | null };
+export type CrewMember = { userId: string; name: string | null };
 export type Plan = {
   tripId: string; serviceDate: string; crewId: string; studentIds: string[];
   locationSource?: LocationSource; vehicleId?: string; routeId?: string;
@@ -112,6 +113,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     // Schools and roles of the signed-in user (school and role headers are ignored here).
     memberships: async (s: Session) => (await json<{ memberships: Membership[] }>(s, '/v1/me')).memberships,
     // Dispatcher roster; truncated is true when the school has more than the 5000 returned.
+    listCrew: async (s: Session) => (await json<{ crew: CrewMember[] }>(s, '/v1/crew')).crew,
     listRoster: (s: Session) => json<{ students: Student[]; truncated?: boolean }>(s, '/v1/students'),
     listStudents: async (s: Session) => (await json<{ students: Student[] }>(s, '/v1/students')).students,
     listTrips: async (s: Session, serviceDate: string) =>
