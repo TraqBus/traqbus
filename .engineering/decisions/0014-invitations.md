@@ -42,6 +42,7 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 - The API's database role cannot add or restore dispatchers, even directly (trigger
   `school_members_runtime_limits`). School office staff come from an operator.
 - The record is kept. Invitations are never deleted, and a used or cancelled one never changes (trigger `invitations_keep_record`). Cancelling a used invite is refused. Removing access is [remove-access.md](../releases/remove-access.md).
+- Claims are throttled per login (#194, migration 017). After 5 refused claims (unknown, used, expired or cancelled code) in 15 minutes the login gets 429 with `reason: tooManyTries` and a Retry-After until its oldest refusal is 15 minutes old, whatever code it sends next, so the answer never says whether a code exists. Each attempt is written to `invite_claim_failures` (a SHA-256 of issuer and subject, never the code) before the code is checked, and deleted if the claim works, so parallel guesses all count and the limit holds across API instances. Malformed codes (400) and turned-off logins do not count.
 
 ## Open for the Head of Engineering
 
@@ -60,6 +61,7 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
    20-invite trial on the web link; if most parents get in, move #109 out of the pilot and keep
    pushes for after it.
 4. **SMS from Traqbus.** Traqbus sending the code itself needs an SMS provider and DLT template registration in India. As built, the school sends it. Revisit after the pilot.
+5. **Claim throttle numbers (#194, proposed).** Built as 5 refusals per 15 minutes per login, stricter than the 10 per hour in the issue, because a parent typing a slip rarely gets it wrong more than twice. There is no global or per-school limit: codes are only stored as keyed hashes, so there is no prefix to count on, and a global cap would let one attacker lock out every parent. An attacker with many logins is limited only by the identity provider's sign-up controls. Confirm the numbers, and whether a global alarm (not a block) on refusals per hour is wanted.
 
 ## Not done yet (#134)
 
@@ -83,4 +85,5 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 - 8 simultaneous claims of one code giving exactly one winner. This was checked to fail without the row lock;
 - re-inviting a removed parent restores only the invited child;
 - the API role cannot add or restore dispatchers;
-- bulk invites skip phones with a live invite.
+- bulk invites skip phones with a live invite;
+- refused claims per login are throttled (5 in 15 minutes, parallel guesses included) and the 429 does not depend on the code.

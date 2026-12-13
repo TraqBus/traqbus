@@ -31,3 +31,36 @@ legally required device.
 Pilot schools can choose phone, device, or both (per trip). Deferred and tracked: admin UI
 for vehicles and devices, the AIS-140 packet gateway (TCP, NMEA/state formats), vendor pull
 adapters, panic-event ingest, device-health alerts, and per-device rate limiting.
+
+## Rate limits and device health (#19, #98), proposed 2026-12-13
+
+Built for the pilot; the numbers are open for the Head of Engineering.
+
+- **Budgets in PostgreSQL.** Crew fixes (per trip and per crew login), HTTPS device batches (per
+  device) and guardian trip reads (per guardian login) each get a burst of 30 requests, then 1 per
+  second (GCRA in `ingest_budgets`, [ingest-limits.ts](../../apps/api/src/ingest-limits.ts)). The
+  limit holds across API instances. Over it: 429 with `Retry-After: 1`, nothing stored. The crew
+  queue keeps a refused fix at its head and resends on its next pass, so no fix is lost.
+- **Gateway.** Live positions per unit, across its connections to one gateway process: a burst of
+  30, then 1 per second. Buffered history keeps its per-connection budget. Panics are never rate
+  limited or dropped (the old cap of 60 stored panics per connection per minute is gone).
+- **Device health.** `GET /v1/vehicles` flags an active unit silent for over 10 minutes during a
+  trip that has run at least 10 minutes (`silentOnTrip`); the admin Vehicles panel shows a warning
+  line in English and Hindi and reloads every minute.
+
+Open:
+
+1. **Replay after an outage.** Fixes are sent one per request. Crew phone budgets (per trip and per
+   crew login) were therefore set to a burst of 120, then 5 per second, so a phone back from 30
+   minutes offline (about 360 fixes) catches up in about a minute. The per-login crew budget is twice that
+   (burst 240, 10 per second) so resends of stored fixes, which spend it, never bind. Devices and guardian polling stay
+   at a burst of 30, then 1 per second. Confirm the numbers; a batch fixes endpoint (#11) would remove
+   the need. No load evidence yet for the extra write per request.
+2. **Panic storage is unbounded.** Emergencies are unique per unit and GPS time, but a spoofed
+   IMEI could send many distinct times. The source allowlist is the mitigation. Confirm.
+3. **Gateway limit is per process.** Fine with one gateway machine; with several, a unit that
+   reconnects to another machine gets a fresh budget.
+4. **Health alert is screen only.** No push or SMS to the school office when a tracker goes
+   silent. Decide whether the pilot needs one.
+5. **Clients ignore Retry-After.** The apps retry on their own schedule (crew queue on its next
+   pass, parent app every 10 s), which is slower than the limit, so it is harmless today.

@@ -6,7 +6,7 @@ import { api, crewSession } from './api.ts';
 import { useLang } from './lang.tsx';
 import { Button, Field, ui } from './ui.tsx';
 
-const REASONS: ClaimRefusal[] = ['invalid', 'expired', 'used', 'cancelled', 'loginDisabled'];
+const REASONS: ClaimRefusal[] = ['invalid', 'expired', 'used', 'cancelled', 'loginDisabled', 'tooManyTries'];
 
 export function ClaimScreen({ onClaimed, footer }: { onClaimed: (result: ClaimResult) => void; footer?: React.ReactNode }) {
   const { t } = useLang();

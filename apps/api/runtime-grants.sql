@@ -41,3 +41,9 @@ GRANT INSERT (school_id, user_id, role, display_name), UPDATE (revoked_at, displ
 -- DELETE: a removed parent re-invited for one child loses the links to the others (ADR 0014).
 -- A trigger stops this role adding or restoring dispatchers (016_invitations.sql).
 GRANT INSERT (school_id, student_id, guardian_id), DELETE ON guardian_links TO traqbus_runtime;
+-- Invite claim throttle (#194): an attempt is written first and deleted when the claim works.
+GRANT SELECT, INSERT, DELETE ON invite_claim_failures TO traqbus_runtime;
+-- Ingest and polling budgets (#19, #98): one row per trip, device or user, updated per request.
+GRANT SELECT, INSERT, UPDATE ON ingest_budgets TO traqbus_runtime;
+-- Set when a trip starts, so device health gives a new trip 10 minutes (#98).
+GRANT UPDATE (started_at) ON trips TO traqbus_runtime;

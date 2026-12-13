@@ -5,6 +5,7 @@
 // call deviceStore().record() directly, so every source lands in the same canonical store.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Pool } from 'pg';
+import { ingestLimited, takeIngestSlot } from '../ingest-limits.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import { readBody, respond } from '../trips/http.ts';
 import { isId } from '../trips/validation.ts';
@@ -46,6 +47,10 @@ export function deviceStore(pool: Pool) {
     );
   };
   return {
+    async allowPacket(deviceId: string, device: Device): Promise<boolean> {
+      return takeIngestSlot(pool, device.schoolId, 'device', deviceId);
+    },
+
     async authenticate(deviceId: string, secret: string): Promise<Device | undefined> {
       const { rows } = await pool.query<{ school_id: string; vehicle_id: string; secret_sha256: string }>(
         'SELECT school_id, vehicle_id, secret_sha256 FROM tracking_devices WHERE id = $1 AND revoked_at IS NULL AND activated_at IS NOT NULL',
@@ -165,6 +170,7 @@ export function deviceIngestHttp(store: DeviceStore, reportError: (error: unknow
       const secret = header.startsWith('Bearer ') ? header.slice(7) : '';
       const device = secret && secret.length <= 256 ? await store.authenticate(match[1], secret) : undefined;
       if (!device) return respond(401, { error: 'Device not recognised' });
+      if (!await store.allowPacket(match[1], device)) return ingestLimited();
       const { positions } = await readBody(request);
       if (!Array.isArray(positions) || positions.length === 0 || positions.length > MAX_BATCH ||
         !positions.every(position => isValidPosition(position))) {
