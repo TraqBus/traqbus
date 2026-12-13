@@ -62,6 +62,11 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
         return respond(200, { trips: await store.listForDate(actor, dates[0]) });
       }
 
+      if (path === '/v1/crew' && request.method === 'GET') {
+        needRole(actor, 'dispatcher');
+        return respond(200, { crew: await store.listCrew(actor) });
+      }
+
       if (path === '/v1/students' && request.method === 'GET') {
         // Guardians see their linked children; dispatchers see the school roster (route assignment).
         if (actor.role === 'dispatcher') {
