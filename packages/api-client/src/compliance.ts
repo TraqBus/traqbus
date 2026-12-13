@@ -1,4 +1,4 @@
-// Compliance types and pure helpers (ADR 0015), shared by the admin panel and its tests.
+// Compliance types and pure helpers (ADR 0016), shared by the admin panel and its tests.
 export const DOCUMENT_KINDS = ['registration', 'fitness', 'permit', 'insurance', 'puc', 'speedGovernor', 'gps', 'cctv', 'firstAid', 'fireExtinguisher'] as const;
 export type DocumentKind = typeof DOCUMENT_KINDS[number];
 export type ComplianceDocument = { kind: DocumentKind; number: string | null; issueDate: string | null; expiryDate: string | null };
@@ -7,7 +7,7 @@ export type ComplianceProfile = { documents: ComplianceDocument[]; driver: Staff
 export type VehicleProfile = ComplianceProfile & {
   vehicleId: string; registration: string; revision: number | null; recordedAt: string | null; recordedBy: string | null;
 };
-// vahan: whether a VAHAN provider is configured (ADR 0015); the lookup button shows only then.
+// vahan: whether a VAHAN provider is configured (ADR 0016); the lookup button shows only then.
 export type SchoolProfiles = { vehicles: VehicleProfile[]; speedLimitKmh: number; vahan?: boolean };
 export type VahanRecord = { registration: string; fitnessExpiry: string | null; permitExpiry: string | null; insuranceExpiry: string | null; pucExpiry: string | null; source: string };
 

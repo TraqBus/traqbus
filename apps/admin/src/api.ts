@@ -52,7 +52,7 @@ import type { Resolution } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).
 export const loadMemberships = async () =>
   (await client.memberships({ school: '', user: '', role: 'dispatcher' })).filter(m => m.role === 'dispatcher');
-// Compliance (ADR 0015).
+// Compliance (ADR 0016).
 export const listCompliance = (id: Identity) => client.listCompliance(id);
 export const saveCompliance = (id: Identity, vehicleId: string, profile: ComplianceProfile) => client.saveCompliance(id, vehicleId, profile);
 export const setSpeedLimit = (id: Identity, speedLimitKmh: number) => client.setSpeedLimit(id, speedLimitKmh);

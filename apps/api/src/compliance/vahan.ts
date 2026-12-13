@@ -1,11 +1,11 @@
-// VAHAN lookup seam (#129, ADR 0015). Traqbus has no government or aggregator credentials, so
+// VAHAN lookup seam (#129, ADR 0016). Traqbus has no government or aggregator credentials, so
 // only the interface exists: a provider looks up a vehicle by registration number and returns
 // the expiry dates VAHAN holds. The school office sees them next to its own entries and decides
 // what to save; a lookup never writes anything.
 // VAHAN_PROVIDER selects the provider:
 //   manual  (default) no lookup; the admin "Check with VAHAN" button is hidden.
 //   fixture deterministic answers for tests and local runs; refused under NODE_ENV=production.
-// A real provider (a licensed aggregator, ADR 0015 open questions) is added here as a new case.
+// A real provider (a licensed aggregator, ADR 0016 open questions) is added here as a new case.
 
 export type VahanRecord = {
   registration: string;

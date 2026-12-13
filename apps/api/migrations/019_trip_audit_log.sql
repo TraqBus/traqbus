@@ -1,4 +1,4 @@
--- Tamper-evident trip audit log (#100, ADR 0015). Every trip lifecycle event (publish, start,
+-- Tamper-evident trip audit log (#100, ADR 0016). Every trip lifecycle event (publish, start,
 -- end, cancel or other status change, boarding mark, panic opened, acknowledged, resolved) adds a
 -- row to its school's hash chain: hash = sha256(prev_hash || canonical), where canonical is the
 -- row's own JSON (school, sequence, kind, trip, time, event). Changing, removing or reordering a

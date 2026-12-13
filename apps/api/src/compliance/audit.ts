@@ -1,4 +1,4 @@
-// Trip audit log check (#100, ADR 0015). Walks one school's hash chain in order and reports the
+// Trip audit log check (#100, ADR 0016). Walks one school's hash chain in order and reports the
 // first broken link: a missing or reordered row, a link that does not point at the previous hash,
 // a hash that does not match its row, or a row whose columns differ from what was hashed. The
 // head (last sequence and hash) is what a school can write down or print to anchor the chain.

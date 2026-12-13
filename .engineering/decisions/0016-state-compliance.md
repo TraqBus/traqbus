@@ -1,4 +1,4 @@
-# ADR 0015 · State compliance: bus profiles, monthly report, VAHAN seam, trip audit log
+# ADR 0016 · State compliance: bus profiles, monthly report, VAHAN seam, trip audit log
 
 **Status** Proposed 2026-12-13. Built for the V1 pilot (Delhi, Haryana, Odisha): per-bus compliance profile (#99), monthly report (#128), the VAHAN provider seam (#129) and the tamper-evident trip audit log (#100). No government integration exists. The open questions below are for the Head of Engineering. The rules for the pilot states are not yet verified (#105), so nothing here claims that a school is compliant.
 

@@ -1,4 +1,4 @@
-// Checks the trip audit log hash chains (#100, ADR 0015) and prints one JSON line per school:
+// Checks the trip audit log hash chains (#100, ADR 0016) and prints one JSON line per school:
 // whether it is intact, how many rows were checked, the head (to note down or compare with a
 // printed report), and the first broken link if any. Exits 1 when any chain is broken.
 //   DATABASE_URL=... node scripts/verify-audit.mjs [schoolId ...]

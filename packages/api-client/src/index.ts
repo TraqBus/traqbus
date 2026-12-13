@@ -178,7 +178,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       json<StopAssignment>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'PUT', { stopId }),
     unassignStudent: (s: Session, routeId: string, studentId: string) =>
       json<{ studentId: string; stopId: null }>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'DELETE'),
-    // Compliance (dispatcher, ADR 0015). Each save is a new revision; clearing saves an empty one.
+    // Compliance (dispatcher, ADR 0016). Each save is a new revision; clearing saves an empty one.
     listCompliance: (s: Session) => json<SchoolProfiles>(s, '/v1/compliance'),
     saveCompliance: async (s: Session, vehicleId: string, profile: ComplianceProfile) =>
       (await json<{ vehicle: VehicleProfile }>(s, `/v1/compliance/vehicles/${encodeURIComponent(vehicleId)}`, 'PUT', profile)).vehicle,

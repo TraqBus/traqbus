@@ -1105,7 +1105,7 @@ paths:
     get:
       operationId: listComplianceProfiles
       summary: Per-bus compliance profiles (dispatcher)
-      description: Every vehicle of the school with its latest compliance revision (documents, driver, attendant; ADR 0015). A vehicle with nothing recorded has revision null and no documents. Also the school's over-speed limit for the monthly report.
+      description: Every vehicle of the school with its latest compliance revision (documents, driver, attendant; ADR 0016). A vehicle with nothing recorded has revision null and no documents. Also the school's over-speed limit for the monthly report.
       responses:
         '200':
           description: Profiles.
@@ -1211,7 +1211,7 @@ paths:
     get:
       operationId: getComplianceReport
       summary: Monthly per-vehicle compliance report (dispatcher)
-      description: For one India calendar month. Trips run (published trips started on a service date in the month, by bus), distance (straight-line segments between consecutive positions; per bus and day the tracker with the most readings, else the crew phone; segments over 150 km/h are dropped as GPS jumps), over-speed events (a run of consecutive tracker readings above the school's limit counts once; null when the bus sent no speed), panic incidents opened in the month by outcome at month end, and document status on the last day of the month from the profile revision in force then (ADR 0015).
+      description: For one India calendar month. Trips run (published trips started on a service date in the month, by bus), distance (straight-line segments between consecutive positions; per bus and day the tracker with the most readings, else the crew phone; segments over 150 km/h are dropped as GPS jumps), over-speed events (a run of consecutive tracker readings above the school's limit counts once; null when the bus sent no speed), panic incidents opened in the month by outcome at month end, and document status on the last day of the month from the profile revision in force then (ADR 0016).
       parameters:
       - name: month
         in: query
@@ -1236,7 +1236,7 @@ paths:
     post:
       operationId: lookupVahan
       summary: Look the vehicle up in VAHAN (dispatcher)
-      description: Asks the configured VAHAN provider for the fitness, permit, insurance and PUC expiry of this vehicle's registration number. Nothing is saved; the dispatcher compares and saves the profile. With VAHAN_PROVIDER=manual (the default) this returns 501. No real provider exists yet (ADR 0015).
+      description: Asks the configured VAHAN provider for the fitness, permit, insurance and PUC expiry of this vehicle's registration number. Nothing is saved; the dispatcher compares and saves the profile. With VAHAN_PROVIDER=manual (the default) this returns 501. No real provider exists yet (ADR 0016).
       responses:
         '200':
           description: The register's answer; record is null when it has no such vehicle.
@@ -1280,7 +1280,7 @@ paths:
     get:
       operationId: verifyAuditLog
       summary: Check the school's trip audit log (dispatcher)
-      description: Walks the school's hash chain of trip lifecycle events (publish, start, end, cancel, boarding marks, panic opened, acknowledged, resolved) and reports the first broken link, if any, and the chain head. Each row stores sha256(previous hash || canonical JSON of the row); rows are written by database triggers and cannot be changed or deleted (ADR 0015, #100). The same check runs offline with scripts/verify-audit.mjs.
+      description: Walks the school's hash chain of trip lifecycle events (publish, start, end, cancel, boarding marks, panic opened, acknowledged, resolved) and reports the first broken link, if any, and the chain head. Each row stores sha256(previous hash || canonical JSON of the row); rows are written by database triggers and cannot be changed or deleted (ADR 0016, #100). The same check runs offline with scripts/verify-audit.mjs.
       responses:
         '200':
           description: Result of the check.
