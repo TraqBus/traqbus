@@ -4,9 +4,18 @@
 // moves it one step on. That allows a burst of BURST, then one request per STEP.
 import type { Pool, PoolClient } from 'pg';
 
-export const INGEST_BURST = 30;
-export const INGEST_STEP_SECONDS = 1;
 export type BudgetKind = 'crew' | 'trip' | 'device' | 'guardian';
+// Crew phones replay their offline queue one fix per request, so crew and trip budgets allow
+// 5 per second: a phone back from 30 minutes offline (about 360 fixes) catches up in about a
+// minute. Devices and guardian polling stay at 1 per second.
+export const BUDGETS: Record<BudgetKind, { burst: number; stepSeconds: number }> = {
+  crew: { burst: 120, stepSeconds: 0.2 },
+  trip: { burst: 120, stepSeconds: 0.2 },
+  device: { burst: 30, stepSeconds: 1 },
+  guardian: { burst: 30, stepSeconds: 1 },
+};
+export const INGEST_BURST = BUDGETS.device.burst;
+export const INGEST_STEP_SECONDS = BUDGETS.device.stepSeconds;
 
 // The row lock serializes concurrent requests on one key, and PostgreSQL rechecks the WHERE
 // clause against the latest row, so parallel requests cannot overspend the budget.
@@ -17,7 +26,7 @@ export async function takeIngestSlot(db: Pool | PoolClient, schoolId: string, ki
      ON CONFLICT (school_id, kind, subject) DO UPDATE
      SET available_at = greatest(ingest_budgets.available_at, statement_timestamp()) + make_interval(secs => $4)
      WHERE ingest_budgets.available_at <= statement_timestamp() + make_interval(secs => $4 * ($5 - 1))`,
-    [schoolId, kind, subject, INGEST_STEP_SECONDS, INGEST_BURST],
+    [schoolId, kind, subject, BUDGETS[kind].stepSeconds, BUDGETS[kind].burst],
   );
   return result.rowCount === 1;
 }
@@ -25,6 +34,6 @@ export async function takeIngestSlot(db: Pool | PoolClient, schoolId: string, ki
 // Nothing was stored; the next slot frees within one step. Clients keep the request and resend.
 export function ingestLimited(): Response {
   return Response.json({ error: 'Too many requests' }, {
-    status: 429, headers: { 'retry-after': String(INGEST_STEP_SECONDS), 'cache-control': 'no-store' },
+    status: 429, headers: { 'retry-after': '1', 'cache-control': 'no-store' },
   });
 }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { fixtureAuthenticate } from '../../apps/api/src/auth.ts';
 import { fleetHttp, fleetStore } from '../../apps/api/src/devices/fleet.ts';
 import { deviceIngestHttp, deviceStore } from '../../apps/api/src/devices/ingest.ts';
-import { INGEST_BURST, takeIngestSlot } from '../../apps/api/src/ingest-limits.ts';
+import { BUDGETS, INGEST_BURST, takeIngestSlot } from '../../apps/api/src/ingest-limits.ts';
 import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 import { runtimeSchema } from '../helpers/runtime-schema.mjs';
@@ -41,15 +41,15 @@ test('ingest limits: fixes, device positions and guardian polls get a burst, the
   const count = async sql => (await setup.query(sql)).rows[0].n;
 
   await t.test('a budget lets exactly the burst through, even in parallel', async () => {
-    const results = await Promise.all(Array.from({ length: 50 }, () => takeIngestSlot(pool, 's1', 'trip', 'parallel')));
+    const results = await Promise.all(Array.from({ length: 50 }, () => takeIngestSlot(pool, 's1', 'device', 'parallel')));
     assert.equal(results.filter(Boolean).length, INGEST_BURST);
     // One step later, exactly one more.
     await setup.query("UPDATE ingest_budgets SET available_at = available_at - interval '1 second' WHERE subject = 'parallel'");
-    assert.equal(await takeIngestSlot(pool, 's1', 'trip', 'parallel'), true);
-    assert.equal(await takeIngestSlot(pool, 's1', 'trip', 'parallel'), false);
+    assert.equal(await takeIngestSlot(pool, 's1', 'device', 'parallel'), true);
+    assert.equal(await takeIngestSlot(pool, 's1', 'device', 'parallel'), false);
   });
 
-  await t.test('crew fixes: 30 in a burst, then 429 with Retry-After and nothing stored', async () => {
+  await t.test('crew fixes: a burst of 120 at 5 per second, then 429 with Retry-After and nothing stored', async () => {
     const published = await send(trips, 'disp', 'dispatcher', 'POST', '/v1/trips',
       { tripId: TRIP, crewId: 'c1', studentIds: ['stu1'], serviceDate: '2026-12-15', vehicleId: 'v1' });
     assert.equal(published.status, 201);
@@ -59,12 +59,15 @@ test('ingest limits: fixes, device positions and guardian polls get a burst, the
     assert.equal(trip.recent, true, 'start records when the trip went active');
     const fix = sequence => send(trips, 'c1', 'crew', 'POST', `/v1/trips/${TRIP}/fixes`,
       { captureSession: started.body.captureSession, sequence, latitude: 26.9, longitude: 75.8, capturedAt: Date.now() - 1000 });
-    for (let i = 1; i <= INGEST_BURST; i++) assert.equal((await fix(i)).status, 200, 'fix ' + i);
-    const limited = await fix(INGEST_BURST + 1);
-    assert.deepEqual([limited.status, limited.retryAfter], [429, '1']);
-    assert.equal(await count('SELECT count(*)::int AS n FROM location_fixes'), INGEST_BURST);
+    // The budget refills at 5 per second while the loop runs, so count until the first refusal.
+    let i = 0;
+    let limited;
+    while (i < 400) { const r = await fix(++i); if (r.status !== 200) { limited = r; break; } }
+    assert.ok(i - 1 >= BUDGETS.trip.burst, 'the whole burst gets through');
+    assert.deepEqual([limited?.status, limited?.retryAfter], [429, '1']);
+    assert.equal(await count('SELECT count(*)::int AS n FROM location_fixes'), i - 1, 'nothing stored for the refused fix');
     await refill();
-    assert.equal((await fix(INGEST_BURST + 1)).status, 200, 'the client resends the same fix later');
+    assert.equal((await fix(i)).status, 200, 'the client resends the same fix later');
   });
 
   await t.test('device positions: 30 requests, then 429', async () => {

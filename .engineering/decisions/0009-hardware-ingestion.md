@@ -50,10 +50,11 @@ Built for the pilot; the numbers are open for the Head of Engineering.
 
 Open:
 
-1. **Replay after an outage.** Fixes are sent one per request, so a phone that was offline for 30
-   minutes at one fix per 5 s needs about 5 minutes at 1 per second to catch up, and its live
-   position lags meanwhile. Options: a higher sustained rate for crew, or a batch fixes endpoint.
-   No load evidence yet (#19 asked for limits from the capacity work).
+1. **Replay after an outage.** Fixes are sent one per request. Crew phone budgets (per trip and per
+   crew login) were therefore set to a burst of 120, then 5 per second, so a phone back from 30
+   minutes offline (about 360 fixes) catches up in about a minute. Devices and guardian polling stay
+   at a burst of 30, then 1 per second. Confirm the numbers; a batch fixes endpoint (#11) would remove
+   the need. No load evidence yet for the extra write per request.
 2. **Panic storage is unbounded.** Emergencies are unique per unit and GPS time, but a spoofed
    IMEI could send many distinct times. The source allowlist is the mitigation. Confirm.
 3. **Gateway limit is per process.** Fine with one gateway machine; with several, a unit that
