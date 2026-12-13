@@ -284,6 +284,13 @@ describe('Admin app', () => {
     expect(calls.some(c => c.method === 'POST')).toBe(false);
   });
 
+  it('warns about a tracker silent during a running trip (#98)', async () => {
+    const unit = { id: '861234567890123', kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null, silentOnTrip: 'trip-1' };
+    api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }] } });
+    render(<App />);
+    expect(await screen.findByText('Tracker 861234567890123 on bus DL01AB1234 has sent nothing for over 10 minutes during a running trip. Check the unit, or ask the crew to share phone location.')).toBeTruthy();
+  });
+
   it('revokes a tracker after confirming', async () => {
     vi.stubGlobal('confirm', () => true);
     const unit = { id: '861234567890123', kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: new Date(Date.now() - 3 * 60_000).toISOString() };

@@ -27,6 +27,10 @@ export function seenText(device: FleetDevice, now: number, lang: Lang = 'en'): {
   return { text, warn: minutes > 10 };
 }
 
+// Units the server flags as silent during a running trip (#98), with their bus.
+export const silentDevices = (vehicles: Vehicle[]) =>
+  vehicles.flatMap(v => v.devices.filter(d => d.silentOnTrip).map(d => ({ id: d.id, registration: v.registration })));
+
 // A bus can be a trip source only with a confirmed, unrevoked unit.
 export const hasActiveDevice = (v: Vehicle) => v.devices.some(d => !d.revokedAt && d.activatedAt);
 
@@ -49,7 +53,12 @@ export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVeh
       setError(errorMsg(e));
     }
   }
-  useEffect(() => { void load(); }, [identity.school, identity.user]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load();
+    // Device health changes while trips run, so check again every minute.
+    const timer = setInterval(() => { void load(); }, 60_000);
+    return () => clearInterval(timer);
+  }, [identity.school, identity.user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // conflict: what a 409 means for this action.
   async function run(action: () => Promise<Msg | void>, conflict?: AdminKey) {
@@ -71,6 +80,11 @@ export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVeh
       <p style={{ color: '#6b7280', margin: '4px 0' }}>{t('fleet.intro')}</p>
       <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
       <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
+      {vehicles && silentDevices(vehicles).map(d => (
+        <p key={d.id} role="alert" style={{ color: '#92400e', background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: 8, padding: 8, margin: '8px 0' }}>
+          {t('fleet.silent', { id: d.id, reg: d.registration })}
+        </p>
+      ))}
 
       {secret && (
         <div role="alert" style={{ border: '2px solid #92400e', borderRadius: 8, padding: 12, margin: '8px 0', background: '#fffbeb' }}>

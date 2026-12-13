@@ -5,7 +5,7 @@ import { useId, useRef, useState } from 'react';
 import { ApiError, claimInvite, type ClaimRefusal, type ClaimResult } from './api.ts';
 import { useLang } from './lang.tsx';
 
-const REASONS: ClaimRefusal[] = ['invalid', 'expired', 'used', 'cancelled', 'loginDisabled'];
+const REASONS: ClaimRefusal[] = ['invalid', 'expired', 'used', 'cancelled', 'loginDisabled', 'tooManyTries'];
 
 export function ClaimForm({ onClaimed, title = true, doneText }: { onClaimed: (result: ClaimResult) => void; title?: boolean; doneText?: string }) {
   const { t } = useLang();
