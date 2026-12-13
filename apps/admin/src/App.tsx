@@ -7,6 +7,7 @@ import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
 import { InvitePanel } from './InvitePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
+import { TripActions } from './TripActions.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
 import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -16,6 +17,7 @@ const STATUS_LABEL: Record<TripRow['status'], AdminKey> = {
   scheduled: 'trip.scheduled',
   active: 'trip.active',
   completed: 'trip.completed',
+  cancelled: 'trip.cancelled',
 };
 
 // A service date (YYYY-MM-DD) in the reader's language. Read as a local date, not UTC midnight.
@@ -176,13 +178,14 @@ export function App() {
         {trips && trips.length > 0 && (
           <table aria-labelledby="board-heading">
             <caption style={{ textAlign: 'left' }}>{t('board.caption')}</caption>
-            <thead><tr><th>{t('board.trip')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th></tr></thead>
+            <thead><tr><th>{t('board.trip')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th><th>{t('actions.col')}</th></tr></thead>
             <tbody>
               {trips.map(trip => (
                 <tr key={trip.tripId}>
                   <td>{trip.tripId.slice(0, 8)}</td>
                   <td>{t(STATUS_LABEL[trip.status])}</td>
                   <td>{trip.studentIds.join(', ') || t('board.none')}</td>
+                  <td><TripActions identity={identity} trip={trip} vehicles={vehicles} onChanged={loadBoard} /></td>
                 </tr>
               ))}
             </tbody>

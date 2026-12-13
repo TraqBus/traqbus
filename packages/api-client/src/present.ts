@@ -49,3 +49,14 @@ export function attendanceLine(snapshot: Snapshot, lang: Lang = 'en'): string | 
   if (a.state === 'dropped') return t('attendance.dropped', { time });
   return t('attendance.absent');
 }
+
+// Trip exceptions (ADR 0015) for the guardian view: a cancelled trip, or one running late.
+// Returns the headline and a second line, or null when there is nothing to say.
+export function exceptionLines(snapshot: Snapshot, lang: Lang = 'en'): { title: string; detail: string } | null {
+  const t = translator(lang);
+  if (snapshot.status === 'cancelled') return { title: t('trip.cancelled'), detail: t('trip.cancelledBody') };
+  const d = snapshot.delay;
+  if (!d || (snapshot.status !== 'scheduled' && snapshot.status !== 'active')) return null;
+  const time = new Date(d.reportedAt).toLocaleTimeString(locale(lang), { hour: 'numeric', minute: '2-digit' });
+  return { title: t('trip.late', { n: d.minutes }), detail: t('trip.lateReported', { time }) };
+}

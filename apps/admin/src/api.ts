@@ -52,3 +52,9 @@ import type { Resolution } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).
 export const loadMemberships = async () =>
   (await client.memberships({ school: '', user: '', role: 'dispatcher' })).filter(m => m.role === 'dispatcher');
+// Trip exceptions (ADR 0015): cancel and change bus or crew before a trip starts; report a delay.
+export const cancelTrip = (id: Identity, tripId: string, reason: string) => client.cancelTrip(id, tripId, reason);
+export const reportDelay = (id: Identity, tripId: string, minutes: number, note?: string) => client.reportDelay(id, tripId, minutes, note);
+export const reassignTrip = (id: Identity, tripId: string, change: Reassignment) => client.reassignTrip(id, tripId, change);
+export type { Reassignment } from '../../../packages/api-client/src/index.ts';
+import type { Reassignment } from '../../../packages/api-client/src/index.ts';

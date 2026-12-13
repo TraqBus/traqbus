@@ -195,3 +195,31 @@ test('push copy in Hindi keeps the stop name and minutes', async () => {
   assert.equal(copyFor('trip_started', {}, 0, 'hi').title, 'बस चल पड़ी है');
   assert.match(copyFor('student_boarded', { at: Date.UTC(2026, 11, 12, 2, 5) }, 0, 'hi').body, /^समय: 7:35 .+। लाइव देखने के लिए टैप करें।$/);
 });
+
+test('trip exception calls: cancel, delay and reassign post to their paths', async () => {
+  const client = createClient({ auth: fixtureAuth });
+  let calls = stubFetch(200, { tripId: 't', status: 'cancelled', reason: 'Rain', cancelledAt: 'x' });
+  await client.cancelTrip(session, 't/1', 'Rain');
+  assert.deepEqual([calls[0].url, calls[0].init.method, JSON.parse(calls[0].init.body)], ['/v1/trips/t%2F1/cancel', 'POST', { reason: 'Rain' }]);
+  calls = stubFetch(200, {});
+  await client.reportDelay(session, 't', 15);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { minutes: 15 }, 'no empty note');
+  calls = stubFetch(200, {});
+  await client.reportDelay(session, 't', 15, 'Traffic');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { minutes: 15, note: 'Traffic' });
+  calls = stubFetch(200, {});
+  await client.reassignTrip(session, 't', { vehicleId: null });
+  assert.deepEqual([calls[0].url, JSON.parse(calls[0].init.body)], ['/v1/trips/t/reassign', { vehicleId: null }]);
+});
+
+test('guardian exception lines: cancelled, running late, nothing otherwise', async () => {
+  const { exceptionLines } = await import('../packages/api-client/src/present.ts');
+  const base = { freshness: 'unavailable', latest: null };
+  assert.equal(exceptionLines({ ...base, status: 'cancelled' }).title, 'Trip cancelled');
+  assert.equal(exceptionLines({ ...base, status: 'cancelled' }, 'hi').title, 'यात्रा रद्द');
+  const late = { ...base, status: 'active', delay: { minutes: 20, reportedAt: '2026-12-15T02:30:00Z' } };
+  assert.equal(exceptionLines(late).title, 'Running about 20 min late');
+  assert.match(exceptionLines(late).detail, /^Reported at /);
+  assert.equal(exceptionLines({ ...late, status: 'completed' }), null);
+  assert.equal(exceptionLines({ ...base, status: 'scheduled', delay: null }), null);
+});
