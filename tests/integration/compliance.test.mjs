@@ -4,6 +4,7 @@ import { fixtureAuthenticate } from '../../apps/api/src/auth.ts';
 import { complianceHttp } from '../../apps/api/src/compliance/http.ts';
 import { profileStore } from '../../apps/api/src/compliance/profiles.ts';
 import { reportStore } from '../../apps/api/src/compliance/report.ts';
+import { fixtureVahan, manualVahan } from '../../apps/api/src/compliance/vahan.ts';
 import { runtimeSchema } from '../helpers/runtime-schema.mjs';
 
 async function school(t) {
@@ -29,7 +30,7 @@ const fitness = { kind: 'fitness', number: 'FC-1', issueDate: '2026-01-10', expi
 
 test('compliance profiles: save revisions, list, clear; dispatcher of the school only; kept', async t => {
   const { setup, pool } = await school(t);
-  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool) }, fixtureAuthenticate(pool), error => { throw error; }));
+  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool), vahan: manualVahan }, fixtureAuthenticate(pool), error => { throw error; }));
   const disp = (m, p, b) => call('disp', 's1', 'dispatcher', m, p, b);
 
   let list = await disp('GET', '/v1/compliance');
@@ -137,7 +138,7 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
     ('s1','bus1','disp','2026-12-02T05:00:00Z',$2,'{"name":"Ram","licenceNumber":"L1","licenceExpiry":"2031-11-10"}',NULL)`,
     [documents('2026-11-20'), documents('2027-11-20')]);
 
-  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool) }, fixtureAuthenticate(pool), error => { throw error; }));
+  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool), vahan: manualVahan }, fixtureAuthenticate(pool), error => { throw error; }));
   const disp = (m, p) => call('disp', 's1', 'dispatcher', m, p);
   for (const bad of ['', '2026-13', '2026-1', 'x']) assert.equal((await disp('GET', '/v1/compliance/report?month=' + bad)).status, 400, bad);
   assert.equal((await call('crew', 's1', 'crew', 'GET', '/v1/compliance/report?month=2026-11')).status, 403);
@@ -162,4 +163,29 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
   assert.equal((await disp('GET', '/v1/compliance/report?month=2026-11')).body.vehicles[1].overSpeedEvents, 1);
   // Another school sees only its own buses.
   assert.deepEqual((await call('disp2', 's2', 'dispatcher', 'GET', '/v1/compliance/report?month=2026-11')).body.vehicles.map(v => [v.vehicleId, v.tripsRun]), [['bus9', 0]]);
+});
+
+test('VAHAN lookup: hidden with the manual provider, read-only with a live one', async t => {
+  const { setup, pool } = await school(t);
+  const auth = fixtureAuthenticate(pool);
+  const deps = vahan => ({ profiles: profileStore(pool), report: reportStore(pool), vahan });
+  const manual = caller(complianceHttp(deps(manualVahan), auth, error => { throw error; }));
+  assert.equal((await manual('disp', 's1', 'dispatcher', 'GET', '/v1/compliance')).body.vahan, false);
+  assert.equal((await manual('disp', 's1', 'dispatcher', 'POST', '/v1/compliance/vehicles/bus1/vahan')).status, 501);
+
+  const live = caller(complianceHttp(deps(fixtureVahan), auth, error => { throw error; }));
+  assert.equal((await live('disp', 's1', 'dispatcher', 'GET', '/v1/compliance')).body.vahan, true);
+  const found = await live('disp', 's1', 'dispatcher', 'POST', '/v1/compliance/vehicles/bus1/vahan');
+  assert.deepEqual(found.body.record, { registration: 'DL01AB1234', fitnessExpiry: '2027-11-15', permitExpiry: '2028-11-01',
+    insuranceExpiry: '2027-11-28', pucExpiry: '2026-11-10', source: 'fixture' });
+  await setup.query("INSERT INTO vehicles (school_id, id, registration) VALUES ('s1','bus3','DL01AB0000')");
+  assert.deepEqual((await live('disp', 's1', 'dispatcher', 'POST', '/v1/compliance/vehicles/bus3/vahan')).body, { record: null });
+  assert.equal((await live('disp2', 's2', 'dispatcher', 'POST', '/v1/compliance/vehicles/bus1/vahan')).status, 404);
+  assert.equal((await live('crew', 's1', 'crew', 'POST', '/v1/compliance/vehicles/bus1/vahan')).status, 403);
+  assert.equal((await live('disp', 's1', 'dispatcher', 'GET', '/v1/compliance/vehicles/bus1/vahan')).status, 405);
+  const { rows } = await setup.query('SELECT count(*)::int AS n FROM vehicle_compliance_versions');
+  assert.equal(rows[0].n, 0, 'a lookup saves nothing');
+
+  const failing = caller(complianceHttp(deps({ name: 'x', live: true, lookup: async () => { throw new Error('down'); } }), auth, () => {}));
+  assert.equal((await failing('disp', 's1', 'dispatcher', 'POST', '/v1/compliance/vehicles/bus1/vahan')).status, 502);
 });

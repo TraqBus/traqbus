@@ -1,18 +1,19 @@
 // Compliance routes for school dispatchers (ADR 0015): per-bus profiles (#99), the school's
-// over-speed limit and the monthly report (#128).
+// over-speed limit, the monthly report (#128) and the VAHAN lookup seam (#129).
 import type { Authenticate } from '../auth.ts';
 import { readBody, respond } from '../trips/http.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import { isId } from '../trips/validation.ts';
 import { parseProfile, requireDispatcher, type ProfileStore } from './profiles.ts';
 import type { ReportStore } from './report.ts';
+import type { VahanProvider } from './vahan.ts';
 
-export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings|report)|\/vehicles\/([^/]+))?$/;
+export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings|report)|\/vehicles\/([^/]+)(?:\/(vahan))?)?$/;
 
-export type ComplianceDeps = { profiles: ProfileStore; report: ReportStore };
+export type ComplianceDeps = { profiles: ProfileStore; report: ReportStore; vahan: VahanProvider };
 
 export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate, reportError: (error: unknown) => void) {
-  const { profiles, report } = deps;
+  const { profiles, report, vahan } = deps;
   return async (request: Request): Promise<Response> => {
     try {
       const actor = await authenticate(request);
@@ -20,7 +21,7 @@ export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate,
       requireDispatcher(actor);
       const m = new URL(request.url).pathname.match(COMPLIANCE_PATH);
       if (!m) return respond(404, { error: 'Not found' });
-      const [, settings, vehicleId] = m;
+      const [, settings, vehicleId, lookup] = m;
       const method = request.method;
 
       if (settings === 'report') {
@@ -38,12 +39,27 @@ export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate,
       }
       if (vehicleId) {
         if (!isId(vehicleId)) return respond(404, { error: 'Not found' });
+        if (lookup) {
+          if (method !== 'POST') return respond(405, { error: 'Method not allowed' });
+          if (!vahan.live) return respond(501, { error: 'VAHAN lookup is not configured' });
+          const registration = await profiles.registration(actor, vehicleId);
+          if (!registration) return respond(404, { error: 'Vehicle not found' });
+          let record;
+          try {
+            record = await vahan.lookup(registration);
+          } catch (error) {
+            reportError(error);
+            return respond(502, { error: 'VAHAN lookup failed' });
+          }
+          // Shown to the dispatcher to compare and copy; nothing is saved here.
+          return respond(200, { record: record ?? null });
+        }
         if (method === 'PUT') return respond(200, { vehicle: await profiles.save(actor, vehicleId, parseProfile(await readBody(request))) });
         if (method === 'DELETE') return respond(200, { vehicle: await profiles.save(actor, vehicleId, { documents: [], driver: null, attendant: null }) });
         return respond(405, { error: 'Method not allowed' });
       }
       if (method !== 'GET') return respond(405, { error: 'Method not allowed' });
-      return respond(200, await profiles.list(actor));
+      return respond(200, { ...(await profiles.list(actor)), vahan: vahan.live });
     } catch (error) {
       if (error instanceof TripProblem) return respond(error.status, { error: error.message });
       reportError(error);

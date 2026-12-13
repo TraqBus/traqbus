@@ -133,3 +133,28 @@ describe('monthly report', () => {
     expect(rows[1]).toContain('expired');
   });
 });
+
+describe('VAHAN check', () => {
+  it('is hidden without a provider', async () => {
+    api({ 'GET /v1/compliance': () => ({ body: { speedLimitKmh: 40, vahan: false, vehicles: [bus()] } }) });
+    render(<CompliancePanel identity={identity} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit DL01AB1234' }));
+    expect(screen.queryByRole('button', { name: 'Check with VAHAN' })).toBeNull();
+  });
+
+  it('shows the register dates and copies them into the form, without saving', async () => {
+    const calls = api({
+      'GET /v1/compliance': () => ({ body: { speedLimitKmh: 40, vahan: true, vehicles: [bus()] } }),
+      'POST /v1/compliance/vehicles/v1/vahan': () => ({ body: { record: { registration: 'DL01AB1234', fitnessExpiry: '2027-04-15', permitExpiry: null,
+        insuranceExpiry: '2027-04-28', pucExpiry: '2026-04-10', source: 'fixture' } } }),
+    });
+    render(<CompliancePanel identity={identity} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit DL01AB1234' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check with VAHAN' }));
+    expect(await screen.findByText(/VAHAN has these expiry dates for DL01AB1234/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy these dates into the form' }));
+    expect((screen.getByLabelText('Fitness certificate: Expiry date') as HTMLInputElement).value).toBe('2027-04-15');
+    expect((screen.getByLabelText('Permit: Expiry date') as HTMLInputElement).value).toBe('');
+    expect(calls.some(c => c.method === 'PUT')).toBe(false);
+  });
+});

@@ -7,7 +7,9 @@ export type ComplianceProfile = { documents: ComplianceDocument[]; driver: Staff
 export type VehicleProfile = ComplianceProfile & {
   vehicleId: string; registration: string; revision: number | null; recordedAt: string | null; recordedBy: string | null;
 };
-export type SchoolProfiles = { vehicles: VehicleProfile[]; speedLimitKmh: number };
+// vahan: whether a VAHAN provider is configured (ADR 0015); the lookup button shows only then.
+export type SchoolProfiles = { vehicles: VehicleProfile[]; speedLimitKmh: number; vahan?: boolean };
+export type VahanRecord = { registration: string; fitnessExpiry: string | null; permitExpiry: string | null; insuranceExpiry: string | null; pucExpiry: string | null; source: string };
 
 // missing: nothing recorded. recorded: recorded without an expiry date.
 export type ExpiryStatus = 'missing' | 'recorded' | 'expired' | 'expiring' | 'valid';

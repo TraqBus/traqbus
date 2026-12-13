@@ -20,6 +20,7 @@ import { alertPreferencesHttp } from './notifications/preferences.ts';
 import { COMPLIANCE_PATH, complianceHttp } from './compliance/http.ts';
 import { profileStore } from './compliance/profiles.ts';
 import { reportStore } from './compliance/report.ts';
+import { vahanProvider } from './compliance/vahan.ts';
 
 const { Pool } = pg;
 
@@ -85,7 +86,7 @@ export function buildServer(env: Env) {
   const fleet = fleetHttp(fleetStore(pool), authenticate, reportError);
   const incidents = incidentHttp(incidentStore(pool), authenticate, reportError);
   const alertPreferences = alertPreferencesHttp(pool, authenticate, reportError);
-  const compliance = complianceHttp({ profiles: profileStore(pool), report: reportStore(pool) }, authenticate, reportError);
+  const compliance = complianceHttp({ profiles: profileStore(pool), report: reportStore(pool), vahan: vahanProvider(env) }, authenticate, reportError);
   // Invite codes are stored as an HMAC keyed by this secret (ADR 0014). Fixture mode (never
   // production) has a fixed dev key so local runs need no setup.
   const codeKey = env.INVITE_CODE_KEY || (env.AUTH_MODE === 'fixture' ? 'fixture-only-invite-code-key-not-a-secret' : '');

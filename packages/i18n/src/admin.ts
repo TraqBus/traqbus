@@ -371,6 +371,11 @@ const en = {
   'report.docs.missing': 'Not recorded: {list}',
   'report.notes': 'Distance is measured in straight lines between location readings, so it reads a little lower than the odometer. Over-speed counts each stretch above the limit once, from tracker readings only.',
   'report.empty': 'No buses yet.',
+
+  'vahan.check': 'Check with VAHAN',
+  'vahan.found': 'VAHAN has these expiry dates for {bus}. Compare them with the papers before you save.',
+  'vahan.use': 'Copy these dates into the form',
+  'vahan.notFound': 'VAHAN has no vehicle with this registration number.',
 } as const;
 
 export type AdminKey = keyof typeof en;
@@ -742,6 +747,11 @@ const hi: Record<AdminKey, string> = {
   'report.docs.missing': 'दर्ज नहीं: {list}',
   'report.notes': 'दूरी लोकेशन रीडिंग के बीच सीधी रेखा में नापी जाती है, इसलिए ओडोमीटर से थोड़ी कम आती है। ओवर स्पीड में सीमा से ऊपर का हर हिस्सा एक बार गिना जाता है, केवल ट्रैकर की रीडिंग से।',
   'report.empty': 'अभी कोई बस नहीं है।',
+
+  'vahan.check': 'VAHAN से जाँचें',
+  'vahan.found': 'VAHAN में {bus} की ये समाप्ति तिथियाँ हैं। सहेजने से पहले कागज़ों से मिला लें।',
+  'vahan.use': 'ये तिथियाँ फ़ॉर्म में डालें',
+  'vahan.notFound': 'VAHAN में इस पंजीकरण नंबर का कोई वाहन नहीं है।',
 };
 
 export const admin: Catalog<AdminKey> = { en, hi };

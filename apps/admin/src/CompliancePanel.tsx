@@ -1,12 +1,13 @@
 // Compliance (#99, ADR 0015). A table of every bus with its documents, driver and attendant:
 // red when expired, amber when it expires within 30 days, with the status in words too so it
 // does not rely on colour. Each save is a new revision on the server. CSV export for the school's
-// own records or an inspector. Below it, the monthly report (#128) to download or print on A4.
+// own records or an inspector. When a VAHAN provider is configured (ADR 0015), the edit form can
+// look the bus up and copy the register's expiry dates in; the dispatcher still saves. Below it, the monthly report (#128) to download or print on A4.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DOCUMENT_KINDS, expiryStatus, indiaToday, previousMonth, type ExpiryStatus, type MonthlyReport, type ReportVehicle } from '../../../packages/api-client/src/compliance.ts';
 import { locale, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { AdminKey } from '../../../packages/i18n/src/admin.ts';
-import { complianceReport, listCompliance, saveCompliance, setSpeedLimit, type ComplianceProfile, type DocumentKind, type Identity, type StaffRecord, type VehicleProfile } from './api.ts';
+import { complianceReport, listCompliance, saveCompliance, setSpeedLimit, vahanLookup, type ComplianceProfile, type DocumentKind, type Identity, type StaffRecord, type VahanRecord, type VehicleProfile } from './api.ts';
 import { downloadCsv, profileRows, reportRows } from './compliance-export.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
@@ -46,6 +47,9 @@ export function draftOf(v: VehicleProfile): Draft {
   return { documents, driver: staffDraft(v.driver), attendant: staffDraft(v.attendant) };
 }
 
+const vahanDates = (r: VahanRecord): [DocumentKind, string | null][] =>
+  [['fitness', r.fitnessExpiry], ['permit', r.permitExpiry], ['insurance', r.insuranceExpiry], ['puc', r.pucExpiry]];
+
 const orNull = (s: string) => s.trim() || null;
 function staffOf(s: StaffDraft): StaffRecord | null | 'nameNeeded' {
   const values = Object.values(s).map(x => x.trim());
@@ -72,6 +76,8 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
   const [message, setMessage] = useState<Msg | null>(null);
   const [editing, setEditing] = useState<{ vehicle: VehicleProfile; draft: Draft } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [vahan, setVahan] = useState(false);
+  const [found, setFound] = useState<VahanRecord | null | undefined>(undefined);
   const today = indiaToday();
 
   const load = useCallback(async () => {
@@ -79,6 +85,7 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
       const result = await listCompliance(identity);
       setVehicles(result.vehicles);
       setLimit(String(result.speedLimitKmh));
+      setVahan(result.vahan === true);
       setError(null);
     } catch {
       setError(msg('compliance.loadFailed'));
@@ -109,6 +116,28 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function checkVahan() {
+    if (!editing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setFound(await vahanLookup(identity, editing.vehicle.vehicleId));
+    } catch (e) {
+      setFound(undefined);
+      setError(errorMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applyVahanDates(r: VahanRecord) {
+    if (!editing) return;
+    const documents = { ...editing.draft.documents };
+    for (const [kind, date] of vahanDates(r)) if (date) documents[kind] = { ...documents[kind], expiryDate: date };
+    setEditing({ ...editing, draft: { ...editing.draft, documents } });
+    setFound(undefined);
   }
 
   async function saveLimit(event: FormEvent) {
@@ -179,7 +208,7 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
                     {staffCell(v.attendant)}
                     <td style={cell}>
                       <button type="button" aria-label={`${t('compliance.edit')} ${v.registration}`}
-                        onClick={() => { setMessage(null); setEditing({ vehicle: v, draft: draftOf(v) }); }}>{t('compliance.edit')}</button>
+                        onClick={() => { setMessage(null); setFound(undefined); setEditing({ vehicle: v, draft: draftOf(v) }); }}>{t('compliance.edit')}</button>
                     </td>
                   </tr>
                 ))}
@@ -226,8 +255,19 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
               ))}
             </fieldset>
           ))}
+          {found === null && <p role="status">{t('vahan.notFound')}</p>}
+          {found && (
+            <div role="status" style={{ border: '1px solid #93c5fd', borderRadius: 8, padding: 8, marginTop: 12 }}>
+              <p style={{ margin: 0 }}>{t('vahan.found', { bus: found.registration })}</p>
+              <ul style={{ margin: '4px 0' }}>{vahanDates(found).map(([kind, date]) => (
+                <li key={kind}>{t(`compliance.doc.${kind}`)}: {date ? formatDate(date, lang) : t('compliance.status.missing')}</li>
+              ))}</ul>
+              <button type="button" onClick={() => applyVahanDates(found)}>{t('vahan.use')}</button>
+            </div>
+          )}
           <p>
             <button type="submit" disabled={busy}>{t('action.save')}</button>{' '}
+            {vahan && <><button type="button" disabled={busy} onClick={() => void checkVahan()}>{t('vahan.check')}</button>{' '}</>}
             <button type="button" onClick={() => { setEditing(null); setError(null); }}>{t('action.cancel')}</button>
           </p>
         </form>

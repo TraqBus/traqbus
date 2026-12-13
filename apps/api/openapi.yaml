@@ -1113,10 +1113,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [vehicles, speedLimitKmh]
+                required: [vehicles, speedLimitKmh, vahan]
                 properties:
                   vehicles: { type: array, items: { $ref: '#/components/schemas/VehicleCompliance' } }
                   speedLimitKmh: { type: integer, minimum: 1, maximum: 200 }
+                  vahan: { type: boolean, description: True when a VAHAN provider is configured (VAHAN_PROVIDER); the admin shows Check with VAHAN only then. }
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -1228,6 +1229,51 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /v1/compliance/vehicles/{vehicleId}/vahan:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/VehicleId'
+    post:
+      operationId: lookupVahan
+      summary: Look the vehicle up in VAHAN (dispatcher)
+      description: Asks the configured VAHAN provider for the fitness, permit, insurance and PUC expiry of this vehicle's registration number. Nothing is saved; the dispatcher compares and saves the profile. With VAHAN_PROVIDER=manual (the default) this returns 501. No real provider exists yet (ADR 0015).
+      responses:
+        '200':
+          description: The register's answer; record is null when it has no such vehicle.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [record]
+                properties:
+                  record:
+                    oneOf:
+                    - type: 'null'
+                    - type: object
+                      required: [registration, fitnessExpiry, permitExpiry, insuranceExpiry, pucExpiry, source]
+                      properties:
+                        registration: { type: string }
+                        fitnessExpiry: { type: string, format: date, nullable: true }
+                        permitExpiry: { type: string, format: date, nullable: true }
+                        insuranceExpiry: { type: string, format: date, nullable: true }
+                        pucExpiry: { type: string, format: date, nullable: true }
+                        source: { type: string }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '501':
+          description: No VAHAN provider is configured.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '502':
+          description: The provider failed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 components:
   securitySchemes:
     BearerAuth:
