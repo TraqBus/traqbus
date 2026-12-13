@@ -15,12 +15,14 @@ export type Student = { studentId: string; rosterNumber: string };
 export type TripDelay = { minutes: number; reportedAt: string; note?: string | null };
 // crewId, vehicleId, registration and locationSource: dispatchers and crew only; cancelReason: dispatchers only.
 export type TripRow = { tripId: string; status: TripStatus; studentIds: string[]; delay?: TripDelay | null;
-  crewId?: string; vehicleId?: string | null; registration?: string | null; locationSource?: LocationSource; cancelReason?: string | null };
+  crewId?: string; vehicleId?: string | null; registration?: string | null; locationSource?: LocationSource; cancelReason?: string | null;
+  studentCount?: number | null; routeName?: string | null; crewName?: string | null; vehicleRegistration?: string | null };
 export type CancelResult = { tripId: string; status: 'cancelled'; reason: string; cancelledAt: string };
 export type DelayResult = { tripId: string; status: TripStatus; delay: { minutes: number; note: string | null; reportedAt: string } };
 export type Reassignment = { crewId?: string; vehicleId?: string | null; locationSource?: LocationSource };
 export type ReassignResult = { tripId: string; status: TripStatus; crewId: string; vehicleId: string | null; registration: string | null;
   locationSource: LocationSource; changed: boolean };
+export type CrewMember = { userId: string; name: string | null };
 export type Plan = {
   tripId: string; serviceDate: string; crewId: string; studentIds: string[];
   locationSource?: LocationSource; vehicleId?: string; routeId?: string;
@@ -121,6 +123,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     // Schools and roles of the signed-in user (school and role headers are ignored here).
     memberships: async (s: Session) => (await json<{ memberships: Membership[] }>(s, '/v1/me')).memberships,
     // Dispatcher roster; truncated is true when the school has more than the 5000 returned.
+    listCrew: async (s: Session) => (await json<{ crew: CrewMember[] }>(s, '/v1/crew')).crew,
     listRoster: (s: Session) => json<{ students: Student[]; truncated?: boolean }>(s, '/v1/students'),
     listStudents: async (s: Session) => (await json<{ students: Student[] }>(s, '/v1/students')).students,
     listTrips: async (s: Session, serviceDate: string) =>

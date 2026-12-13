@@ -26,6 +26,7 @@ export const revokeDevice = (id: Identity, vehicleId: string, deviceId: string) 
 export type { DeviceKind, FleetDevice, Vehicle } from '../../../packages/api-client/src/index.ts';
 import type { DeviceKind } from '../../../packages/api-client/src/index.ts';
 export const listRoster = (id: Identity) => client.listRoster(id);
+export const listCrew = (id: Identity) => client.listCrew(id);
 export const importRoster = (id: Identity, csv: string, apply: boolean, planHash?: string) => client.importRoster(id, csv, apply, planHash);
 export const listRoutes = (id: Identity) => client.listRoutes(id);
 export const putRoute = (id: Identity, routeId: string, edit: RouteEdit) => client.putRoute(id, routeId, edit);
@@ -35,6 +36,7 @@ export const putAssignments = (id: Identity, routeId: string, a: StopAssignment[
 export const assignStudent = (id: Identity, routeId: string, studentId: string, stopId: string) => client.assignStudent(id, routeId, studentId, stopId);
 export const unassignStudent = (id: Identity, routeId: string, studentId: string) => client.unassignStudent(id, routeId, studentId);
 export { ApiError } from '../../../packages/api-client/src/index.ts';
+export type { CrewMember } from '../../../packages/api-client/src/index.ts';
 export type { Route, RouteEdit, RouteStop, StopAssignment, Student } from '../../../packages/api-client/src/index.ts';
 import type { RouteEdit, StopAssignment } from '../../../packages/api-client/src/index.ts';
 

@@ -100,13 +100,18 @@ export function postgresTrips(pool: Pool) {
     async listForDate(actor: SchoolActor, serviceDate: string) {
       const { rows } = await pool.query<{ tripId: string; status: Status; studentIds: string[]; crewId: string; vehicleId: string | null;
         registration: string | null; locationSource: LocationSource; delayMinutes: number | null; delayNote: string | null;
-        delayReportedAt: Date | null; cancelReason: string | null }>(
+        delayReportedAt: Date | null; cancelReason: string | null; studentCount: number | null; routeName: string | null; crewName: string | null }>(
         `SELECT t.id AS "tripId", t.status, t.crew_id AS "crewId", t.vehicle_id AS "vehicleId",
-                (SELECT v.registration FROM vehicles v WHERE v.school_id = t.school_id AND v.id = t.vehicle_id) AS registration,
+                v.registration AS registration,
                 t.location_source AS "locationSource", t.delay_minutes AS "delayMinutes", t.delay_note AS "delayNote",
                 t.delay_reported_at AS "delayReportedAt", t.cancel_reason AS "cancelReason",
                 coalesce(array_agg(linked.student_id ORDER BY linked.student_id)
-                           FILTER (WHERE linked.student_id IS NOT NULL), ARRAY[]::text[]) AS "studentIds"
+                           FILTER (WHERE linked.student_id IS NOT NULL), ARRAY[]::text[]) AS "studentIds",
+                -- Staff see how many students ride; a guardian sees only their own children.
+                CASE WHEN member.role = 'guardian' THEN NULL ELSE
+                  (SELECT count(*)::int FROM trip_students c WHERE (c.school_id, c.trip_id) = (t.school_id, t.id)) END AS "studentCount",
+                r.name AS "routeName",
+                CASE WHEN member.role = 'guardian' THEN NULL ELSE crew.display_name END AS "crewName"
          FROM school_members member
          JOIN trips t ON t.school_id = member.school_id
          LEFT JOIN LATERAL (
@@ -116,12 +121,15 @@ export function postgresTrips(pool: Pool) {
            WHERE (roster.school_id, roster.trip_id) = (t.school_id, t.id)
              AND link.guardian_id = member.user_id AND member.role = 'guardian'
          ) linked ON true
+         LEFT JOIN routes r ON (r.school_id, r.id) = (t.school_id, t.route_id)
+         LEFT JOIN school_members crew ON (crew.school_id, crew.user_id, crew.role) = (t.school_id, t.crew_id, 'crew')
+         LEFT JOIN vehicles v ON (v.school_id, v.id) = (t.school_id, t.vehicle_id)
          WHERE member.school_id = $1 AND member.user_id = $2 AND member.role = $3
            AND member.revoked_at IS NULL AND t.service_date = $4::date
            AND (member.role = 'dispatcher'
              OR (member.role = 'crew' AND t.crew_id = member.user_id)
              OR linked.student_id IS NOT NULL)
-         GROUP BY t.school_id, t.id
+         GROUP BY t.school_id, t.id, t.status, member.role, r.name, crew.display_name, v.registration
          ORDER BY t.id`,
         [actor.schoolId, actor.userId, actor.role, serviceDate],
       );
@@ -129,16 +137,25 @@ export function postgresTrips(pool: Pool) {
         const delay = r.delayMinutes !== null && r.delayReportedAt && (r.status === 'scheduled' || r.status === 'active')
           ? { minutes: r.delayMinutes, reportedAt: r.delayReportedAt.toISOString(), ...(actor.role === 'guardian' ? {} : { note: r.delayNote }) }
           : null;
-        const base = { tripId: r.tripId, status: r.status, studentIds: r.studentIds, delay };
+        const base = { tripId: r.tripId, status: r.status, studentIds: r.studentIds, delay,
+          studentCount: r.studentCount, routeName: r.routeName, crewName: r.crewName, vehicleRegistration: r.registration };
         if (actor.role === 'guardian') return base;
         const assigned = { ...base, crewId: r.crewId, vehicleId: r.vehicleId, registration: r.registration, locationSource: r.locationSource };
         return actor.role === 'dispatcher' ? { ...assigned, cancelReason: r.cancelReason } : assigned;
       });
     },
 
-    // The students a guardian is currently linked to in their school, for child
-    // selection. A removed link drops the student; membership is already confirmed
-    // by authenticate.
+    // Crew the office can put on a trip: active crew members with the name the school gave them.
+    async listCrew(actor: SchoolActor) {
+      requireRole(actor, 'dispatcher');
+      const { rows } = await pool.query<{ userId: string; name: string | null }>(
+        `SELECT user_id AS "userId", display_name AS "name" FROM school_members
+         WHERE school_id = $1 AND role = 'crew' AND revoked_at IS NULL
+         ORDER BY display_name NULLS LAST, user_id LIMIT 1000`,
+        [actor.schoolId],
+      );
+      return rows;
+    },
     async listStudentsForSchool(actor: SchoolActor) {
       requireRole(actor, 'dispatcher');
       const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(
@@ -147,6 +164,9 @@ export function postgresTrips(pool: Pool) {
       );
       return rows;
     },
+    // The students a guardian is currently linked to in their school, for child
+    // selection. A removed link drops the student; membership is already confirmed
+    // by authenticate.
     async listStudentsForGuardian(actor: SchoolActor) {
       requireRole(actor, 'guardian');
       const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(

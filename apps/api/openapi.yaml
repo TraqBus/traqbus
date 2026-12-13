@@ -116,12 +116,62 @@ paths:
                           items:
                             type: string
                           description: The actor's linked students on this trip. Always non-empty for a guardian (a guardian only sees trips carrying a linked student); empty for dispatcher and crew.
+                        studentCount:
+                          type: integer
+                          nullable: true
+                          description: Students on the trip, for dispatcher and crew. Null for a guardian.
+                        routeName:
+                          type: string
+                          nullable: true
+                          description: Name of the trip's route, if it has one.
+                        crewName:
+                          type: string
+                          nullable: true
+                          description: The crew member's display name, for dispatcher and crew. Null for a guardian.
+                        vehicleRegistration:
+                          type: string
+                          nullable: true
+                          description: Registration of the bus, when the trip names one.
         '400':
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/crew:
+    get:
+      operationId: listCrew
+      summary: Active crew members of the school, for the trip publish picker (dispatcher only)
+      parameters:
+      - $ref: '#/components/parameters/School'
+      responses:
+        '200':
+          description: Crew with the display name the school gave them on the invitation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - crew
+                properties:
+                  crew:
+                    type: array
+                    maxItems: 1000
+                    items:
+                      type: object
+                      required:
+                      - userId
+                      - name
+                      properties:
+                        userId:
+                          type: string
+                        name:
+                          type: string
+                          nullable: true
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
   /v1/students:
     get:
       operationId: listStudents

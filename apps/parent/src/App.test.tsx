@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App } from './App.tsx';
+import { App, localToday, pickTrip } from './App.tsx';
 import { LangProvider } from './lang.tsx';
 
 const ok = (body: unknown) => ({ ok: true, json: async () => body });
@@ -37,7 +37,7 @@ describe('Parent viewer', () => {
     render(<LangProvider><App /></LangProvider>);
 
     expect(await screen.findByRole('option', { name: /student-a/ })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
+    // The trip loads by itself once the child is known.
 
     expect(await screen.findByText('Live')).toBeTruthy();
     expect(await screen.findByText('Trip in progress.')).toBeTruthy();
@@ -230,5 +230,42 @@ describe('Parent viewer', () => {
     expect(await screen.findByRole('option', { name: /student-b/ })).toBeTruthy();
     const claim = calls.find(c => c.url.endsWith('/v1/invitations/claim'));
     expect(JSON.parse(String(claim?.init?.body))).toEqual({ code: 'AB12-CD34-EF56' });
+  });
+});
+
+describe('child switch', () => {
+  beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+  it('a slow answer for the previous child never replaces the chosen child\'s trip', async () => {
+    let releaseA: () => void = () => {};
+    const slowA = new Promise<void>(r => { releaseA = r; });
+    api({
+      '/v1/students': { students: [{ studentId: 'kid-a', rosterNumber: '1' }, { studentId: 'kid-b', rosterNumber: '2' }] },
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'ta', status: 'completed', studentIds: ['kid-a'] }, { tripId: 'tb', status: 'scheduled', studentIds: ['kid-b'] }] },
+      '/v1/trips/ta': async () => { await slowA; return ok({ status: 'completed', freshness: 'completed', latest: null }); },
+      '/v1/trips/tb': { status: 'scheduled', freshness: 'unavailable', latest: null },
+    });
+    render(<LangProvider><App /></LangProvider>);
+    const picker = await screen.findByRole('combobox', { name: /child/i });
+    await screen.findByRole('option', { name: /kid-b/ });
+    await userEvent.selectOptions(picker, 'kid-b');
+    expect(await screen.findByText('Trip not started yet.')).toBeTruthy();
+    releaseA();
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.queryByText(/Trip completed|Trip ended/)).toBeNull();
+    expect(screen.getByText('Trip not started yet.')).toBeTruthy();
+  });
+});
+
+describe('trip choice', () => {
+  const row = (tripId: string, status: string, studentIds = ['k']) => ({ tripId, status, studentIds });
+  it('prefers the running trip, then the next, then the last finished one', () => {
+    expect(pickTrip([row('am', 'completed'), row('pm', 'active')], 'k')?.tripId).toBe('pm');
+    expect(pickTrip([row('am', 'completed'), row('pm', 'scheduled')], 'k')?.tripId).toBe('pm');
+    expect(pickTrip([row('am', 'completed'), row('pm', 'completed')], 'k')?.tripId).toBe('pm');
+    expect(pickTrip([row('am', 'active', ['other'])], 'k')).toBeUndefined();
+  });
+  it('uses the local date, not UTC', () => {
+    expect(localToday(new Date(2026, 11, 15, 0, 30))).toBe('2026-12-15');
   });
 });

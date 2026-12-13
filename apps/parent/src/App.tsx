@@ -5,6 +5,7 @@ import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPref
 import { attendanceLine, CLIENT_STALE_MS, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
+import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
 function shownFreshness(snapshot: Snapshot, fetchedAt: number, now: number): Freshness {
@@ -66,13 +67,25 @@ const FRESHNESS: Record<Freshness, { label: Key; color: string }> = {
   completed: { label: 'fresh.completed', color: '#374151' },
 };
 
+export { localToday };
+
+// A child can ride a morning and an afternoon trip. Show the one running now, else the next, else the last.
+const TRIP_ORDER: Record<string, number> = { active: 0, scheduled: 1, completed: 2 };
+export function pickTrip<T extends { status: string; studentIds: string[] }>(trips: T[], studentId: string): T | undefined {
+  const mine = trips.filter(t => t.studentIds.includes(studentId));
+  const rank = (t: T) => TRIP_ORDER[t.status] ?? 3;
+  const best = Math.min(...mine.map(rank));
+  const same = mine.filter(t => rank(t) === best);
+  return best === 2 ? same[same.length - 1] : same[0];
+}
+
 export function App() {
   // Dev identity (guardian). The hosted build replaces this with a Clerk session;
   // the bar is gated on import.meta.env.DEV so it never ships to production.
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
   const activeSchool = useActiveSchool();
   const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '' } : { school: 'school-a', user: 'guardian-a1' });
-  const [serviceDate, setServiceDate] = useState('2026-11-28');
+  const [serviceDate, setServiceDate] = useState(localToday);
   const [children, setChildren] = useState<Student[] | null>(null);
   const [selected, setSelected] = useState('');
   const [view, setView] = useState<{ snapshot: Snapshot; fetchedAt: number; tripId: string; studentId: string } | 'no-trip' | null>(null);
@@ -140,28 +153,37 @@ export function App() {
   }
 
   useEffect(() => { void loadChildren(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Show the trip as soon as a child and date are known; the button stays for a manual refresh.
+  useEffect(() => { if (selected) void viewTrip(); }, [selected, serviceDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Only the latest request may write, so a slow answer for the previous child or date is dropped.
+  const viewLoad = useRef(0);
   async function viewTrip() {
     if (!selected) return;
+    const mine = ++viewLoad.current;
+    const current = () => mine === viewLoad.current;
     setLoading(true);
     setError(null);
     setView(null);
     try {
       const trips = await listTrips(identity, serviceDate);
-      const trip = trips.find(t => t.studentIds.includes(selected));
+      const trip = pickTrip(trips, selected);
+      if (!current()) return;
       if (!trip) { setView('no-trip'); return; }
-      setView({ snapshot: await getSnapshot(identity, trip.tripId, selected), fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected });
+      const snapshot = await getSnapshot(identity, trip.tripId, selected);
+      if (current()) setView({ snapshot, fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected });
     } catch (viewError) {
-      setError(errorMsg(viewError));
+      if (current()) setError(errorMsg(viewError));
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }
+  useEffect(() => watchNewDay((previous, today) => setServiceDate(d => (d === previous ? today : d))), []);
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
+    <main style={{ maxWidth: 560 }}>
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <h1 style={{ margin: '0.67em 0' }}>{t('app.title')}</h1>
+        <h1>{t('app.title')}</h1>
         <label>{t('lang.label')}{' '}
           <select value={lang} onChange={e => chooseLang(e.target.value as Lang)}>
             {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
@@ -179,45 +201,28 @@ export function App() {
         </section>
       )}
 
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{error ? t(error.key, error.vars) : ''}</p>
+      <p role="alert">{error ? t(error.key, error.vars) : ''}</p>
 
-      <section aria-label={t('child.choose')}>
-        <label>{t('child.label')}{' '}
+      <section aria-label={t('child.choose')} className="field-row">
+        <label className="field">{t('child.label')}{' '}
           <select value={selected} onChange={e => setSelected(e.target.value)} disabled={childrenLoading}>
             {childrenLoading && <option value="">{t('children.loading')}</option>}
             {(children ?? []).map(child => <option key={child.studentId} value={child.studentId}>{child.studentId} (#{child.rosterNumber})</option>)}
           </select>
         </label>{' '}
-        <label>{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} /></label>{' '}
+        <label className="field">{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} /></label>{' '}
         <button type="button" onClick={viewTrip} disabled={loading || !selected}>{loading ? t('status.loading') : t('trip.view')}</button>
         {children && children.length === 0 && <p>{t('children.none')}</p>}
       </section>
 
-      {/* A second child is a second slip from the school office (one code per child). */}
-      <details style={{ margin: '12px 0' }}>
-        <summary>{t('claim.add')}</summary>
-        <ClaimForm title={false} doneText={t('claim.added')} onClaimed={result => {
-          // A child at another school: load the schools again and open that one.
-          if (reloadSchools && result.schoolId !== identity.school) reloadSchools(result.schoolId);
-          else void loadChildren();
-        }} />
-      </details>
-
-      {askLang && (
-        <section role="group" style={{ background: '#eef2ff', padding: 12, borderRadius: 8, margin: '12px 0' }}>
-          {LANGS.map(l => <p key={l.code} lang={l.code} style={{ margin: '0 0 6px' }}>{translator(l.code)('lang.ask')}</p>)}
-          {LANGS.map(l => <button key={l.code} type="button" lang={l.code} onClick={() => chooseLang(l.code)} style={{ marginRight: 8, padding: '8px 16px', fontSize: 16 }}>{l.name}</button>)}
-        </section>
-      )}
-      <AlertLead identity={identity} t={t} lang={lang} onLanguage={onServerLanguage} />
-
-      <section aria-label={t('trip.statusRegion')} aria-live="polite" style={{ marginTop: 24 }}>
-        {view === 'no-trip' && <p>{t('trip.noneOn', { date: serviceDate })}</p>}
+      <section aria-label={t('trip.statusRegion')} aria-live="polite">
+        {!view && loading && <p className="muted">{t('status.loading')}</p>}
+        {view === 'no-trip' && <p className="empty">{t('trip.noneOn', { date: serviceDate })}</p>}
         {view && view !== 'no-trip' && (
-          <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
+          <div className={'hero ' + (view.snapshot.status === 'cancelled' ? 'unavailable' : shownFreshness(view.snapshot, view.fetchedAt, now))}>
             <Exception lines={exceptionLines(view.snapshot, lang)} cancelled={view.snapshot.status === 'cancelled'} />
             {view.snapshot.status !== 'cancelled' && <>
-              <p style={{ margin: 0, fontWeight: 600, color: FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].color }}>
+              <p style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].color }}>
                 {t(FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label)}
               </p>
               <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t(`trip.${view.snapshot.status}`)}</p>
@@ -232,6 +237,25 @@ export function App() {
           </div>
         )}
       </section>
+
+      {/* A second child is a second slip from the school office (one code per child). */}
+      <details>
+        <summary>{t('claim.add')}</summary>
+        <ClaimForm title={false} doneText={t('claim.added')} onClaimed={result => {
+          // A child at another school: load the schools again and open that one.
+          if (reloadSchools && result.schoolId !== identity.school) reloadSchools(result.schoolId);
+          else void loadChildren();
+        }} />
+      </details>
+
+      {askLang && (
+        <section role="group" style={{ background: 'var(--info-bg)' }}>
+          {LANGS.map(l => <p key={l.code} lang={l.code} style={{ margin: '0 0 6px' }}>{translator(l.code)('lang.ask')}</p>)}
+          {LANGS.map(l => <button key={l.code} type="button" lang={l.code} onClick={() => chooseLang(l.code)} style={{ marginRight: 8 }}>{l.name}</button>)}
+        </section>
+      )}
+      <AlertLead identity={identity} t={t} lang={lang} onLanguage={onServerLanguage} />
+
     </main>
   );
 }

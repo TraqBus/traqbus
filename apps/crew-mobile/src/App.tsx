@@ -218,7 +218,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
           {trips?.map(trip => (
             <View key={trip.tripId} style={styles.card}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>{t('trip.students', { n: trip.studentIds.length })}</Text>
+                <Text style={styles.cardTitle}>{trip.routeName ? trip.routeName + ' · ' : ''}{t('trip.students', { n: trip.studentCount ?? trip.studentIds.length })}</Text>
                 <Text style={styles.muted}>{t(`trip.${trip.status}`)}</Text>
                 {/* A cancelled trip cannot be started (ADR 0015); the server refuses it too. */}
                 {trip.status === 'cancelled' && <Text style={styles.cancelled}>{t('trip.cancelledNote')}</Text>}

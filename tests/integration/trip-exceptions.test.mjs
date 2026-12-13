@@ -92,7 +92,8 @@ test('cancel: dispatcher only, scheduled only, guardians told once, crew cannot 
   const crewList = (await call('crew', 'crew', 'GET', `/v1/trips?serviceDate=${DAY}`)).body.trips;
   assert.deepEqual([crewList[0].status, 'cancelReason' in crewList[0]], ['cancelled', false]);
   const parentList = (await call('gA', 'guardian', 'GET', `/v1/trips?serviceDate=${DAY}`)).body.trips;
-  assert.deepEqual(parentList, [{ tripId: trip, status: 'cancelled', studentIds: ['kidA'], delay: null }]);
+  assert.deepEqual(parentList, [{ tripId: trip, status: 'cancelled', studentIds: ['kidA'], delay: null,
+    studentCount: null, routeName: null, crewName: null, vehicleRegistration: null }]);
   const snap = (await call('gA', 'guardian', 'GET', `/v1/trips/${trip}/students/kidA`)).body;
   assert.deepEqual([snap.status, snap.freshness, snap.latest, snap.delay], ['cancelled', 'unavailable', null, null]);
 
