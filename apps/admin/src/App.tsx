@@ -213,6 +213,12 @@ export function App() {
         <h2>{t('publish.title')}</h2>
         <form onSubmit={onPublish}>
           <label>{t('publish.date')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} required /></label>{' '}
+          <label>{t('publish.route')}{' '}
+            <select value={routeId} onChange={e => { void chooseRoute(e.target.value); }}>
+              <option value="">{t('publish.noRoute')}</option>
+              {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>{' '}
           {crew.length > 0 ? (
             <label>{t('publish.crew')}{' '}
               <select value={crewId} onChange={e => setCrewId(e.target.value)} required>
@@ -225,13 +231,8 @@ export function App() {
             <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required aria-describedby="crew-hint" /></label>
           )}{' '}
           {crew.length === 0 && <small id="crew-hint" className="muted" style={{ flexBasis: '100%' }}>{t('publish.crewHint')}</small>}
-          <label>{t('publish.students')} <input value={studentIds} onChange={e => setStudentIds(e.target.value)} required /></label>{' '}
-          <label>{t('publish.route')}{' '}
-            <select value={routeId} onChange={e => { void chooseRoute(e.target.value); }}>
-              <option value="">{t('publish.noRoute')}</option>
-              {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </label>{' '}
+          <label>{t('publish.students')} <input value={studentIds} onChange={e => setStudentIds(e.target.value)} required aria-describedby={routeId ? 'students-from-route' : undefined} /></label>{' '}
+          {routeId && <small id="students-from-route" className="muted" style={{ flexBasis: '100%' }}>{t('publish.fromRoute')}</small>}
           <label>{t('publish.source')}{' '}
             <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
               <option value="phone">{t('publish.sourcePhone')}</option>
