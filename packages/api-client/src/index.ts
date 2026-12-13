@@ -10,7 +10,7 @@ export type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 export type LocationSource = 'phone' | 'device';
 export type Membership = { schoolId: string; role: Role };
 export type Student = { studentId: string; rosterNumber: string };
-export type TripRow = { tripId: string; status: TripStatus; studentIds: string[] };
+export type TripRow = { tripId: string; status: TripStatus; studentIds: string[]; studentCount?: number | null; routeName?: string | null };
 export type Plan = {
   tripId: string; serviceDate: string; crewId: string; studentIds: string[];
   locationSource?: LocationSource; vehicleId?: string; routeId?: string;

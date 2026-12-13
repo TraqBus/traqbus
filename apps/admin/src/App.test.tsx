@@ -36,8 +36,13 @@ const incident = { id: 'inc1', vehicleId: 'v1', registration: 'DL01AB1234', trip
   lastPressAt: '2026-12-12T02:01:00Z', presses: 3, latitude: 26.9, longitude: 75.8, lastLatitude: 26.91, lastLongitude: 75.81, acknowledgedAt: null, acknowledgedBy: null,
   resolvedAt: null, resolvedBy: null, resolution: null, note: null };
 
+async function openTab(name: string) {
+  await userEvent.click(await screen.findByRole('tab', { name }));
+}
+
 describe('Admin app', () => {
   beforeEach(() => {
+    history.replaceState(null, '', location.pathname);
     vi.restoreAllMocks();
     let n = 0;
     vi.stubGlobal('crypto', { randomUUID: () => `id-${++n}` });
@@ -47,13 +52,14 @@ describe('Admin app', () => {
     api({
       ...base,
       'POST /v1/trips': () => ({ status: 201, body: { tripId: 'trip-123', status: 'scheduled' } }),
-      '/v1/trips?': { trips: [{ tripId: 'trip-1234abcd', status: 'scheduled', studentIds: ['student-a'] }] },
+      '/v1/trips?': { trips: [{ tripId: 'trip-1234abcd', status: 'scheduled', studentIds: [], studentCount: 3, routeName: 'Morning A' }] },
     });
     render(<App />);
     await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByText(/Published trip trip-123/)).toBeTruthy();
     expect(await screen.findByText('Scheduled')).toBeTruthy();
-    expect(await screen.findByText('student-a')).toBeTruthy();
+    expect(await screen.findByText('Morning A')).toBeTruthy();
+    expect(screen.getByRole('cell', { name: '3' })).toBeTruthy();
   });
 
   it('publishes with the chosen route', async () => {
@@ -76,7 +82,7 @@ describe('Admin app', () => {
   it('shows an error when the board load fails', async () => {
     api({ ...base, '/v1/trips?': () => ({ status: 401, body: {} }) });
     render(<App />);
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    // The board loads by itself for the chosen date.
     expect(await screen.findByText('Your session has ended. Sign in again.')).toBeTruthy();
     expect(screen.queryByText(/Request failed/)).toBeNull();
   });
@@ -84,6 +90,7 @@ describe('Admin app', () => {
   it('creates a route from typed stops, pasted as "lat, lng", and rejects a bad location', async () => {
     const calls = api({ ...base, 'PUT /v1/routes/': (init?: RequestInit) => ({ body: { route: { ...JSON.parse(String(init?.body)), id: 'id-1', version: 1 } } }) });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'New route' }));
     const editor = screen.getByRole('form', { name: 'Route editor' });
     await userEvent.type(within(editor).getByLabelText('Route name'), 'Morning B');
@@ -107,6 +114,7 @@ describe('Admin app', () => {
     const calls = api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [] },
       'PUT /v1/routes/r1': () => ({ status: 409, body: { error: 'Route changed since it was loaded; reload and try again' } }) });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save route' }));
     expect(await screen.findByText(/Someone else changed this route after you opened it/)).toBeTruthy();
@@ -122,6 +130,7 @@ describe('Admin app', () => {
         ? { status: 409, body: { error: 'Move these students to another stop before removing their stop', students: [{ studentId: 'kid', stopId: 'p' }] } }
         : { body: { route: { ...morning, version: 4, stops: [school] } } }) });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
     await userEvent.click(screen.getByRole('button', { name: 'Remove stop 1 (Park Gate)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save route' }));
@@ -138,6 +147,7 @@ describe('Admin app', () => {
       'PUT /v1/routes/id-1/assignments': (init?: RequestInit) => ({ body: JSON.parse(String(init?.body)) }),
       'PUT /v1/routes/id-1': (init?: RequestInit) => ({ body: { route: { ...JSON.parse(String(init?.body)), id: 'id-1', version: 1 } } }) });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Copy Morning A as the return route' }));
     expect(await screen.findByText(/Created Morning A \(return\)\. Students copied to the same stops: 1\./)).toBeTruthy();
     const puts = calls.filter(c => c.method === 'PUT');
@@ -150,6 +160,7 @@ describe('Admin app', () => {
     const calls = api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [] },
       'PUT /v1/routes/r1/assignments/kid': { studentId: 'kid', stopId: 's' } });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
     await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Stop for roll 7' }), 's');
     expect(calls.find(c => c.method === 'PUT')).toMatchObject({ url: '/v1/routes/r1/assignments/kid', body: { stopId: 's' } });
@@ -159,6 +170,7 @@ describe('Admin app', () => {
     api({ ...base, '/v1/routes': () => ({ body: { routes: gone ? [] : [morning] } }), '/v1/routes/r1/assignments': { assignments: [] },
       'PUT /v1/routes/r1': () => { gone = true; return { status: 409, body: { error: 'Route is archived; send restore: true to bring it back' } }; } });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save route' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Reload the latest version' }));
@@ -172,6 +184,7 @@ describe('Admin app', () => {
     api({ ...base, '/v1/routes': { routes: [morning] },
       'DELETE /v1/routes/r1': () => (++call === 1 ? { status: 409, body: { error: 'Unassign these students before deleting the route', students: [{ studentId: 'kid', stopId: 'p' }] } } : { body: { archived: true } }) });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Delete Morning A' }));
     expect(await screen.findByText('Move these students (roll numbers) off Morning A first: 7.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Delete Morning A' }));
@@ -183,6 +196,7 @@ describe('Admin app', () => {
       'PUT /v1/routes/id-1/assignments': () => ({ status: 500, body: { error: 'Unexpected error' } }),
       'PUT /v1/routes/id-1': (init?: RequestInit) => ({ body: { route: { ...JSON.parse(String(init?.body)), id: 'id-1', version: 1 } } }) });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Copy Morning A as the return route' }));
     expect(await screen.findByText(/was created, but students were not copied/)).toBeTruthy();
   });
@@ -193,6 +207,7 @@ describe('Admin app', () => {
       '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'k3', stopId: 'p' }] },
       'PUT /v1/routes/r1/assignments': (init?: RequestInit) => ({ body: JSON.parse(String(init?.body)) }) });
     render(<App />);
+    await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
     await userEvent.type(await screen.findByLabelText('Find by roll number'), '1');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: /Set all 1 shown to/ }), 's');
@@ -214,6 +229,7 @@ describe('Admin app', () => {
       'POST /v1/vehicles/v1/devices': () => { vehicles = [{ ...bus, devices: [{ id: 'ft-1', kind: 'vendor_feed', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null }] }];
         return { status: 201, body: { device: { id: 'ft-1' }, secret: 'S3CRET' } }; } });
     render(<App />);
+    await openTab('Buses');
     await userEvent.type(await screen.findByLabelText('Registration number'), 'dl01ab1234');
     await userEvent.click(screen.getByRole('button', { name: 'Add vehicle' }));
     const form = await screen.findByRole('form', { name: 'Add a tracker to DL01AB1234' });
@@ -237,6 +253,7 @@ describe('Admin app', () => {
   it('an AIS-140 tracker needs a 15-digit IMEI before it can be added', async () => {
     const calls = api({ ...base, '/v1/vehicles': { vehicles: [bus] } });
     render(<App />);
+    await openTab('Buses');
     const form = await screen.findByRole('form', { name: 'Add a tracker to DL01AB1234' });
     await userEvent.type(within(form).getByLabelText(/IMEI/), '12345');
     expect(within(form).getByText('An AIS-140 tracker id is its 15-digit IMEI.')).toBeTruthy();
@@ -249,6 +266,7 @@ describe('Admin app', () => {
     const unit = { id: '861234567890123', kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: new Date(Date.now() - 3 * 60_000).toISOString() };
     const calls = api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }] }, 'POST /v1/vehicles/v1/devices/861234567890123/revoke': { revoked: true } });
     render(<App />);
+    await openTab('Buses');
     expect(await screen.findByText('Last heard 3 min ago')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Revoke 861234567890123' }));
     expect(await screen.findByText('Revoked 861234567890123.')).toBeTruthy();
@@ -283,6 +301,7 @@ describe('Admin app', () => {
     const print = vi.fn();
     vi.stubGlobal('print', print);
     render(<App />);
+    await openTab('Students');
     await userEvent.click(await screen.findByRole('button', { name: 'Prepare 1 card' }));
     const img = await screen.findByRole('img', { name: 'Boarding card QR for roll 7' }) as HTMLImageElement;
     expect(img.src.startsWith('data:image/svg+xml')).toBe(true);
@@ -299,6 +318,7 @@ describe('Admin app', () => {
     let bad = true;
     const calls = api({ ...base, 'POST /v1/roster/import': (init?: RequestInit) => ({ body: report(JSON.parse(String(init?.body)).apply, bad ? 1 : 0) }) });
     render(<App />);
+    await openTab('Students');
     const input = await screen.findByLabelText('CSV file');
     await userEvent.upload(input, new File(['roll,phone\n8,\n9,123\n'], 'students.csv', { type: 'text/csv' }));
     expect(await screen.findByText(/is not a 10-digit Indian mobile number/)).toBeTruthy();
@@ -441,8 +461,10 @@ describe('Admin app', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'hi');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Traqbus एडमिन');
     expect(screen.getByRole('button', { name: 'प्रकाशित करें' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('tab', { name: 'रूट' }));
     expect(await screen.findByRole('button', { name: 'Morning A बदलें' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'रूट और स्टॉप' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('tab', { name: 'छात्र' }));
     expect(screen.getByLabelText('CSV फ़ाइल')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'CSV टेम्पलेट डाउनलोड करें।' })).toBeTruthy();
     expect(document.documentElement.lang).toBe('hi');
@@ -458,6 +480,7 @@ describe('Admin app', () => {
       'POST /v1/invitations/bulk': () => { made = true; return { status: 201, body: { invites: [{ invitation: inv({}), code: 'AB12-CD34-EF56' }] } }; },
     });
     render(<App />);
+    await openTab('Invites');
     expect(await screen.findByText('No invitations yet.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Make codes for parents not yet invited' }));
     const slip = await screen.findByRole('article', { name: 'AB12-CD34-EF56' });
@@ -494,6 +517,7 @@ describe('Admin app', () => {
       'POST /v1/invitations': (init?: RequestInit) => ({ status: 201, body: { invitation: inv({ id: 'n', ...JSON.parse(String(init?.body)) }), code: 'ZZZZ-YYYY-XXXX' } }),
     });
     render(<App />);
+    await openTab('Invites');
     await screen.findByText('Crew: Ramesh');
     await userEvent.click(screen.getByRole('button', { name: 'Make codes for parents not yet invited' }));
     expect(await screen.findByText('Every parent phone in the roster already has a code.')).toBeTruthy();
@@ -516,6 +540,7 @@ describe('Admin app', () => {
     const calls = api({ ...base, '/v1/invitations': { invitations: [inv({}), inv({ id: 'i2', studentId: 'k2' })] },
       'POST /v1/invitations/bulk': () => ({ status: 201, body: { invites: [] } }) });
     render(<App />);
+    await openTab('Invites');
     await screen.findAllByText('Waiting');
     await userEvent.click(screen.getByRole('button', { name: 'Lost the printed slips? Replace every unused parent code' }));
     expect(asked).toEqual(['This cancels 2 unused parent codes, including any already handed out, and makes new ones. Continue?']);
@@ -530,6 +555,7 @@ describe('Admin app', () => {
     sessionStorage.clear();
     api({ ...base, '/v1/invitations': { invitations: [inv({})] } });
     render(<LangProvider><App /></LangProvider>);
+    await openTab('Invites');
     await screen.findByText('Waiting');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'hi');
     expect(screen.getByRole('heading', { name: 'अभिभावकों और स्टाफ़ को आमंत्रित करें' })).toBeTruthy();
@@ -551,6 +577,7 @@ describe('Admin app', () => {
     });
     sessionStorage.setItem('traqbus.invites.unsaved.school-a.dispatcher-a', JSON.stringify([{ invitation: inv({}), code: 'OLD1-OLD1-OLD1' }]));
     render(<App />);
+    await openTab('Invites');
     expect(await screen.findByRole('article', { name: 'OLD1-OLD1-OLD1' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'New code: Parent of roll 7, +919876543210' }));
     expect(await screen.findByRole('article', { name: 'NEW2-NEW2-NEW2' })).toBeTruthy();

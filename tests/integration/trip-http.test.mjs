@@ -128,11 +128,11 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
 
   // Dated discovery: each role finds the active trip for its date, scoped correctly.
   assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
-    [{ tripId, status: 'active', studentIds: [] }], 'dispatcher sees the school trip');
+    [{ tripId, status: 'active', studentIds: [], studentCount: 1, routeName: null }], 'dispatcher sees the school trip');
   assert.deepEqual((await call('crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
-    [{ tripId, status: 'active', studentIds: [] }], 'crew sees its assigned trip');
+    [{ tripId, status: 'active', studentIds: [], studentCount: 1, routeName: null }], 'crew sees its assigned trip');
   assert.deepEqual((await call('guardian-a2', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
-    [{ tripId, status: 'active', studentIds: ['student-a'] }], 'guardian sees the trip with its linked student');
+    [{ tripId, status: 'active', studentIds: ['student-a'], studentCount: null, routeName: null }], 'guardian sees the trip with its linked student');
   assert.deepEqual((await call('unassigned-crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
     [], 'unassigned crew in the same school sees nothing');
   await call('dispatcher-a', '', 400, undefined, 'GET');

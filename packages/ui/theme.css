@@ -1,0 +1,299 @@
+/* Traqbus shared web theme. Styles plain semantic HTML so every panel looks
+   consistent without per-component CSS. Imported by apps/admin, apps/parent
+   and apps/crew. Keep selectors low-specificity so inline styles still win. */
+
+:root {
+  --ink: #14213d;
+  --ink-2: #3d4a63;
+  --muted: #667085;
+  --line: #e3e6ec;
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --brand: #f2a900;
+  --brand-ink: #3a2a00;
+  --primary: #1f3a68;
+  --primary-hover: #17305a;
+  --ok: #067647;
+  --ok-bg: #ecfdf3;
+  --warn: #b54708;
+  --warn-bg: #fffaeb;
+  --bad: #b42318;
+  --bad-bg: #fef3f2;
+  --info-bg: #eef4ff;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  --focus: 0 0 0 3px rgba(242, 169, 0, 0.55);
+  --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Devanagari', 'Nirmala UI', sans-serif;
+  color-scheme: light;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+main {
+  font-family: var(--font) !important;
+  margin: 0 auto;
+  padding: 0 16px 48px !important;
+}
+
+@media (min-width: 720px) {
+  main { padding: 0 24px 64px !important; }
+}
+
+/* App bar: the first header in main. */
+main > header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  margin: 0 -16px 16px;
+  padding: 10px 16px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+
+@media (min-width: 720px) {
+  main > header { margin: 0 -24px 20px; padding: 12px 24px; }
+}
+
+main > header h1 {
+  margin: 0 !important;
+  font-size: 1.2rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+main > header h1::before {
+  content: '';
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--brand) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233a2a00' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='14' rx='2'/%3E%3Cpath d='M4 10h16M8 21v-4M16 21v-4'/%3E%3Ccircle cx='8' cy='14' r='.5'/%3E%3Ccircle cx='16' cy='14' r='.5'/%3E%3C/svg%3E") center / 18px no-repeat;
+}
+
+h1, h2, h3 { line-height: 1.25; color: var(--ink); }
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.15rem; margin: 0 0 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+h3 { font-size: 1rem; margin: 16px 0 8px; }
+p { margin: 8px 0; }
+a { color: var(--primary); }
+small, caption { color: var(--muted); }
+
+/* Cards: top-level sections and disclosure blocks. */
+main > section, main > details, main > form, .panel > section, .panel > details, .card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px;
+  margin: 0 0 16px !important;
+}
+
+@media (min-width: 720px) {
+  main > section, main > details, .card { padding: 20px; }
+}
+
+[hidden] { display: none !important; }
+
+/* Forms. */
+form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+form > label, fieldset > label, .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  min-width: 0;
+}
+form > label:has(> input[type='checkbox']), form > label:has(> input[type='radio']),
+label:has(> input[type='checkbox']), label:has(> input[type='radio']) {
+  flex-direction: row;
+  align-items: center;
+  font-weight: 500;
+}
+
+input, select, textarea, button { font: inherit; }
+
+input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #cfd4dc;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 400;
+  max-width: 100%;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+textarea { width: 100%; min-height: 96px; }
+input:hover, select:hover, textarea:hover { border-color: #98a2b3; }
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: var(--focus);
+}
+input[aria-invalid='true'] { border-color: var(--bad); }
+input[type='checkbox'], input[type='radio'] { width: 18px; height: 18px; accent-color: var(--primary); }
+
+fieldset { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; margin: 8px 0; }
+legend { font-weight: 600; padding: 0 4px; }
+
+/* Buttons: outline by default, filled for form submit. */
+button {
+  min-height: 42px;
+  padding: 8px 16px;
+  border: 1px solid #cfd4dc;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.05s;
+}
+button:hover:not(:disabled) { background: #f2f4f7; border-color: #98a2b3; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:focus-visible { outline: none; box-shadow: var(--focus); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+button[type='submit'], button.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+button[type='submit']:hover:not(:disabled), button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+button.danger:hover:not(:disabled) { background: #912018; border-color: #912018; }
+button[aria-pressed='true'], button[aria-current='true'], button[aria-selected='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+h2 > button { min-height: 34px; padding: 4px 12px; font-size: 0.85rem; margin-left: auto; }
+
+/* Messages. Empty live regions stay in the DOM but take no visual space. */
+[role='alert']:not(:empty) {
+  background: var(--bad-bg);
+  border: 1px solid #fecdca;
+  color: var(--bad) !important;
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+[role='status']:not(:empty):not(span) {
+  border-radius: var(--radius-sm);
+}
+[role='alert']:empty, p[role='status']:empty { margin: 0 !important; min-height: 0 !important; }
+
+/* Tables scroll sideways on a phone instead of squashing. */
+.table-wrap, section:has(> table) { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+caption { text-align: left; padding: 0 0 8px; font-size: 0.85rem; }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: #f9fafb; color: var(--ink-2); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+tbody tr:hover { background: #fafbfc; }
+
+details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  list-style-position: inside;
+  padding: 2px 0;
+}
+details[open] > summary { margin-bottom: 12px; }
+
+ul, ol { padding-left: 20px; }
+code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: #f2f4f7; border-radius: 4px; padding: 1px 5px; }
+
+/* Status pills. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #f2f4f7;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge.ok { background: var(--ok-bg); color: var(--ok); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
+.badge.bad { background: var(--bad-bg); color: var(--bad); }
+.badge.info { background: var(--info-bg); color: var(--primary); }
+
+.muted { color: var(--muted); }
+
+/* Tab bar (school office). */
+.tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin: 0 0 16px;
+  padding: 4px;
+  background: #e9edf3;
+  border-radius: var(--radius);
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  min-height: 38px;
+}
+.tabs button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.6); }
+.tabs button[aria-selected='true'] { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+
+/* Hero status block (parent today screen). */
+.hero {
+  border-radius: var(--radius);
+  padding: 16px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.hero.fresh { border-left: 6px solid var(--ok); }
+.hero.stale { border-left: 6px solid var(--warn); }
+.hero.unavailable { border-left: 6px solid #98a2b3; }
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 24px 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+@media print {
+  body { background: #fff; }
+  main > header, .tabs, button { display: none !important; }
+  main > section, main > details, .card { box-shadow: none; border: 0; padding: 0; }
+}
+
+/* A row of labelled controls outside a form (parent child and date pickers). */
+.field-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.field-row > .field { flex: 1 1 160px; }
+.field-row > .field > select, .field-row > .field > input { width: 100%; }
+.field-row > p { flex-basis: 100%; }
+
+/* Large touch targets for crew actions (gloved or hurried hands). */
+button.big { width: 100%; min-height: 56px; font-size: 1.1rem; border-radius: var(--radius); }

@@ -26,13 +26,19 @@ const show = (t: CrewT, p: Problem | null) => (p ? t(p.key, p.vars) + (p.detail 
 
 type Session = { tripId: string; captureSession: string };
 
+// Today as YYYY-MM-DD in the phone's own timezone.
+export function localToday(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
 export function App() {
   // Dev identity (crew). The hosted build replaces this with a Clerk session; the bar
   // is gated on import.meta.env.DEV so it never ships to production.
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
   const activeSchool = useActiveSchool();
   const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '' } : { school: 'school-a', user: 'crew-a1' });
-  const [serviceDate, setServiceDate] = useState('2026-11-28');
+  const [serviceDate, setServiceDate] = useState(localToday);
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [tripsLoading, setTripsLoading] = useState(true);
   const [selected, setSelected] = useState('');
@@ -146,9 +152,9 @@ export function App() {
   }
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 560, margin: '0 auto', padding: 24 }}>
+    <main style={{ maxWidth: 560 }}>
       <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <h1 style={{ margin: '0.67em 0' }}>{t('app.title')}</h1>
+        <h1>{t('app.title')}</h1>
         <label>{t('lang.label')}{' '}
           <select value={lang} onChange={e => setLang(e.target.value as Lang)}>
             {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.name}</option>)}
@@ -166,32 +172,32 @@ export function App() {
         </section>
       )}
 
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{show(t, error)}</p>
+      <p role="alert">{show(t, error)}</p>
 
-      <section aria-label={`${t('trip.label')}, ${t('date.label')}`}>
-        <label>{t('trip.label')}{' '}
+      <section aria-label={`${t('trip.label')}, ${t('date.label')}`} className="field-row">
+        <label className="field">{t('trip.label')}{' '}
           <select value={selected} onChange={e => setSelected(e.target.value)} disabled={tripsLoading || !!session}>
             {tripsLoading && <option value="">{t('trips.loading')}</option>}
-            {(trips ?? []).map(trip => <option key={trip.tripId} value={trip.tripId}>{t('trip.option', { id: trip.tripId, status: t(`trip.${trip.status}`), n: trip.studentIds.length })}</option>)}
+            {(trips ?? []).map(trip => <option key={trip.tripId} value={trip.tripId}>{t('trip.option', { id: trip.routeName ?? trip.tripId.slice(0, 8), status: t(`trip.${trip.status}`), n: trip.studentCount ?? trip.studentIds.length })}</option>)}
           </select>
         </label>{' '}
-        <label>{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} disabled={!!session} /></label>
-        {trips && trips.length === 0 && <p>{t('trips.noneOn', { date: serviceDate })}</p>}
+        <label className="field">{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} disabled={!!session} /></label>
+        {trips && trips.length === 0 && <p className="empty">{t('trips.noneOn', { date: serviceDate })}</p>}
       </section>
 
-      <section aria-label={t('capture.sharing')} aria-live="polite" style={{ marginTop: 24 }}>
+      <section aria-label={t('capture.sharing')} aria-live="polite">
         {!session && !done && (
-          <button type="button" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
+          <button type="button" className="primary big" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
         )}
         {session && <PanicBanner identity={identity} />}
         {session && (
-          <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16 }}>
-            <p style={{ margin: 0, fontWeight: 600, color: '#065f46' }}>{t('capture.sharing')}</p>
+          <div className="hero fresh">
+            <p style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--ok)' }}>{t('capture.sharing')}</p>
             <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t('capture.sent', { n: sent })}</p>
             <p style={{ margin: '6px 0 0', color: '#92400e', fontSize: 14 }}>
               {t('capture.keepOn')}
             </p>
-            <button type="button" onClick={end} style={{ marginTop: 12 }}>{t('trip.end')}</button>
+            <button type="button" className="danger big" onClick={end} style={{ marginTop: 12 }}>{t('trip.end')}</button>
           </div>
         )}
         {session && <Boarding identity={identity} tripId={session.tripId} onBusRolls={rolls => { onBus.current = rolls; }} />}

@@ -49,16 +49,16 @@ test('dated-trip discovery: role scoping, aggregation, and revocation', async t 
   const found = async (user, role, day) => { const r = await get(user, role, day); assert.equal(r.status, 200); return r.trips; };
 
   assert.deepEqual(await found('disp', 'dispatcher'), [
-    { tripId: T1, status: 'scheduled', studentIds: [] },
-    { tripId: T2, status: 'scheduled', studentIds: [] },
+    { tripId: T1, status: 'scheduled', studentIds: [], studentCount: 2, routeName: null },
+    { tripId: T2, status: 'scheduled', studentIds: [], studentCount: 1, routeName: null },
   ], 'dispatcher sees all school trips');
-  assert.deepEqual(await found('c1', 'crew'), [{ tripId: T1, status: 'scheduled', studentIds: [] }], 'crew sees only its assigned trip');
-  assert.deepEqual(await found('c2', 'crew'), [{ tripId: T2, status: 'scheduled', studentIds: [] }]);
+  assert.deepEqual(await found('c1', 'crew'), [{ tripId: T1, status: 'scheduled', studentIds: [], studentCount: 2, routeName: null }], 'crew sees only its assigned trip');
+  assert.deepEqual(await found('c2', 'crew'), [{ tripId: T2, status: 'scheduled', studentIds: [], studentCount: 1, routeName: null }]);
   // Guardian linked to two students on one trip -> one row, studentIds aggregated and sorted.
-  assert.deepEqual(await found('g1', 'guardian'), [{ tripId: T1, status: 'scheduled', studentIds: ['stu1', 'stu2'] }], 'multi-student collapses to one trip row');
+  assert.deepEqual(await found('g1', 'guardian'), [{ tripId: T1, status: 'scheduled', studentIds: ['stu1', 'stu2'], studentCount: null, routeName: null }], 'multi-student collapses to one trip row');
   // g1 is not linked to stu3 on T2 and does not see it; g2 is not linked to T1's students.
   // g2 is linked to stu3 (on T2) and stuoff (on no roster): only T2 surfaces, roster gates visibility.
-  assert.deepEqual(await found('g2', 'guardian'), [{ tripId: T2, status: 'scheduled', studentIds: ['stu3'] }], 'roster membership, not just the link, gates guardian visibility');
+  assert.deepEqual(await found('g2', 'guardian'), [{ tripId: T2, status: 'scheduled', studentIds: ['stu3'], studentCount: null, routeName: null }], 'roster membership, not just the link, gates guardian visibility');
   assert.deepEqual(await found('g1', 'guardian', '2026-12-03'), [], 'empty on a date with no trips');
 
   // Child selection: a guardian lists exactly their linked students (sorted by id).

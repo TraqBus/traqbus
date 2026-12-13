@@ -1,6 +1,6 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useState, type FormEvent } from 'react';
-import { listRoster, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
+import { listAssignments, listRoster, listTrips, publishTrip, type Identity, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
 import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
@@ -17,6 +17,8 @@ const STATUS_LABEL: Record<TripRow['status'], AdminKey> = {
   active: 'trip.active',
   completed: 'trip.completed',
 };
+
+const STATUS_TONE: Record<TripRow['status'], string> = { scheduled: 'info', active: 'ok', completed: '' };
 
 // A service date (YYYY-MM-DD) in the reader's language. Read as a local date, not UTC midnight.
 function formatDate(date: string, lang: Lang): string {
@@ -37,6 +39,23 @@ function LangPicker() {
   );
 }
 
+// Today as YYYY-MM-DD in the reader's own timezone (the school's, for an office PC).
+export function localToday(now = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+}
+
+export const TABS = ['today', 'routes', 'buses', 'students', 'invites'] as const;
+export type Tab = typeof TABS[number];
+const TAB_LABEL: Record<Tab, AdminKey> = {
+  today: 'tab.today', routes: 'tab.routes', buses: 'tab.buses', students: 'tab.students', invites: 'tab.invites',
+};
+
+function tabFromHash(): Tab {
+  const h = typeof location === 'undefined' ? '' : location.hash.replace(/^#/, '');
+  return (TABS as readonly string[]).includes(h) ? h as Tab : 'today';
+}
+
 export function App() {
   const { lang, t } = useLang();
   // Dev identity. The hosted build replaces this with a real Clerk session; the
@@ -44,9 +63,28 @@ export function App() {
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
   const activeSchool = useActiveSchool();
   const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '', role: 'dispatcher' } : { school: 'school-a', user: 'dispatcher-a', role: 'dispatcher' });
-  const [serviceDate, setServiceDate] = useState('2026-11-28');
-  const [crewId, setCrewId] = useState('crew-a');
-  const [studentIds, setStudentIds] = useState('student-a');
+  const [serviceDate, setServiceDate] = useState(localToday);
+  const [crewId, setCrewId] = useState(import.meta.env.DEV ? 'crew-a' : '');
+  const [studentIds, setStudentIds] = useState(import.meta.env.DEV ? 'student-a' : '');
+  const [tab, setTabState] = useState<Tab>(tabFromHash);
+  function setTab(next: Tab) {
+    setTabState(next);
+    if (typeof history !== 'undefined') history.replaceState(null, '', '#' + next);
+  }
+  useEffect(() => {
+    const onHash = () => setTabState(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  // Choosing a route fills the students assigned to its stops, so the office does not type ids.
+  async function chooseRoute(id: string) {
+    setRouteId(id);
+    if (!id) return;
+    try {
+      const assigned = await listAssignments(identity, id);
+      if (assigned.length > 0) setStudentIds(assigned.map(a => a.studentId).join(', '));
+    } catch { /* keep what was typed */ }
+  }
   const [message, setMessage] = useState<Msg | null>(null);
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [error, setError] = useState<Msg | null>(null);
@@ -100,6 +138,9 @@ export function App() {
     if (published) await loadBoard();
   }
 
+  // The board follows the chosen date, so the office sees today without pressing Refresh.
+  useEffect(() => { void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function loadBoard() {
     setLoading(true);
     setError(null);
@@ -113,7 +154,7 @@ export function App() {
   }
 
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', maxWidth: 720, margin: '0 auto', padding: 24 }}>
+    <main style={{ maxWidth: 960 }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <h1>{t('app.title')}</h1>
         <LangPicker />
@@ -121,6 +162,12 @@ export function App() {
       {identity.role === 'dispatcher' && <PanicPanel identity={identity} />}
 
       <SchoolPicker />
+      <nav className="tabs" role="tablist" aria-label={t('tab.region')}>
+        {TABS.map(id => (
+          <button key={id} type="button" role="tab" id={'tab-' + id} aria-controls={'panel-' + id}
+            aria-selected={tab === id} onClick={() => setTab(id)}>{t(TAB_LABEL[id])}</button>
+        ))}
+      </nav>
       {import.meta.env.DEV && (
         <section aria-label={t('dev.region')} style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 20 }}>
           <strong>{t('dev.title')}</strong>{' '}
@@ -136,6 +183,7 @@ export function App() {
         </section>
       )}
 
+      <div role="tabpanel" id="panel-today" aria-labelledby="tab-today" className="panel" hidden={tab !== 'today'}>
       <section aria-label={t('publish.title')}>
         <h2>{t('publish.title')}</h2>
         <form onSubmit={onPublish}>
@@ -143,7 +191,7 @@ export function App() {
           <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required /></label>{' '}
           <label>{t('publish.students')} <input value={studentIds} onChange={e => setStudentIds(e.target.value)} required /></label>{' '}
           <label>{t('publish.route')}{' '}
-            <select value={routeId} onChange={e => setRouteId(e.target.value)}>
+            <select value={routeId} onChange={e => { void chooseRoute(e.target.value); }}>
               <option value="">{t('publish.noRoute')}</option>
               {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
@@ -167,7 +215,7 @@ export function App() {
         <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
       </section>
 
-      <section aria-label={t('board.region')} style={{ marginTop: 24 }}>
+      <section aria-label={t('board.region')}>
         <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}{' '}
           <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>
         </h2>
@@ -180,9 +228,9 @@ export function App() {
             <tbody>
               {trips.map(trip => (
                 <tr key={trip.tripId}>
-                  <td>{trip.tripId.slice(0, 8)}</td>
-                  <td>{t(STATUS_LABEL[trip.status])}</td>
-                  <td>{trip.studentIds.join(', ') || t('board.none')}</td>
+                  <td>{trip.routeName ?? trip.tripId.slice(0, 8)}</td>
+                  <td><span className={'badge ' + STATUS_TONE[trip.status]}>{t(STATUS_LABEL[trip.status])}</span></td>
+                  <td>{trip.studentCount ?? trip.studentIds.length}</td>
                 </tr>
               ))}
             </tbody>
@@ -190,15 +238,24 @@ export function App() {
         )}
       </section>
 
-      {rosterNote && <p role="status" style={{ marginTop: 32, color: '#92400e' }}>{show(t, rosterNote)}</p>}
+      </div>
+      {rosterNote && <p role="status" style={{ color: '#92400e' }}>{show(t, rosterNote)}</p>}
+      <div role="tabpanel" id="panel-buses" aria-labelledby="tab-buses" className="panel" hidden={tab !== 'buses'}>
       <FleetPanel identity={identity} onVehicles={list => {
         setVehicles(list);
         if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');
       }} />
+      </div>
+      <div role="tabpanel" id="panel-routes" aria-labelledby="tab-routes" className="panel" hidden={tab !== 'routes'}>
       <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
+      </div>
+      <div role="tabpanel" id="panel-students" aria-labelledby="tab-students" className="panel" hidden={tab !== 'students'}>
       <ImportPanel identity={identity} onImported={() => setRosterVersion(v => v + 1)} />
-      <InvitePanel identity={identity} />
       <CardsPanel students={roster} />
+      </div>
+      <div role="tabpanel" id="panel-invites" aria-labelledby="tab-invites" className="panel" hidden={tab !== 'invites'}>
+      <InvitePanel identity={identity} />
+      </div>
     </main>
   );
 }

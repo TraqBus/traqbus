@@ -107,6 +107,14 @@ paths:
                           items:
                             type: string
                           description: The actor's linked students on this trip. Always non-empty for a guardian (a guardian only sees trips carrying a linked student); empty for dispatcher and crew.
+                        studentCount:
+                          type: integer
+                          nullable: true
+                          description: Students on the trip, for dispatcher and crew. Null for a guardian.
+                        routeName:
+                          type: string
+                          nullable: true
+                          description: Name of the trip's route, if it has one.
         '400':
           $ref: '#/components/responses/Error400'
         '401':
