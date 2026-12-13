@@ -92,7 +92,7 @@ export function profileStore(pool: Pool) {
       requireDispatcher(actor);
       const [vehicles, school] = await Promise.all([
         pool.query<VehicleProfile>(`${SELECT} WHERE v.school_id = $1 ORDER BY v.registration COLLATE "C", v.id`, [actor.schoolId]),
-        pool.query<{ speedLimitKmh: number }>('SELECT speed_limit_kmh AS "speedLimitKmh" FROM schools WHERE id = $1', [actor.schoolId]),
+        pool.query<{ speedLimitKmh: number }>('SELECT speed_limit_kmh AS "speedLimitKmh" FROM school_speed_limits WHERE school_id = $1 ORDER BY recorded_at DESC, revision DESC LIMIT 1', [actor.schoolId]),
       ]);
       return { vehicles: vehicles.rows, speedLimitKmh: school.rows[0]?.speedLimitKmh ?? 40 };
     },
@@ -119,7 +119,7 @@ export function profileStore(pool: Pool) {
 
     async setSpeedLimit(actor: SchoolActor, limit: number): Promise<void> {
       requireDispatcher(actor);
-      await pool.query('UPDATE schools SET speed_limit_kmh = $2 WHERE id = $1', [actor.schoolId, limit]);
+      await pool.query('INSERT INTO school_speed_limits (school_id, speed_limit_kmh) VALUES ($1, $2)', [actor.schoolId, limit]);
     },
   };
 }

@@ -49,7 +49,10 @@ GRANT SELECT, INSERT, UPDATE ON ingest_budgets TO traqbus_runtime;
 GRANT UPDATE (started_at) ON trips TO traqbus_runtime;
 -- Compliance profiles (ADR 0016): each save is a new revision; a trigger stops edits and deletes.
 GRANT SELECT, INSERT (school_id, vehicle_id, recorded_by, documents, driver, attendant) ON vehicle_compliance_versions TO traqbus_runtime;
-GRANT UPDATE (speed_limit_kmh) ON schools TO traqbus_runtime;
--- Trip audit log (ADR 0016, #100): written by triggers on trips, attendance_events and panic_incidents
--- under this role. Append only: no UPDATE or DELETE, and a trigger refuses both for every role.
-GRANT SELECT, INSERT (school_id, kind, trip_id, event) ON trip_audit_log TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, speed_limit_kmh) ON school_speed_limits TO traqbus_runtime;
+GRANT UPDATE (ended_at) ON trips TO traqbus_runtime;
+GRANT SELECT ON report_trip_windows TO traqbus_runtime;
+-- Trip audit log (ADR 0016, #100): written only by SECURITY DEFINER triggers on trips,
+-- attendance_events and panic_incidents. This role reads it and never inserts, updates or deletes.
+GRANT SELECT ON trip_audit_log TO traqbus_runtime;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON trip_audit_log FROM traqbus_runtime;

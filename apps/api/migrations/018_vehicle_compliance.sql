@@ -1,7 +1,26 @@
 -- Per-bus compliance profile (#99) and the monthly state report (#128).
--- The speed a school counts as over-speed in its report. 40 km/h is the CBSE school-bus limit.
-ALTER TABLE schools ADD COLUMN speed_limit_kmh integer NOT NULL DEFAULT 40
-  CHECK (speed_limit_kmh BETWEEN 1 AND 200);
+-- Keep changes so a later setting cannot rewrite the threshold in a closed month's report.
+CREATE TABLE school_speed_limits (
+  school_id text NOT NULL REFERENCES schools(id),
+  revision bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  speed_limit_kmh integer NOT NULL CHECK (speed_limit_kmh BETWEEN 1 AND 200)
+);
+CREATE INDEX school_speed_limits_latest ON school_speed_limits (school_id, recorded_at DESC, revision DESC);
+
+-- Recover existing trip windows only when the recorded transition times are known.
+ALTER TABLE trips ADD COLUMN ended_at timestamptz;
+UPDATE trips t SET started_at = coalesce(t.started_at, bounds.started_at), ended_at = bounds.ended_at
+FROM (
+  SELECT school_id, trip_id, min(created_at) FILTER (WHERE kind = 'trip_started') AS started_at,
+    min(created_at) FILTER (WHERE kind = 'trip_ended') AS ended_at
+  FROM notification_outbox WHERE kind IN ('trip_started', 'trip_ended') GROUP BY school_id, trip_id
+) bounds WHERE t.status = 'completed' AND t.school_id = bounds.school_id AND t.id = bounds.trip_id;
+
+CREATE VIEW report_trip_windows AS
+SELECT school_id, id AS trip_id, vehicle_id, location_source, started_at, ended_at FROM trips
+WHERE started_at IS NOT NULL AND vehicle_id IS NOT NULL
+  AND (status = 'active' OR (status = 'completed' AND ended_at IS NOT NULL));
 
 -- Each save adds a revision; nothing is edited in place, so an earlier month's report is
 -- reproducible and a change of document is visible later. The latest revision is the profile.

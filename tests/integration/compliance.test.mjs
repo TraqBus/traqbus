@@ -108,14 +108,23 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
       ('s1','55555555-5555-4555-8555-555555555555','2026-11-30','crew','active',gen_random_uuid(),NULL,'phone',NULL);
     INSERT INTO trips (school_id, id, service_date, crew_id, location_source, vehicle_id) VALUES
       ('s1','33333333-3333-4333-8333-333333333333','2026-11-07','crew','device','bus1')`);
+  await setup.query(`UPDATE trips SET started_at = '2026-11-05T02:30:00Z', ended_at = '2026-11-05T03:00:00Z'
+      WHERE id = '11111111-1111-4111-8111-111111111111';
+    UPDATE trips SET started_at = '2026-11-06T03:00:00Z', ended_at = '2026-11-06T04:00:00Z'
+      WHERE id = '22222222-2222-4222-8222-222222222222'`);
   // Tracker on 5 Nov from 08:00 India time: 0.01 degree steps of latitude (1.11 km) a minute apart,
-  // one GPS jump, and speeds 30, 45, 50, 30, 42 (limit 40: two runs over it).
+  // one GPS jump, one sustained run over 40, and a final isolated high speed.
   const start = at('2026-11-05T02:30:00Z');
   const track = [[28.60, 30], [28.61, 45], [28.62, 50], [29.50, 50], [28.63, 30], [28.64, 42]];
   for (const [i, [lat, speed]] of track.entries()) {
     const when = lat === 29.50 ? start + i * 60_000 - 59_000 : start + i * 60_000;
     await setup.query(`INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh, live)
       VALUES ($1,'s1','bus1',$2,$3,77.2,$4,true)`, [IMEI, when, lat, speed]);
+  }
+  // High readings just outside the trip must affect neither distance nor top speed.
+  for (const when of [start - 60_000, start + 30 * 60_000]) {
+    await setup.query(`INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh)
+      VALUES ($1,'s1','bus1',$2,28.59,77.2,99)`, [IMEI, when]);
   }
   // Before the month starts in India (31 Oct 18:00 UTC is 23:30 IST): not counted.
   await setup.query(`INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh, live)
@@ -151,7 +160,7 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
   assert.equal(body.auditHead, null);
   assert.equal((await disp('GET', '/v1/compliance/report?month=2099-01')).body.auditHead.hash.length, 64);
   const [bus2, bus1] = body.vehicles;
-  assert.deepEqual([bus1.registration, bus1.tripsRun, bus1.overSpeedEvents, bus1.maxSpeedKmh], ['DL01AB1234', 1, 2, 50]);
+  assert.deepEqual([bus1.registration, bus1.tripsRun, bus1.overSpeedEvents, bus1.maxSpeedKmh], ['DL01AB1234', 1, 1, 50]);
   // Both segments touching the jump are dropped, so the distance errs low (3 of 4 real segments).
   assert.ok(Math.abs(bus1.distanceKm - 3.3) < 0.1, 'the jump is dropped: ' + bus1.distanceKm);
   assert.deepEqual(bus1.panic, { open: 1, genuine: 1, accidental: 0, test: 0 }, 'resolved after month end counts as open');
@@ -161,11 +170,41 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
   assert.deepEqual([bus2.registration, bus2.tripsRun, bus2.overSpeedEvents, bus2.driverLicence], ['DL01AB0001', 1, null, 'missing']);
   assert.ok(Math.abs(bus2.distanceKm - 2.2) < 0.1, 'phone fixes: ' + bus2.distanceKm);
 
-  // A limit change applies to the next report.
-  await setup.query("UPDATE schools SET speed_limit_kmh = 44 WHERE id = 's1'");
-  assert.equal((await disp('GET', '/v1/compliance/report?month=2026-11')).body.vehicles[1].overSpeedEvents, 1);
+  // Changing the setting after month end leaves both the published threshold and count intact.
+  await setup.query(`INSERT INTO school_speed_limits (school_id, recorded_at, speed_limit_kmh)
+    VALUES ('s1','2026-11-30T18:30:00Z',60)`);
+  const previous = (await disp('GET', '/v1/compliance/report?month=2026-11')).body;
+  assert.equal(previous.speedLimitKmh, 40);
+  assert.deepEqual(previous.vehicles, body.vehicles);
+  assert.equal((await disp('GET', '/v1/compliance/report?month=2026-12')).body.speedLimitKmh, 60);
   // Another school sees only its own buses.
   assert.deepEqual((await call('disp2', 's2', 'dispatcher', 'GET', '/v1/compliance/report?month=2026-11')).body.vehicles.map(v => [v.vehicleId, v.tripsRun]), [['bus9', 0]]);
+});
+
+test('monthly speeds and distances reset between trips and India days', async t => {
+  const { pool, setup } = await school(t);
+  const device = '861234567890123';
+  await setup.query(`INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at)
+      VALUES ($1,'s1','bus1','ais140',$2,now())`, [device, 'a'.repeat(64)]);
+  // A 9-second pair, then one reading on each side of midnight, then a 10-second pair.
+  const midnight = Date.parse('2026-11-05T18:30:00Z');
+  const groups = [[-60, -51], [-10, 1], [20, 30]];
+  for (const [index, times] of groups.entries()) {
+    const start = midnight + times[0] * 1000;
+    const end = midnight + times[1] * 1000 + 1;
+    await setup.query(`INSERT INTO trips (school_id, id, service_date, crew_id, vehicle_id, location_source,
+      status, capture_session, final_sequence, started_at, ended_at)
+      VALUES ('s1',gen_random_uuid(),'2026-11-05','crew','bus1','device','completed',gen_random_uuid(),0,$1,$2)`,
+      [new Date(start), new Date(end)]);
+    for (const [i, seconds] of times.entries()) {
+      await setup.query(`INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh)
+        VALUES ($1,'s1','bus1',$2,$3,77.2,55)`, [device, midnight + seconds * 1000, 28 + index * 0.002 + i * 0.001]);
+    }
+  }
+  const report = await reportStore(pool).monthly({schoolId: 's1', role: 'dispatcher', userId: 'disp'}, '2026-11');
+  const bus = report.vehicles.find(v => v.vehicleId === 'bus1');
+  assert.equal(bus.overSpeedEvents, 1);
+  assert.equal(bus.distanceKm, 0.2);
 });
 
 test('VAHAN lookup: hidden with the manual provider, read-only with a live one', async t => {

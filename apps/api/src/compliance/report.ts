@@ -40,44 +40,62 @@ export function monthBounds(month: string) {
   return { firstDay, lastDay, startMs, endMs };
 }
 
-// Distance: straight-line segments between consecutive points of one source on one India day.
-// Per vehicle and day the hardware tracker with the most segments wins, else the crew phone; adding
-// both would count the same road twice. A segment faster than 150 km/h is a GPS jump and dropped.
-// Over-speed events: a run of consecutive tracker readings above the limit counts once.
+// Prefer a fitted tracker for each trip window and India day; fall back to the crew phone.
+// Consecutive high speeds must span ten seconds in the same tracker stream to count once.
 const SQL = `
-  WITH hardware AS (
-    SELECT vehicle_id, device_id, captured_at, latitude, longitude, speed_kmh
-    FROM vehicle_positions WHERE school_id = $1 AND captured_at >= $2 AND captured_at < $3
+  WITH windows AS (
+    SELECT *, ceil(extract(epoch FROM started_at) * 1000)::bigint AS start_ms,
+      ceil(extract(epoch FROM coalesce(ended_at, statement_timestamp())) * 1000)::bigint AS end_ms
+    FROM report_trip_windows WHERE school_id = $1 AND started_at < $7
+      AND (ended_at IS NULL OR ended_at > $6)
+  ), hardware AS (
+    SELECT DISTINCT ON (p.device_id, p.captured_at) w.trip_id, w.started_at, p.vehicle_id, p.device_id,
+      p.captured_at, p.latitude, p.longitude, p.speed_kmh
+    FROM windows w JOIN vehicle_positions p ON p.school_id = w.school_id AND p.vehicle_id = w.vehicle_id
+      AND p.captured_at >= greatest($2, w.start_ms) AND p.captured_at < least($3, w.end_ms)
+    ORDER BY p.device_id, p.captured_at, w.started_at DESC, w.trip_id
   ), points AS (
-    SELECT vehicle_id, 'device' AS source, device_id AS stream, captured_at AS ordering, captured_at, latitude, longitude FROM hardware
+    SELECT trip_id, started_at, vehicle_id, 'device' AS source, device_id AS stream, captured_at AS ordering,
+      captured_at, latitude, longitude, speed_kmh FROM hardware
     UNION ALL
-    SELECT t.vehicle_id, 'phone', t.id::text, f.sequence, f.captured_at, f.latitude, f.longitude
-    FROM location_fixes f JOIN trips t ON t.school_id = f.school_id AND t.id = f.trip_id
-    WHERE f.school_id = $1 AND t.location_source = 'phone' AND t.vehicle_id IS NOT NULL
-      AND f.captured_at >= $2 AND f.captured_at < $3
+    SELECT w.trip_id, w.started_at, w.vehicle_id, 'phone', w.trip_id::text, f.sequence,
+      f.captured_at, f.latitude, f.longitude, NULL
+    FROM windows w JOIN location_fixes f ON f.school_id = w.school_id AND f.trip_id = w.trip_id
+    WHERE w.location_source = 'phone' AND f.captured_at >= greatest($2, w.start_ms) AND f.captured_at < least($3, w.end_ms)
+  ), samples AS (
+    SELECT *, (to_timestamp(captured_at / 1000.0) AT TIME ZONE 'Asia/Kolkata')::date AS day FROM points
   ), segments AS (
     SELECT *, lag(latitude) OVER w AS lat0, lag(longitude) OVER w AS lon0, lag(captured_at) OVER w AS at0
-    FROM (SELECT *, (to_timestamp(captured_at / 1000.0) AT TIME ZONE 'Asia/Kolkata')::date AS day FROM points) p
-    WINDOW w AS (PARTITION BY vehicle_id, source, stream, day ORDER BY ordering)
+    FROM samples WINDOW w AS (PARTITION BY trip_id, started_at, vehicle_id, day, source, stream ORDER BY ordering)
   ), lengths AS (
-    SELECT vehicle_id, day, source, stream, captured_at - at0 AS ms,
+    SELECT trip_id, started_at, vehicle_id, day, source, stream, captured_at - at0 AS ms,
       12742 * asin(sqrt(least(1.0, power(sin(radians(latitude - lat0) / 2), 2)
         + cos(radians(lat0)) * cos(radians(latitude)) * power(sin(radians(longitude - lon0) / 2), 2)))) AS km
     FROM segments WHERE lat0 IS NOT NULL
   ), streams AS (
-    SELECT vehicle_id, day, source, stream, count(*) AS segments, sum(km) AS km FROM lengths
-    WHERE ms > 0 AND km / (ms / 3600000.0) <= 150 GROUP BY vehicle_id, day, source, stream
+    SELECT trip_id, started_at, vehicle_id, day, source, stream, count(*) AS segments, sum(km) AS km FROM lengths
+    WHERE ms > 0 AND km / (ms / 3600000.0) <= 150 GROUP BY trip_id, started_at, vehicle_id, day, source, stream
   ), daily AS (
-    SELECT DISTINCT ON (vehicle_id, day) vehicle_id, km FROM streams ORDER BY vehicle_id, day, source, segments DESC, stream
+    SELECT DISTINCT ON (trip_id, started_at, vehicle_id, day) vehicle_id, km FROM streams
+    ORDER BY trip_id, started_at, vehicle_id, day, source, segments DESC, stream
   ), distance AS (
     SELECT vehicle_id, round(sum(km)::numeric, 1)::float8 AS km FROM daily GROUP BY vehicle_id
   ), readings AS (
-    SELECT h.vehicle_id, h.speed_kmh, h.speed_kmh > s.speed_limit_kmh AS over,
-      lag(h.speed_kmh > s.speed_limit_kmh) OVER (PARTITION BY h.device_id ORDER BY h.captured_at) AS was_over
-    FROM hardware h JOIN schools s ON s.id = $1 WHERE h.speed_kmh IS NOT NULL
+    SELECT *, count(*) FILTER (WHERE speed_kmh IS NULL OR speed_kmh <= $8) OVER
+      (PARTITION BY trip_id, started_at, vehicle_id, day, stream ORDER BY captured_at) AS run
+    FROM samples WHERE source = 'device'
+  ), stretches AS (
+    SELECT trip_id, started_at, vehicle_id, day, stream, run, count(speed_kmh) AS samples, max(speed_kmh) AS peak,
+      max(captured_at) FILTER (WHERE speed_kmh > $8) - min(captured_at) FILTER (WHERE speed_kmh > $8) AS high_ms
+    FROM readings GROUP BY trip_id, started_at, vehicle_id, day, stream, run
+  ), tracker_days AS (
+    SELECT DISTINCT ON (trip_id, started_at, vehicle_id, day) vehicle_id, max(peak) AS peak,
+      count(*) FILTER (WHERE high_ms >= 10000) AS events
+    FROM stretches GROUP BY trip_id, started_at, vehicle_id, day, stream HAVING sum(samples) > 0
+    ORDER BY trip_id, started_at, vehicle_id, day, sum(samples) DESC, stream
   ), speed AS (
-    SELECT vehicle_id, count(*) FILTER (WHERE over AND was_over IS NOT TRUE)::int AS events,
-      round(max(speed_kmh)::numeric, 0)::float8 AS max_speed FROM readings GROUP BY vehicle_id
+    SELECT vehicle_id, sum(events)::int AS events, round(max(peak)::numeric, 0)::float8 AS max_speed
+    FROM tracker_days GROUP BY vehicle_id
   ), runs AS (
     SELECT vehicle_id, count(*)::int AS runs FROM trips
     WHERE school_id = $1 AND status IN ('active', 'completed') AND service_date BETWEEN $4::date AND $5::date GROUP BY vehicle_id
@@ -109,18 +127,19 @@ export function reportStore(pool: Pool) {
     async monthly(actor: SchoolActor, month: string): Promise<MonthlyReport> {
       requireDispatcher(actor);
       const { firstDay, lastDay, startMs, endMs } = monthBounds(month);
-      const [rows, extra, audit] = await Promise.all([
-        pool.query<Row>(SQL, [actor.schoolId, startMs, endMs, firstDay, lastDay, new Date(startMs).toISOString(), new Date(endMs).toISOString()]),
-        pool.query<{ speedLimitKmh: number; tripsWithoutBus: number; generatedAt: string }>(
-          `SELECT s.speed_limit_kmh AS "speedLimitKmh", now() AS "generatedAt",
-             (SELECT count(*)::int FROM trips t WHERE t.school_id = s.id AND t.vehicle_id IS NULL
-                AND t.status IN ('active', 'completed') AND t.service_date BETWEEN $2::date AND $3::date) AS "tripsWithoutBus"
-           FROM schools s WHERE s.id = $1`, [actor.schoolId, firstDay, lastDay]),
+      const end = new Date(endMs).toISOString();
+      const { rows: [school] } = await pool.query<{ speedLimitKmh: number; tripsWithoutBus: number; generatedAt: string }>(
+        `SELECT coalesce((SELECT speed_limit_kmh FROM school_speed_limits WHERE school_id = $1 AND recorded_at < $4
+             ORDER BY recorded_at DESC, revision DESC LIMIT 1), 40) AS "speedLimitKmh", now() AS "generatedAt",
+           (SELECT count(*)::int FROM trips WHERE school_id = $1 AND vehicle_id IS NULL
+              AND status IN ('active', 'completed') AND service_date BETWEEN $2::date AND $3::date) AS "tripsWithoutBus"`,
+        [actor.schoolId, firstDay, lastDay, end]);
+      const [rows, audit] = await Promise.all([
+        pool.query<Row>(SQL, [actor.schoolId, startMs, endMs, firstDay, lastDay, new Date(startMs).toISOString(), end, school.speedLimitKmh]),
         pool.query<{ seq: number; hash: string }>(
           'SELECT seq::float8 AS seq, hash FROM trip_audit_log WHERE school_id = $1 AND recorded_at < $2 ORDER BY seq DESC LIMIT 1',
           [actor.schoolId, new Date(endMs).toISOString()]),
       ]);
-      const school = extra.rows[0];
       const vehicles = rows.rows.map(({ evidence, driver, attendant, ...v }) => ({
         ...v,
         documents: Object.fromEntries(DOCUMENT_KINDS.map(kind => {
@@ -131,8 +150,8 @@ export function reportStore(pool: Pool) {
         driver: driver?.name ?? null,
         attendant: attendant?.name ?? null,
       }));
-      return { schoolId: actor.schoolId, month, monthEnd: lastDay, speedLimitKmh: school?.speedLimitKmh ?? 40,
-        generatedAt: new Date(school?.generatedAt ?? Date.now()).toISOString(), tripsWithoutBus: school?.tripsWithoutBus ?? 0, vehicles, auditHead: audit.rows[0] ?? null };
+      return { schoolId: actor.schoolId, month, monthEnd: lastDay, speedLimitKmh: school.speedLimitKmh,
+        generatedAt: new Date(school.generatedAt).toISOString(), tripsWithoutBus: school.tripsWithoutBus, vehicles, auditHead: audit.rows[0] ?? null };
     },
   };
 }

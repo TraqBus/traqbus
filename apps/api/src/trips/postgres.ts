@@ -255,7 +255,7 @@ export function postgresTrips(pool: Pool) {
           throw new TripProblem(409, 'Final location sequence does not match committed fixes');
         }
         await client.query(
-          "UPDATE trips SET status = 'completed', final_sequence = $3 WHERE school_id = $1 AND id = $2",
+          "UPDATE trips SET status = 'completed', ended_at = now(), final_sequence = $3 WHERE school_id = $1 AND id = $2",
           [actor.schoolId, tripId, command.finalSequence],
         );
         await enqueue(client, actor.schoolId, tripId, 'trip_ended');
