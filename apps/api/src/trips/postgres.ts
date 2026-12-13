@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import { takeIngestSlot } from '../ingest-limits.ts';
 import { sameFix, type Fix, type SchoolActor } from './trip.ts';
 
 type Status = 'scheduled' | 'active' | 'completed';
@@ -91,6 +92,10 @@ export function postgresTrips(pool: Pool) {
   }
 
   return {
+    async allowActorRequest(actor: SchoolActor, kind: 'guardian' | 'crew') {
+      return takeIngestSlot(pool, actor.schoolId, kind, actor.userId);
+    },
+
     // Role-scoped discovery of trips on a date: one row per trip. A dispatcher
     // sees the school's trips, a crew member the ones assigned to them, a guardian
     // the trips carrying a student they are linked to, with those students
@@ -208,7 +213,7 @@ export function postgresTrips(pool: Pool) {
           const captureSession = trip.capture_session ?? randomUUID();
           if (trip.status === 'scheduled') {
             await client.query(
-              "UPDATE trips SET status = 'active', capture_session = $3 WHERE school_id = $1 AND id = $2",
+              "UPDATE trips SET status = 'active', started_at = now(), capture_session = $3 WHERE school_id = $1 AND id = $2",
               [actor.schoolId, tripId, captureSession],
             );
             await enqueue(client, actor.schoolId, tripId, 'trip_started');
@@ -242,6 +247,9 @@ export function postgresTrips(pool: Pool) {
       return transaction(async client => {
         const trip = await assignedTrip(client, actor, tripId);
         if (trip.capture_session !== session) throw new TripProblem(409, 'Capture session mismatch');
+        if (!await takeIngestSlot(client, actor.schoolId, 'trip', tripId.toLowerCase())) {
+          throw new TripProblem(429, 'Too many requests');
+        }
         const params = [actor.schoolId, tripId, fix.sequence];
         const { rows } = await client.query<FixRow>(
           'SELECT sequence, latitude, longitude, captured_at FROM location_fixes WHERE school_id = $1 AND trip_id = $2 AND sequence = $3',

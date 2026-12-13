@@ -247,4 +247,34 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     assert.equal(down.replies.join(''), '', 'no ACK for a panic that was not stored');
     down.socket.destroy();
   });
+
+  await t.test('live positions are limited per unit across connections, panics never (#98)', async st => {
+    const seen = [];
+    const g = createGateway(deviceStore(pool), { flushMs: 20, positionBurst: 3, onEvent: e => seen.push(e) });
+    st.after(() => new Promise(resolve => g.close(resolve)));
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const base = Math.floor(Date.now() / 1000) * 1000 - 3_000_000;
+    const count = async () => Number((await setup.query(`SELECT count(*) FROM "${schema}".vehicle_positions WHERE captured_at >= ${base} AND captured_at < ${base + 100_000}`)).rows[0].count);
+    const flood = async (from, n, extra = '') => {
+      const socket = connect(g.address().port, '127.0.0.1');
+      sockets.push(socket);
+      await once(socket, 'connect');
+      let data = '';
+      for (let i = 0; i < n; i++) data += buildPacket({ imei: IMEI, at: base + (from + i) * 1000, lat: 26.7, lon: 75.8 }) + '\r\n';
+      socket.write(data + extra);
+      socket.end();
+      await once(socket, 'close');
+    };
+    // A reconnect does not refill the budget: 3 of 6 are stored, none of the next 4.
+    await flood(0, 6);
+    await flood(10, 4, buildPacket({ imei: IMEI, at: base + 50_000, lat: 26.71, lon: 75.8, emergency: 1 }) + '\r\n'
+      + buildEpb({ imei: IMEI, at: base + 51_000, lat: 26.72, lon: 75.8 }) + '\r\n');
+    for (let i = 0; i < 40 && seen.filter(e => e.msg === 'connection closed').length < 2; i++) await wait(25);
+    await wait(100);
+    assert.equal(await count(), 3);
+    assert.ok(seen.some(e => e.msg === 'connection closed' && e.dropped['rate limit'] >= 4));
+    const panics = (await setup.query(`SELECT captured_at::bigint AS at FROM "${schema}".device_events WHERE kind = 'emergency' AND captured_at >= ${base + 50_000} AND captured_at < ${base + 60_000} ORDER BY captured_at`)).rows;
+    assert.deepEqual(panics.map(r => Number(r.at)), [base + 50_000, base + 51_000], 'panics are stored while positions are dropped');
+  });
 });

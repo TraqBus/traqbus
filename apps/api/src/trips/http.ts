@@ -1,3 +1,4 @@
+import { ingestLimited } from '../ingest-limits.ts';
 import { isValidFix, type Fix, type SchoolActor } from './trip.ts';
 import { isFinalSequence, isId, isServiceDate, isUuid } from './validation.ts';
 import { TripProblem, type TripStore } from './postgres.ts';
@@ -94,11 +95,13 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
 
       if (request.method === 'GET' && isId(studentId)) {
         needRole(actor, 'guardian');
+        if (!await store.allowActorRequest(actor, 'guardian')) return ingestLimited();
         return respond(200, await store.guardianSnapshot(actor, tripId, studentId));
       }
       if (request.method === 'POST' && (action === 'start' || action === 'end' || action === 'fixes')) {
         needRole(actor, 'crew');
         if (action === 'start') return respond(200, await store.transition(actor, tripId, { action }));
+        if (action === 'fixes' && !await store.allowActorRequest(actor, 'crew')) return ingestLimited();
         const body = await readBody(request);
         const session = crewSession(body.captureSession);
         if (action === 'end') {
@@ -116,6 +119,7 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
 
       return respond(404, { error: 'Route not found' });
     } catch (error) {
+      if (error instanceof TripProblem && error.status === 429) return ingestLimited();
       if (error instanceof TripProblem) return respond(error.status, { error: error.message });
       reportError(error);
       return respond(500, { error: 'Unexpected error' });

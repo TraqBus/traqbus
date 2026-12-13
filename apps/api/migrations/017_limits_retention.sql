@@ -12,3 +12,23 @@ CREATE TABLE invite_claim_failures (
 );
 CREATE INDEX invite_claim_failures_login_time ON invite_claim_failures (login_hash, failed_at);
 CREATE INDEX invite_claim_failures_time ON invite_claim_failures (failed_at);
+
+-- Write budgets for location ingest and guardian polling (#19, #98), one row per trip, device or
+-- user. available_at is when the next request would be on schedule (GCRA: one per second, with a
+-- burst of 30). Losing it in a crash only resets the budgets, so the table is not WAL-logged.
+CREATE UNLOGGED TABLE ingest_budgets (
+  school_id text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('crew', 'trip', 'device', 'guardian')),
+  subject text NOT NULL,
+  available_at timestamptz NOT NULL,
+  PRIMARY KEY (school_id, kind, subject)
+);
+
+-- When a trip went active, so a device is not called silent in the first 10 minutes of a trip
+-- (#98). Trips already running at rollout take the time of their trip_started notification, or
+-- now when there is none.
+ALTER TABLE trips ADD COLUMN started_at timestamptz;
+UPDATE trips t SET started_at = coalesce((
+  SELECT min(o.created_at) FROM notification_outbox o
+  WHERE o.school_id = t.school_id AND o.trip_id = t.id AND o.kind = 'trip_started'
+), now()) WHERE t.status = 'active';

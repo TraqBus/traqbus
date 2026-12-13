@@ -235,6 +235,8 @@ paths:
           $ref: '#/components/responses/Error409'
         '413':
           $ref: '#/components/responses/Error413'
+        '429':
+          $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
   /v1/trips/{tripId}/end:
@@ -312,6 +314,8 @@ paths:
           $ref: '#/components/responses/Error404'
         '413':
           $ref: '#/components/responses/Error413'
+        '429':
+          $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
       description: An active trip with a fix is fresh through 30 seconds of server receive age. Scheduled trips
@@ -356,6 +360,8 @@ paths:
           description: Only POST is supported.
         '413':
           $ref: '#/components/responses/Error413'
+        '429':
+          $ref: '#/components/responses/Error429'
         '500':
           $ref: '#/components/responses/Error500'
   /v1/me:
@@ -643,7 +649,7 @@ paths:
     get:
       operationId: listVehicles
       summary: List the school's vehicles and their tracking devices (dispatcher)
-      description: Devices are listed active first; revoked devices stay listed for history. lastSeenAt is when the unit was last heard from on any packet.
+      description: Devices are listed active first; revoked devices stay listed for history. lastSeenAt is when the unit was last heard from on any packet. silentOnTrip flags a unit that is silent during a running trip.
       responses:
         '200':
           description: Vehicles ordered by registration.
@@ -1267,13 +1273,14 @@ components:
         at: { type: integer, nullable: true, description: When the current mark was tapped, epoch ms. }
     FleetDevice:
       type: object
-      required: [id, kind, activatedAt, revokedAt, lastSeenAt]
+      required: [id, kind, activatedAt, revokedAt, lastSeenAt, silentOnTrip]
       properties:
         id: { type: string }
         kind: { type: string, enum: [ais140, vendor_feed, other] }
         activatedAt: { type: string, format: date-time, nullable: true, description: Null while an AIS-140 unit waits for a Traqbus operator to confirm it. }
         revokedAt: { type: string, format: date-time, nullable: true }
         lastSeenAt: { type: string, format: date-time, nullable: true }
+        silentOnTrip: { type: string, format: uuid, nullable: true, description: "Device health (#98). The running trip on this bus when this active unit has sent nothing for over 10 minutes and the trip has run at least that long. Null otherwise." }
     Vehicle:
       type: object
       required: [id, registration, devices]

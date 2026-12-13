@@ -13,7 +13,12 @@ import { sha256 } from './ingest.ts';
 
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
 // activatedAt null = an AIS-140 unit waiting for a Traqbus operator to confirm it.
-export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
+// silentOnTrip: the running trip on this bus while an active unit has sent nothing for over
+// SILENT_MINUTES, once that trip has run that long too (#98). Null otherwise.
+export type FleetDevice = {
+  id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null; silentOnTrip: string | null;
+};
+export const SILENT_MINUTES = 10;
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
 
 const KINDS = new Set<DeviceKind>(['ais140', 'vendor_feed', 'other']);
@@ -33,14 +38,19 @@ export function fleetStore(pool: Pool) {
       const { rows } = await pool.query<{ id: string; registration: string; devices: FleetDevice[] }>(
         `SELECT v.id, v.registration,
                 coalesce(json_agg(json_build_object('id', d.id, 'kind', d.kind, 'activatedAt', d.activated_at,
-                  'revokedAt', d.revoked_at, 'lastSeenAt', d.last_seen_at) ORDER BY d.revoked_at NULLS FIRST, d.id)
+                  'revokedAt', d.revoked_at, 'lastSeenAt', d.last_seen_at,
+                  'silentOnTrip', CASE WHEN d.revoked_at IS NULL AND d.activated_at IS NOT NULL
+                    AND coalesce(d.last_seen_at, '-infinity') < now() - make_interval(mins => $2) THEN
+                    (SELECT t.id FROM trips t WHERE t.school_id = v.school_id AND t.vehicle_id = v.id AND t.status = 'active'
+                       AND coalesce(t.started_at, '-infinity') < now() - make_interval(mins => $2)
+                     ORDER BY t.started_at NULLS FIRST, t.id LIMIT 1) END) ORDER BY d.revoked_at NULLS FIRST, d.id)
                   FILTER (WHERE d.id IS NOT NULL), '[]') AS devices
          FROM vehicles v
          LEFT JOIN tracking_devices d ON d.school_id = v.school_id AND d.vehicle_id = v.id
          WHERE v.school_id = $1
          GROUP BY v.id, v.registration
          ORDER BY v.registration COLLATE "C"`,
-        [actor.schoolId],
+        [actor.schoolId, SILENT_MINUTES],
       );
       return rows;
     },
@@ -77,7 +87,7 @@ export function fleetStore(pool: Pool) {
         if (pgCode(error) === '23503') throw new TripProblem(404, 'Vehicle not found');
         throw error;
       }
-      const device: FleetDevice = { id: deviceId, kind, activatedAt: kind === 'ais140' ? null : new Date().toISOString(), revokedAt: null, lastSeenAt: null };
+      const device: FleetDevice = { id: deviceId, kind, activatedAt: kind === 'ais140' ? null : new Date().toISOString(), revokedAt: null, lastSeenAt: null, silentOnTrip: null };
       return kind === 'ais140' ? { device } : { device, secret };
     },
 

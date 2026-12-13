@@ -46,7 +46,10 @@ export type GatewayOptions = {
   captureUntil?: number;      // record raw packets until this time (ms); off when unset
   maxCaptures?: number;       // per process, so a forgotten switch cannot fill the database
   maxHealthPerMinute?: number;
-  maxPanicsPerMinute?: number; // stored panics per connection; the alarm event is never limited
+  // Live positions per unit across all its connections to this process (#98): a burst, then a
+  // steady rate. Buffered history keeps its own per-connection budget. Panics are never limited.
+  positionBurst?: number;
+  positionsPerSecond?: number;
   now?: () => number;
   onEvent?: (event: GatewayEvent) => void;
 };
@@ -55,7 +58,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
   const { profile = DEFAULT_PROFILE, maxConnections = 5000, maxPerAddress = 50, bindTimeoutMs = 60_000,
     idleMs = 5 * 60_000, maxLifetimeMs = 6 * 60 * 60_000, recheckMs = 5 * 60_000, maxPositionsPerMinute = 120, maxHistoryPerMinute = 3000,
     maxQueuedPackets = 500, flushMs = 1000, unknownCacheMs = 60_000, allowAddresses, now = Date.now,
-    captureUntil, maxCaptures = 20_000, maxHealthPerMinute = 30, maxPanicsPerMinute = 60, onEvent = () => {} } = options;
+    captureUntil, maxCaptures = 20_000, maxHealthPerMinute = 30, positionBurst = 30, positionsPerSecond = 1, onEvent = () => {} } = options;
   let captured = 0;
   let captureQueue = 0;
   let captureChain: Promise<void> = Promise.resolve();
@@ -82,6 +85,16 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
     );
   };
   const perAddress = new Map<string, number>();
+  // GCRA per IMEI: the time (ms) the next live position is due. A reconnect does not reset it.
+  const due = new Map<string, number>();
+  const takeLive = (imei: string): boolean => {
+    const step = 1000 / positionsPerSecond;
+    const at = Math.max(due.get(imei) ?? 0, now());
+    if (at - now() > (positionBurst - 1) * step) return false;
+    if (due.size > 50_000) for (const [k, v] of due) if (v < now()) due.delete(k);
+    due.set(imei, at + step);
+    return true;
+  };
   const unknown = new Map<string, number>(); // imei -> expiry
   const server = createServer(socket => handle(socket));
   server.maxConnections = maxConnections;
@@ -128,7 +141,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
     let stored = 0;
     let queued = 0;
     let paused = false;
-    let window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
+    let window = { start: now(), live: 0, history: 0, health: 0 };
     let lastTouch = 0;
     const seen = () => {
       if (!bound || !store.touch || now() - lastTouch < 30_000) return;
@@ -202,7 +215,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
           seen();
           ack(parsed.kind);
           if (parsed.kind === 'health') {
-            if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
+            if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0 };
             if (++window.health > maxHealthPerMinute) { drop('rate limit'); continue; }
             await saveEvent({ kind: 'health', capturedAt: null, live: true, latitude: null, longitude: null, fields: parsed.fields });
           }
@@ -239,8 +252,6 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         // evidence); only a live one is an alarm, raised before the database write.
         if (panic) {
           if (parsed.live) onEvent({ msg: 'emergency', imei: bound.imei, ...bound.device, capturedAt: parsed.capturedAt });
-          if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
-          if (++window.panic > maxPanicsPerMinute) { drop('panic rate limit'); if (parsed.kind === 'emergency') continue; }
           const savedPanic = await saveEvent({ kind: 'emergency', capturedAt: parsed.capturedAt, live: parsed.live,
             latitude: parsed.kind === 'location' ? parsed.latitude : null, longitude: parsed.kind === 'location' ? parsed.longitude : null,
             fields: parsed.fields });
@@ -250,8 +261,8 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         }
         const position = { capturedAt: parsed.capturedAt, latitude: parsed.latitude, longitude: parsed.longitude };
         if (!isValidPosition(position, now())) { drop('invalid position'); continue; }
-        if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
-        if (parsed.live ? ++window.live > maxPositionsPerMinute : ++window.history > maxHistoryPerMinute) { drop('rate limit'); continue; }
+        if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0 };
+        if (parsed.live ? ++window.live > maxPositionsPerMinute || !takeLive(bound.imei) : ++window.history > maxHistoryPerMinute) { drop('rate limit'); continue; }
         if (!panic) ack('location');
         pending.push({ ...position, speedKmh: parsed.speedKmh, live: parsed.live });
         if (pending.length >= MAX_BATCH) await flush();
