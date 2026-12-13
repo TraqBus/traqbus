@@ -170,7 +170,7 @@ describe('audit log check', () => {
     });
     render(<CompliancePanel identity={identity} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Check the audit log' }));
-    expect(await screen.findByText(`Intact: 12 entries checked. Latest entry 12, fingerprint ${'ab'.repeat(8)}.`)).toBeTruthy();
+    expect(await screen.findByText(`Intact: 12 entries checked. Latest entry 12, fingerprint ${'ab'.repeat(32)}.`)).toBeTruthy();
     ok = false;
     await userEvent.click(screen.getByRole('button', { name: 'Check the audit log' }));
     expect(await screen.findByText(/Broken at entry 4\. The 3 entries before it are intact/)).toBeTruthy();
