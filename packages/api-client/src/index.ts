@@ -50,7 +50,7 @@ export type Invitation = {
 };
 export type IssuedInvite = { invitation: Invitation; code: string };
 export type NewInvite = { role: 'guardian'; studentId: string; phone: string; name?: string } | { role: 'crew'; name: string };
-export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled';
+export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries';
 export type ClaimResult = { schoolId: string; role: 'guardian' | 'crew'; studentId: string | null };
 
 export type Incident = {

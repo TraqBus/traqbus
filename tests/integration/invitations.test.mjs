@@ -27,7 +27,7 @@ async function setupAll(t) {
     const res = await handler(new Request('http://x' + path, {
       method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers },
     }));
-    return { status: res.status, body: await res.json() };
+    return { status: res.status, body: await res.json(), retryAfter: res.headers.get('retry-after') };
   };
   const as = (user, school, role) => (method, path, body) =>
     send(method, path, { 'x-test-user': user, 'x-test-school': school, 'x-test-role': role }, body);
@@ -230,4 +230,35 @@ test('invitations: bulk invites every roster phone without a live invite, once',
   const after = (await disp('GET', '/v1/invitations')).body.invitations;
   assert.equal(after.find(i => i.id === lost.id).status, 'revoked');
   assert.equal((await claim('user_x', again.body.invites[0].code)).status, 200);
+});
+
+test('invitations: a login with too many refused codes is held off, whatever the code (#194)', async t => {
+  const { setup, disp, claim } = await setupAll(t);
+  const good = (await disp('POST', '/v1/invitations', { role: 'guardian', studentId: 'stu1', phone: MUM })).body.code;
+  const used = (await disp('POST', '/v1/invitations', { role: 'crew', name: 'Ramesh' })).body.code;
+  assert.equal((await claim('user_driver', used)).status, 200);
+
+  // A success does not count; refusals of any kind do (unknown and used codes alike). Five in
+  // parallel all count, because each attempt is written down before the code is checked.
+  const refused = await Promise.all([1, 2, 3, 4].map(() => claim('user_guess', '0000-0000-0000')));
+  assert.deepEqual(refused.map(r => r.status), [404, 404, 404, 404]);
+  assert.equal((await claim('user_guess', used)).status, 410);
+  const held = await claim('user_guess', good);
+  assert.deepEqual([held.status, held.body.reason], [429, 'tooManyTries'], 'even a working code waits: the answer reveals nothing');
+  assert.ok(Number(held.retryAfter) > 800 && Number(held.retryAfter) <= 900, 'Retry-After until the oldest refusal is 15 minutes old');
+  assert.equal((await claim('user_guess', '0000-0000-0000')).status, 429, 'held attempts do not extend the wait');
+  const { rows: [{ n }] } = await setup.query('SELECT count(*)::int AS n FROM invite_claim_failures');
+  assert.equal(n, 5, 'only the refused claims are on record, as hashes');
+  assert.equal((await setup.query('SELECT 1 FROM invite_claim_failures WHERE login_hash LIKE \'%guess%\'')).rowCount, 0);
+
+  // Another login is not affected; the first is let in again once its oldest refusal ages out.
+  assert.equal((await claim('user_other', '0000-0000-0000')).status, 404);
+  await setup.query("UPDATE invite_claim_failures SET failed_at = failed_at - interval '16 minutes' WHERE id = (SELECT min(id) FROM invite_claim_failures)");
+  const ok = await claim('user_guess', good);
+  assert.deepEqual([ok.status, ok.body.studentId], [200, 'stu1']);
+
+  // A burst of parallel guesses from a fresh login: at most five are checked.
+  const burst = await Promise.all(Array.from({ length: 12 }, () => claim('user_burst', '0000-0000-0000')));
+  assert.equal(burst.filter(r => r.status === 404).length, 5);
+  assert.equal(burst.filter(r => r.status === 429).length, 7);
 });

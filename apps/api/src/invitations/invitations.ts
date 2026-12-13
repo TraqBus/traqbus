@@ -3,7 +3,7 @@
 // school passes it on (printed slip or message). The person signs in with the identity provider
 // and enters the code: that maps their login to a Traqbus user and grants the membership (and the
 // guardian link) in one transaction. Nothing is ever linked on phone number or email alone.
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Authenticate, Claimant, Login } from '../auth.ts';
 import type { SchoolActor } from '../trips/trip.ts';
@@ -19,12 +19,22 @@ export type Invitation = {
 };
 // Why a code was refused, as a stable key the apps translate.
 // cancelled: the school cancelled it, sent a newer one, or no longer holds that phone for the student.
-export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled';
+// tooManyTries: this login had too many codes refused recently (#194, CLAIM_FAILURE_LIMIT).
+export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries';
 export class ClaimProblem extends Error {
   readonly status: number;
   readonly reason: ClaimRefusal;
-  constructor(status: number, reason: ClaimRefusal) { super(reason); this.status = status; this.reason = reason; }
+  readonly retryAfter: number;
+  constructor(status: number, reason: ClaimRefusal, retryAfter = 0) {
+    super(reason); this.status = status; this.reason = reason; this.retryAfter = retryAfter;
+  }
 }
+
+// At most this many refused claims per login in the window, then 429 until the oldest ages out.
+// Counted per login, never per code, so the answer says nothing about whether a code exists.
+export const CLAIM_FAILURE_LIMIT = 5;
+export const CLAIM_WINDOW_MINUTES = 15;
+const loginHash = (login: Login) => createHash('sha256').update(login.issuer + '\n' + login.subject).digest('hex');
 
 export const INVITE_DAYS = 14;
 export const INVITATIONS_PATH = /^\/v1\/invitations(?:\/(claim|bulk)|\/([^/]+)\/(revoke))?$/;
@@ -179,75 +189,105 @@ export function invitationStore(pool: Pool, codeKey: string) {
 
     // Claim a code for this login. Every check and grant happens in one transaction, with the
     // invitation row locked, so a code can be used once even if submitted twice at the same time.
+    // Each attempt is first written down as a failure, outside the claim's transaction, and that
+    // row is removed again only if the claim works, so parallel guesses all count (#194).
     async claim(login: Login, code: string): Promise<{ schoolId: string; role: InviteRole; studentId: string | null }> {
       if (login.disabled) throw new ClaimProblem(403, 'loginDisabled');
-      return inTransaction(pool, async client => {
-        const { rows: [inv] } = await client.query<{
-          school_id: string; id: string; role: InviteRole; student_id: string | null; phone: string | null; name: string | null;
-          claimed: boolean; revoked: boolean; expired: boolean; contact: boolean; creator: boolean;
-        }>(
-          `SELECT i.school_id, i.id, i.role, i.student_id, i.phone, i.name,
-                  i.claimed_at IS NOT NULL AS claimed, i.revoked_at IS NOT NULL AS revoked, i.expires_at <= now() AS expired,
-                  i.role <> 'guardian' OR EXISTS (SELECT 1 FROM guardian_contacts c
-                    WHERE c.school_id = i.school_id AND c.student_id = i.student_id AND c.phone = i.phone) AS contact,
-                  EXISTS (SELECT 1 FROM school_members m WHERE m.school_id = i.school_id AND m.user_id = i.created_by
-                    AND m.role = 'dispatcher' AND m.revoked_at IS NULL) AS creator
-           FROM invitations i WHERE i.code_hash = $1 FOR UPDATE OF i`, [hashOf(code)]);
-        if (!inv) throw new ClaimProblem(404, 'invalid');
-        if (inv.claimed) throw new ClaimProblem(410, 'used');
-        if (inv.revoked) throw new ClaimProblem(410, 'cancelled');
-        if (inv.expired) throw new ClaimProblem(410, 'expired');
-        // The school has since changed this student's guardian phones: the code went to a number
-        // the school no longer holds for them.
-        if (!inv.contact) throw new ClaimProblem(410, 'cancelled');
-        // Codes made by a dispatcher the school has since removed stop working with them.
-        if (!inv.creator) throw new ClaimProblem(410, 'cancelled');
-
-        let userId = login.userId;
-        if (login.issuer !== 'fixture') {
-          // Map the login (a first sign-in gets a new user; two claims by the same new login at once
-          // land on one user), and check it is not detached. FOR SHARE: detaching waits for us.
-          if (!userId) {
-            await client.query(
-              'INSERT INTO identities (issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT (issuer, subject) DO NOTHING',
-              [login.issuer, login.subject, randomUUID()]);
-          }
-          const { rows: [mapped] } = await client.query<{ user_id: string; disabled: boolean }>(
-            'SELECT user_id, disabled_at IS NOT NULL AS disabled FROM identities WHERE issuer = $1 AND subject = $2 FOR SHARE',
-            [login.issuer, login.subject]);
-          if (mapped.disabled) throw new ClaimProblem(403, 'loginDisabled');
-          userId = mapped.user_id;
-        }
-        if (!userId) throw new ClaimProblem(404, 'invalid');
-        // Insert-if-missing first, so two first claims by one person at once do not collide.
-        await client.query(
-          'INSERT INTO school_members (school_id, user_id, role, display_name) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
-          [inv.school_id, userId, inv.role, inv.name]);
-        const { rows: [member] } = await client.query<{ revoked: boolean }>(
-          'SELECT revoked_at IS NOT NULL AS revoked FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = $3 FOR UPDATE',
-          [inv.school_id, userId, inv.role]);
-        if (member.revoked) {
-          // Re-invited after the school removed them: access comes back for this invite only. Their
-          // old links to other children are dropped; each needs its own invite again.
-          if (inv.role === 'guardian') {
-            await client.query('DELETE FROM guardian_links WHERE school_id = $1 AND guardian_id = $2', [inv.school_id, userId]);
-          }
-          await client.query(
-            'UPDATE school_members SET revoked_at = NULL, display_name = coalesce(display_name, $4) WHERE school_id = $1 AND user_id = $2 AND role = $3',
-            [inv.school_id, userId, inv.role, inv.name]);
-        }
-        if (inv.role === 'guardian') {
-          await client.query(
-            'INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
-            [inv.school_id, inv.student_id, userId]);
-        }
-        await client.query(
-          'UPDATE invitations SET claimed_at = now(), claimed_by = $3 WHERE school_id = $1 AND id = $2',
-          [inv.school_id, inv.id, userId]);
-        return { schoolId: inv.school_id, role: inv.role, studentId: inv.student_id };
-      });
+      const who = loginHash(login);
+      const inWindow = 'login_hash = $1 AND failed_at >= clock_timestamp() - make_interval(mins => $2)';
+      const params = [who, CLAIM_WINDOW_MINUTES];
+      await pool.query('DELETE FROM invite_claim_failures WHERE login_hash = $1 AND failed_at < clock_timestamp() - make_interval(mins => $2)', params);
+      const { rows: [attempt] } = await pool.query<{ id: string }>('INSERT INTO invite_claim_failures (login_hash) VALUES ($1) RETURNING id', [who]);
+      const forget = () => pool.query('DELETE FROM invite_claim_failures WHERE id = $1', [attempt.id]);
+      const { rows: [seen] } = await pool.query<{ failures: number }>(
+        `SELECT count(*)::int AS failures FROM invite_claim_failures WHERE ${inWindow}`, params);
+      if (seen.failures > CLAIM_FAILURE_LIMIT) {
+        // A refused attempt is not a guess, so it does not extend the wait.
+        await forget();
+        const { rows: [wait] } = await pool.query<{ seconds: number | null }>(
+          `SELECT greatest(1, ceil(extract(epoch FROM min(failed_at) + make_interval(mins => $2) - clock_timestamp())))::int AS seconds
+           FROM invite_claim_failures WHERE ${inWindow}`, params);
+        throw new ClaimProblem(429, 'tooManyTries', wait.seconds ?? 1);
+      }
+      try {
+        const granted = await grant(login, code);
+        await forget().catch(() => {}); // the claim is committed; a leftover row only ages out
+        return granted;
+      } catch (error) {
+        // Only a refused code counts against the login; a turned-off login or our own error does not.
+        if (!(error instanceof ClaimProblem) || error.reason === 'loginDisabled') await forget().catch(() => {});
+        throw error;
+      }
     },
   };
+
+  async function grant(login: Login, code: string): Promise<{ schoolId: string; role: InviteRole; studentId: string | null }> {
+    return inTransaction(pool, async client => {
+      const { rows: [inv] } = await client.query<{
+        school_id: string; id: string; role: InviteRole; student_id: string | null; phone: string | null; name: string | null;
+        claimed: boolean; revoked: boolean; expired: boolean; contact: boolean; creator: boolean;
+      }>(
+        `SELECT i.school_id, i.id, i.role, i.student_id, i.phone, i.name,
+                i.claimed_at IS NOT NULL AS claimed, i.revoked_at IS NOT NULL AS revoked, i.expires_at <= now() AS expired,
+                i.role <> 'guardian' OR EXISTS (SELECT 1 FROM guardian_contacts c
+                  WHERE c.school_id = i.school_id AND c.student_id = i.student_id AND c.phone = i.phone) AS contact,
+                EXISTS (SELECT 1 FROM school_members m WHERE m.school_id = i.school_id AND m.user_id = i.created_by
+                  AND m.role = 'dispatcher' AND m.revoked_at IS NULL) AS creator
+         FROM invitations i WHERE i.code_hash = $1 FOR UPDATE OF i`, [hashOf(code)]);
+      if (!inv) throw new ClaimProblem(404, 'invalid');
+      if (inv.claimed) throw new ClaimProblem(410, 'used');
+      if (inv.revoked) throw new ClaimProblem(410, 'cancelled');
+      if (inv.expired) throw new ClaimProblem(410, 'expired');
+      // The school has since changed this student's guardian phones: the code went to a number
+      // the school no longer holds for them.
+      if (!inv.contact) throw new ClaimProblem(410, 'cancelled');
+      // Codes made by a dispatcher the school has since removed stop working with them.
+      if (!inv.creator) throw new ClaimProblem(410, 'cancelled');
+
+      let userId = login.userId;
+      if (login.issuer !== 'fixture') {
+        // Map the login (a first sign-in gets a new user; two claims by the same new login at once
+        // land on one user), and check it is not detached. FOR SHARE: detaching waits for us.
+        if (!userId) {
+          await client.query(
+            'INSERT INTO identities (issuer, subject, user_id) VALUES ($1, $2, $3) ON CONFLICT (issuer, subject) DO NOTHING',
+            [login.issuer, login.subject, randomUUID()]);
+        }
+        const { rows: [mapped] } = await client.query<{ user_id: string; disabled: boolean }>(
+          'SELECT user_id, disabled_at IS NOT NULL AS disabled FROM identities WHERE issuer = $1 AND subject = $2 FOR SHARE',
+          [login.issuer, login.subject]);
+        if (mapped.disabled) throw new ClaimProblem(403, 'loginDisabled');
+        userId = mapped.user_id;
+      }
+      if (!userId) throw new ClaimProblem(404, 'invalid');
+      // Insert-if-missing first, so two first claims by one person at once do not collide.
+      await client.query(
+        'INSERT INTO school_members (school_id, user_id, role, display_name) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+        [inv.school_id, userId, inv.role, inv.name]);
+      const { rows: [member] } = await client.query<{ revoked: boolean }>(
+        'SELECT revoked_at IS NOT NULL AS revoked FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = $3 FOR UPDATE',
+        [inv.school_id, userId, inv.role]);
+      if (member.revoked) {
+        // Re-invited after the school removed them: access comes back for this invite only. Their
+        // old links to other children are dropped; each needs its own invite again.
+        if (inv.role === 'guardian') {
+          await client.query('DELETE FROM guardian_links WHERE school_id = $1 AND guardian_id = $2', [inv.school_id, userId]);
+        }
+        await client.query(
+          'UPDATE school_members SET revoked_at = NULL, display_name = coalesce(display_name, $4) WHERE school_id = $1 AND user_id = $2 AND role = $3',
+          [inv.school_id, userId, inv.role, inv.name]);
+      }
+      if (inv.role === 'guardian') {
+        await client.query(
+          'INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [inv.school_id, inv.student_id, userId]);
+      }
+      await client.query(
+        'UPDATE invitations SET claimed_at = now(), claimed_by = $3 WHERE school_id = $1 AND id = $2',
+        [inv.school_id, inv.id, userId]);
+      return { schoolId: inv.school_id, role: inv.role, studentId: inv.student_id };
+    });
+  }
 }
 export type InvitationStore = ReturnType<typeof invitationStore>;
 
@@ -306,6 +346,10 @@ export function invitationHttp(store: InvitationStore, authenticate: Authenticat
       const invitation = await store.revoke(actor, m[2]);
       return invitation ? respond(200, { invitation }) : respond(404, { error: 'Not found' });
     } catch (error) {
+      if (error instanceof ClaimProblem && error.reason === 'tooManyTries') {
+        return Response.json({ error: 'Too many invite codes tried. Wait and try again', reason: error.reason },
+          { status: 429, headers: { 'cache-control': 'no-store', 'retry-after': String(error.retryAfter) } });
+      }
       if (error instanceof ClaimProblem) return respond(error.status, { error: 'Invite code not accepted', reason: error.reason });
       if (error instanceof TripProblem) return respond(error.status, { error: error.message });
       reportError(error);

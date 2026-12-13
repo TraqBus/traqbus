@@ -1099,6 +1099,10 @@ paths:
         '410':
           description: 'reason: used, expired, or cancelled (cancelled, replaced by a newer invite, or the school no longer holds this phone for the student).'
           content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
+        '429':
+          description: 'reason: tooManyTries. This login had 5 codes refused in the last 15 minutes. Counted per login, whatever the code, so it says nothing about whether a code exists.'
+          headers: { Retry-After: { $ref: '#/components/headers/RetryAfter' } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
 components:
   securitySchemes:
     BearerAuth:
@@ -1109,6 +1113,10 @@ components:
       type: http
       scheme: bearer
       description: Per-device secret issued once at provisioning (scripts/provision-device.mjs).
+  headers:
+    RetryAfter:
+      description: Seconds to wait before trying again.
+      schema: { type: integer, minimum: 1 }
   parameters:
     School:
       name: traqbus-school
@@ -1178,7 +1186,7 @@ components:
       required: [error, reason]
       properties:
         error: { type: string }
-        reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled] }
+        reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled, tooManyTries] }
     Incident:
       type: object
       description: A panic incident (ADR 0011).
@@ -1643,6 +1651,13 @@ components:
             properties:
               error: { type: string }
               students: { type: array, items: { $ref: '#/components/schemas/StopAssignment' } }
+    Error429:
+      description: Too many requests for this trip, device or account. Wait for Retry-After seconds, then send again; nothing was stored.
+      headers: { Retry-After: { $ref: '#/components/headers/RetryAfter' } }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Error500:
       description: Unexpected server error.
       content:
