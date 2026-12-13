@@ -46,6 +46,7 @@ export type GatewayOptions = {
   captureUntil?: number;      // record raw packets until this time (ms); off when unset
   maxCaptures?: number;       // per process, so a forgotten switch cannot fill the database
   maxHealthPerMinute?: number;
+  maxBufferedPanicsPerMinute?: number; // stored buffered (not live) panics per connection; live panics are never limited
   // Live positions per unit across all its connections to this process (#98): a burst, then a
   // steady rate. Buffered history keeps its own per-connection budget. Panics are never limited.
   positionBurst?: number;
@@ -58,7 +59,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
   const { profile = DEFAULT_PROFILE, maxConnections = 5000, maxPerAddress = 50, bindTimeoutMs = 60_000,
     idleMs = 5 * 60_000, maxLifetimeMs = 6 * 60 * 60_000, recheckMs = 5 * 60_000, maxPositionsPerMinute = 120, maxHistoryPerMinute = 3000,
     maxQueuedPackets = 500, flushMs = 1000, unknownCacheMs = 60_000, allowAddresses, now = Date.now,
-    captureUntil, maxCaptures = 20_000, maxHealthPerMinute = 30, positionBurst = 30, positionsPerSecond = 1, onEvent = () => {} } = options;
+    captureUntil, maxCaptures = 20_000, maxHealthPerMinute = 30, maxBufferedPanicsPerMinute = 60, positionBurst = 30, positionsPerSecond = 1, onEvent = () => {} } = options;
   let captured = 0;
   let captureQueue = 0;
   let captureChain: Promise<void> = Promise.resolve();
@@ -141,7 +142,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
     let stored = 0;
     let queued = 0;
     let paused = false;
-    let window = { start: now(), live: 0, history: 0, health: 0 };
+    let window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
     let lastTouch = 0;
     const seen = () => {
       if (!bound || !store.touch || now() - lastTouch < 30_000) return;
@@ -201,7 +202,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         capture({ remote, imei: parsed.kind === 'ignored' ? bound?.imei ?? null : parsed.imei ?? bound?.imei ?? null, packet,
           outcome: parsed.kind === 'ignored' ? `ignored: ${parsed.reason}` : parsed.kind });
         if (parsed.kind === 'ignored') { drop(parsed.reason); continue; }
-        const panic = parsed.kind === 'emergency' || (parsed.kind === 'location' && parsed.emergency);
+        let panic = parsed.kind === 'emergency' || (parsed.kind === 'location' && parsed.emergency);
         if (panic && parsed.live) onEvent({ msg: 'emergency received', imei: parsed.imei, remote });
         // A unit without a GPS fix still logs in and sends health packets: bind on those too,
         // so it is not disconnected in a loop while it waits for satellites.
@@ -215,7 +216,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
           seen();
           ack(parsed.kind);
           if (parsed.kind === 'health') {
-            if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0 };
+            if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
             if (++window.health > maxHealthPerMinute) { drop('rate limit'); continue; }
             await saveEvent({ kind: 'health', capturedAt: null, live: true, latitude: null, longitude: null, fields: parsed.fields });
           }
@@ -250,6 +251,12 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         // Panics come before position checks and rate limits: a panic without a fix, or during a
         // flood, is still an alarm and still recorded. Every panic is recorded (a buffered one is
         // evidence); only a live one is an alarm, raised before the database write.
+        // A replayed (buffered) panic is evidence, not an alarm: cap how many a connection may store
+        // per minute so a spoofed IMEI cannot fill the undeletable emergency log. Live panics always pass.
+        if (panic && !parsed.live) {
+          if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
+          if (++window.panic > maxBufferedPanicsPerMinute) { drop('panic rate limit'); if (parsed.kind === 'emergency') continue; panic = false; }
+        }
         if (panic) {
           if (parsed.live) onEvent({ msg: 'emergency', imei: bound.imei, ...bound.device, capturedAt: parsed.capturedAt });
           const savedPanic = await saveEvent({ kind: 'emergency', capturedAt: parsed.capturedAt, live: parsed.live,
@@ -261,7 +268,7 @@ export function createGateway(store: GatewayStore, options: GatewayOptions = {})
         }
         const position = { capturedAt: parsed.capturedAt, latitude: parsed.latitude, longitude: parsed.longitude };
         if (!isValidPosition(position, now())) { drop('invalid position'); continue; }
-        if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0 };
+        if (now() - window.start > 60_000) window = { start: now(), live: 0, history: 0, health: 0, panic: 0 };
         if (parsed.live ? ++window.live > maxPositionsPerMinute || !takeLive(bound.imei) : ++window.history > maxHistoryPerMinute) { drop('rate limit'); continue; }
         if (!panic) ack('location');
         pending.push({ ...position, speedKmh: parsed.speedKmh, live: parsed.live });

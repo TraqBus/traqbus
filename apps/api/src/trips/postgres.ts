@@ -247,9 +247,6 @@ export function postgresTrips(pool: Pool) {
       return transaction(async client => {
         const trip = await assignedTrip(client, actor, tripId);
         if (trip.capture_session !== session) throw new TripProblem(409, 'Capture session mismatch');
-        if (!await takeIngestSlot(client, actor.schoolId, 'trip', tripId.toLowerCase())) {
-          throw new TripProblem(429, 'Too many requests');
-        }
         const params = [actor.schoolId, tripId, fix.sequence];
         const { rows } = await client.query<FixRow>(
           'SELECT sequence, latitude, longitude, captured_at FROM location_fixes WHERE school_id = $1 AND trip_id = $2 AND sequence = $3',
@@ -260,6 +257,10 @@ export function postgresTrips(pool: Pool) {
           return { outcome: 'duplicate' };
         }
         if (trip.status !== 'active') throw new TripProblem(409, 'Trip is not active');
+        // Only a new fix costs budget; a resend of a stored fix (lost ACK) is answered for free.
+        if (!await takeIngestSlot(client, actor.schoolId, 'trip', tripId.toLowerCase())) {
+          throw new TripProblem(429, 'Too many requests');
+        }
         await client.query(
           'INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES ($1, $2, $3, $4, $5, $6)',
           [...params, fix.latitude, fix.longitude, fix.capturedAt],

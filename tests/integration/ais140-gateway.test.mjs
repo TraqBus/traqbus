@@ -277,4 +277,26 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     const panics = (await setup.query(`SELECT captured_at::bigint AS at FROM "${schema}".device_events WHERE kind = 'emergency' AND captured_at >= ${base + 50_000} AND captured_at < ${base + 60_000} ORDER BY captured_at`)).rows;
     assert.deepEqual(panics.map(r => Number(r.at)), [base + 50_000, base + 51_000], 'panics are stored while positions are dropped');
   });
+
+  await t.test('buffered panics are capped per connection, live panics are not', async st => {
+    const g = createGateway(deviceStore(pool), { flushMs: 20, maxBufferedPanicsPerMinute: 2 });
+    st.after(() => new Promise(resolve => g.close(resolve)));
+    g.listen(0, '127.0.0.1');
+    await once(g, 'listening');
+    const base = Math.floor(Date.now() / 1000) * 1000 - 5_000_000;
+    const socket = connect(g.address().port, '127.0.0.1');
+    sockets.push(socket);
+    await once(socket, 'connect');
+    let data = '';
+    for (let i = 0; i < 5; i++) data += buildPacket({ imei: IMEI, at: base + i * 1000, lat: 26.7, lon: 75.8, status: 'H', emergency: 1 }) + '\r\n';
+    data += buildPacket({ imei: IMEI, at: Date.now() - 2000, lat: 26.7, lon: 75.8, status: 'L', emergency: 1 }) + '\r\n';
+    socket.write(data);
+    socket.end();
+    await once(socket, 'close');
+    await wait(150);
+    const buffered = Number((await setup.query(`SELECT count(*) FROM "${schema}".device_events WHERE kind = 'emergency' AND captured_at >= ${base} AND captured_at < ${base + 10_000}`)).rows[0].count);
+    assert.equal(buffered, 2, 'only the cap of replayed panics is stored');
+    const live = Number((await setup.query(`SELECT count(*) FROM "${schema}".device_events WHERE kind = 'emergency' AND live AND captured_at > ${Date.now() - 60_000}`)).rows[0].count);
+    assert.ok(live >= 1, 'the live panic is stored past the cap');
+  });
 });
