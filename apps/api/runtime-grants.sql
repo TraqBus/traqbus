@@ -41,3 +41,9 @@ GRANT INSERT (school_id, user_id, role, display_name), UPDATE (revoked_at, displ
 -- DELETE: a removed parent re-invited for one child loses the links to the others (ADR 0014).
 -- A trigger stops this role adding or restoring dispatchers (016_invitations.sql).
 GRANT INSERT (school_id, student_id, guardian_id), DELETE ON guardian_links TO traqbus_runtime;
+-- Trip exceptions (ADR 0015): cancel, delay and bus or crew swap on a trip. The audit trail is
+-- insert-only (a trigger also refuses updates and deletes from any role).
+GRANT UPDATE (cancelled_at, cancelled_by, cancel_reason, delay_minutes, delay_note, delay_reported_at, delay_reported_by,
+  crew_id, vehicle_id, location_source) ON trips TO traqbus_runtime;
+GRANT SELECT, INSERT ON trip_exception_events TO traqbus_runtime;
+GRANT USAGE ON SEQUENCE trip_exception_events_id_seq TO traqbus_runtime;

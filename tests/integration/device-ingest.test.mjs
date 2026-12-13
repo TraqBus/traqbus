@@ -98,7 +98,7 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
 
   await t.test('a device trip reads the newest device position once active', async () => {
     const view = '/v1/trips/' + T_DEVICE + '/students/stu1';
-    assert.deepEqual((await call('g1', 'guardian', view)).body, { status: 'scheduled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null });
+    assert.deepEqual((await call('g1', 'guardian', view)).body, { status: 'scheduled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
     assert.equal((await call('c1', 'crew', '/v1/trips/' + T_DEVICE + '/start', 'POST')).status, 200);
     const { body } = await call('g1', 'guardian', view);
     assert.equal(body.freshness, 'fresh');
@@ -112,7 +112,7 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
     assert.equal((await call('disp', 'dispatcher', '/v1/trips', 'POST', plan)).status, 201);
     assert.equal((await call('c1', 'crew', '/v1/trips/' + T_PHONE + '/start', 'POST')).status, 200);
     assert.deepEqual((await call('g1', 'guardian', '/v1/trips/' + T_PHONE + '/students/stu1')).body,
-      { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null });
+      { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
   });
 
   await t.test('a late-uploaded old reading is never shown as fresh', async () => {
@@ -128,7 +128,7 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
   await t.test('positions from a revoked device are no longer shown', async () => {
     await setup.query("UPDATE tracking_devices SET revoked_at = now() WHERE id = 'dev3'");
     const { body } = await call('g1', 'guardian', '/v1/trips/' + T_OLD + '/students/stu1');
-    assert.deepEqual(body, { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null });
+    assert.deepEqual(body, { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
   });
 
   await t.test('a device trip ends with finalSequence 0 (no phone fixes)', async () => {

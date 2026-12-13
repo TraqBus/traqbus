@@ -102,6 +102,15 @@ paths:
                           - scheduled
                           - active
                           - completed
+                          - cancelled
+                        delay:
+                          description: A reported delay while the trip is scheduled or active, else null (ADR 0015). note is omitted for guardians.
+                          oneOf: [{ type: 'null' }, { type: object, required: [minutes, reportedAt], properties: { minutes: { type: integer }, reportedAt: { type: string, format: date-time }, note: { type: [string, 'null'] } } }]
+                        crewId: { type: string, description: Dispatcher and crew only. }
+                        vehicleId: { type: [string, 'null'], description: Dispatcher and crew only. }
+                        registration: { type: [string, 'null'], description: Dispatcher and crew only. }
+                        locationSource: { type: string, enum: [phone, device], description: Dispatcher and crew only. }
+                        cancelReason: { type: [string, 'null'], description: Dispatcher only. }
                         studentIds:
                           type: array
                           items:
@@ -193,6 +202,173 @@ paths:
           $ref: '#/components/responses/Error409'
         '413':
           $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/trips/{tripId}/cancel:
+    post:
+      operationId: cancelTrip
+      summary: Cancel a scheduled trip (dispatcher, ADR 0015)
+      description: Only a scheduled trip can be cancelled; a running or finished one is refused with 409. Cancelling
+        again returns the first result unchanged. Guardians of the trip's students get a trip_cancelled push. The crew
+        can no longer start it. Writes an audit row.
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema: { type: string, enum: [dispatcher] }
+        description: Selects the acting role. The server confirms the account currently holds it in the active school.
+      - $ref: '#/components/parameters/Trip'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 200, description: Kept for the school; not sent to parents. }
+      responses:
+        '200':
+          description: Trip is cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tripId, status, reason, cancelledAt]
+                properties:
+                  tripId: { $ref: '#/components/schemas/Uuid' }
+                  status: { type: string, enum: [cancelled] }
+                  reason: { type: string }
+                  cancelledAt: { type: string, format: date-time }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/trips/{tripId}/delay:
+    post:
+      operationId: reportTripDelay
+      summary: Report that a trip is running late (dispatcher or the trip's crew, ADR 0015)
+      description: Advisory only; the trip runs as planned. Allowed while scheduled or active. The latest report
+        replaces the previous one. Guardians get a trip_delayed push with the minutes (never the note); a trip sends at
+        most one delay push per 10 minutes, and a newer report replaces a push still waiting. Writes an audit row.
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema: { type: string, enum: [dispatcher, crew] }
+        description: Selects the acting role. The server confirms the account currently holds it in the active school.
+      - $ref: '#/components/parameters/Trip'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              properties:
+                minutes: { type: integer, minimum: 5, maximum: 120 }
+                note: { type: string, maxLength: 140, description: Optional; kept for the school, not sent to parents. }
+      responses:
+        '200':
+          description: Delay recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tripId, status, delay]
+                properties:
+                  tripId: { $ref: '#/components/schemas/Uuid' }
+                  status: { type: string, enum: [scheduled, active] }
+                  delay:
+                    type: object
+                    required: [minutes, note, reportedAt]
+                    properties:
+                      minutes: { type: integer }
+                      note: { type: [string, 'null'] }
+                      reportedAt: { type: string, format: date-time }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/trips/{tripId}/reassign:
+    post:
+      operationId: reassignTrip
+      summary: Swap the bus or crew on a scheduled trip (dispatcher, #120, ADR 0015)
+      description: Give at least one of crewId, vehicleId (null removes the bus) and locationSource. The crew must be
+        an active crew member of the school; the bus must belong to the school, and a device-sourced trip needs a bus
+        with an active GPS unit. A running trip is refused with 409 (mid-trip swaps are not supported yet). Guardians
+        get a trip_changed push for a new bus or new crew. An unchanged request writes nothing (changed false).
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema: { type: string, enum: [dispatcher] }
+        description: Selects the acting role. The server confirms the account currently holds it in the active school.
+      - $ref: '#/components/parameters/Trip'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                crewId: { $ref: '#/components/schemas/Identifier' }
+                vehicleId: { oneOf: [{ $ref: '#/components/schemas/Identifier' }, { type: 'null' }] }
+                locationSource: { type: string, enum: [phone, device] }
+      responses:
+        '200':
+          description: The trip's assignment after the change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tripId, status, crewId, vehicleId, locationSource, registration, changed]
+                properties:
+                  tripId: { $ref: '#/components/schemas/Uuid' }
+                  status: { type: string, enum: [scheduled] }
+                  crewId: { type: string }
+                  vehicleId: { type: [string, 'null'] }
+                  registration: { type: [string, 'null'] }
+                  locationSource: { type: string, enum: [phone, device] }
+                  changed: { type: boolean }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
         '500':
           $ref: '#/components/responses/Error500'
   /v1/trips/{tripId}/fixes:
@@ -1505,8 +1681,11 @@ components:
       allOf:
       - $ref: '#/components/schemas/GuardianTripState'
       - type: object
-        required: [stop, eta, attendance]
+        required: [stop, eta, attendance, delay]
         properties:
+          delay:
+            description: A reported delay while the trip is scheduled or active, or null (ADR 0015). Advisory; the note stays with the school.
+            oneOf: [{ type: 'null' }, { type: object, required: [minutes, reportedAt], properties: { minutes: { type: integer, minimum: 5, maximum: 120 }, reportedAt: { type: string, format: date-time } } }]
           attendance:
             description: The child's latest boarding mark on this trip, or null when unmarked (ADR 0012).
             oneOf: [{ type: 'null' }, { type: object, required: [state, at], properties: { state: { type: string, enum: [boarded, dropped, absent] }, at: { type: integer } } }]
@@ -1581,6 +1760,23 @@ components:
             type: string
             enum:
             - completed
+          latest:
+            type: 'null'
+      - type: object
+        description: Cancelled by the school before it started (ADR 0015).
+        required:
+        - status
+        - freshness
+        - latest
+        properties:
+          status:
+            type: string
+            enum:
+            - cancelled
+          freshness:
+            type: string
+            enum:
+            - unavailable
           latest:
             type: 'null'
     Error:

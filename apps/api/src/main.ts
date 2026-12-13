@@ -17,6 +17,7 @@ import { ATTENDANCE_PATH, attendanceHttp, attendanceStore } from './trips/attend
 import { rosterImport, rosterImportHttp } from './roster/import.ts';
 import { INCIDENTS_PATH, incidentHttp, incidentStore } from './incidents/incidents.ts';
 import { alertPreferencesHttp } from './notifications/preferences.ts';
+import { EXCEPTIONS_PATH, tripExceptionHttp, tripExceptions } from './trips/exceptions.ts';
 
 const { Pool } = pg;
 
@@ -82,6 +83,7 @@ export function buildServer(env: Env) {
   const fleet = fleetHttp(fleetStore(pool), authenticate, reportError);
   const incidents = incidentHttp(incidentStore(pool), authenticate, reportError);
   const alertPreferences = alertPreferencesHttp(pool, authenticate, reportError);
+  const exceptions = tripExceptionHttp(tripExceptions(pool), authenticate, reportError);
   // Invite codes are stored as an HMAC keyed by this secret (ADR 0014). Fixture mode (never
   // production) has a fixed dev key so local runs need no setup.
   const codeKey = env.INVITE_CODE_KEY || (env.AUTH_MODE === 'fixture' ? 'fixture-only-invite-code-key-not-a-secret' : '');
@@ -107,6 +109,7 @@ export function buildServer(env: Env) {
     if (path === '/v1/routes' || path.startsWith('/v1/routes/')) return routes(request);
     if (path === '/v1/vehicles' || path.startsWith('/v1/vehicles/')) return fleet(request);
     if (ATTENDANCE_PATH.test(path)) return attendance(request);
+    if (EXCEPTIONS_PATH.test(path)) return exceptions(request);
     if (path === '/v1/roster/import') return roster(request);
     if (INCIDENTS_PATH.test(path)) return incidents(request);
     if (INVITATIONS_PATH.test(path)) return invitations(request);

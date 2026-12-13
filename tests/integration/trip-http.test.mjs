@@ -9,6 +9,8 @@ import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 import { fixtureMembers, loadTwoSchoolFixture, seedTwoSchools } from '../../scripts/seed-staging.mjs';
 
+const pick = ({ tripId, status, studentIds }) => ({ tripId, status, studentIds });
+
 test('the trip HTTP contract persists and isolates a two-school trip', async t => {
   const connectionString = process.env.TRAQBUS_TEST_DATABASE_URL;
   assert(connectionString, 'Set TRAQBUS_TEST_DATABASE_URL in .env.test.local or in the process environment');
@@ -120,24 +122,24 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const trip = '/' + tripId;
   // A published but unstarted trip reads scheduled/unavailable with no location.
   assert.deepEqual(await call('guardian-a2', trip + '/students/student-a', 200, undefined, 'GET'),
-    { status: 'scheduled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null });
+    { status: 'scheduled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
   await call('crew-b', trip + '/start', 404, undefined, 'POST', 'school-b');
   await call('unassigned-crew-a', trip + '/start', 404);
   const { captureSession } = await call('crew-a', trip + '/start', 200);
   assert.equal((await call('crew-a', trip + '/start', 200)).captureSession, captureSession);
 
   // Dated discovery: each role finds the active trip for its date, scoped correctly.
-  assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+  assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips.map(pick),
     [{ tripId, status: 'active', studentIds: [] }], 'dispatcher sees the school trip');
-  assert.deepEqual((await call('crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+  assert.deepEqual((await call('crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips.map(pick),
     [{ tripId, status: 'active', studentIds: [] }], 'crew sees its assigned trip');
-  assert.deepEqual((await call('guardian-a2', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+  assert.deepEqual((await call('guardian-a2', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips.map(pick),
     [{ tripId, status: 'active', studentIds: ['student-a'] }], 'guardian sees the trip with its linked student');
-  assert.deepEqual((await call('unassigned-crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips,
+  assert.deepEqual((await call('unassigned-crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips.map(pick),
     [], 'unassigned crew in the same school sees nothing');
   await call('dispatcher-a', '', 400, undefined, 'GET');
   await call('dispatcher-a', '?serviceDate=2026-11-28&serviceDate=2026-11-29', 400, undefined, 'GET');
-  assert.deepEqual((await call('crew-b', '?serviceDate=2026-11-28', 200, undefined, 'GET', 'school-b')).trips,
+  assert.deepEqual((await call('crew-b', '?serviceDate=2026-11-28', 200, undefined, 'GET', 'school-b')).trips.map(pick),
     [], 'another school sees nothing on that date');
   assert.deepEqual((await call('dispatcher-a', '?serviceDate=2026-11-29', 200, undefined, 'GET')).trips,
     [], 'no trips on an empty date');
@@ -180,13 +182,13 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('crew-a', trip + '/start', 409);
   await call('crew-a', trip + '/end', 409, { ...end, finalSequence: 3 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, sequence: 3 });
-  assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', freshness: 'completed', latest: null, stop: null, eta: null, attendance: null });
+  assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', freshness: 'completed', latest: null, stop: null, eta: null, attendance: null, delay: null });
   const next = await call('dispatcher-a', '', 201, { ...plan, tripId: randomUUID() });
   const active = '/' + next.tripId;
   const nextSession = (await call('crew-a', active + '/start', 200)).captureSession;
   // An active trip with no fix yet is unavailable, not stale.
   const pending = await call('guardian-a2', active + '/students/student-a', 200, undefined, 'GET');
-  assert.deepEqual(pending, { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null });
+  assert.deepEqual(pending, { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
   await setup.query("UPDATE school_members SET revoked_at = now() WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
   await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
   await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });
