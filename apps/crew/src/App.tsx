@@ -133,7 +133,18 @@ export function App() {
     }
   }
 
-  useEffect(() => watchNewDay((previous, today) => { if (!sessionRef.current) setServiceDate(d => (d === previous ? today : d)); }), []);
+  // The date the page last showed as today, so a trip that runs past midnight can still move on once it ends.
+  const shownToday = useRef(localToday());
+  function followToday() {
+    if (sessionRef.current) return;
+    const today = localToday();
+    if (today === shownToday.current) return;
+    setServiceDate(d => (d === shownToday.current ? today : d));
+    shownToday.current = today;
+  }
+  useEffect(() => watchNewDay(followToday), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A trip that ran past midnight: move on once it ends.
+  useEffect(() => { if (!session) followToday(); }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
   const onBus = useRef<string[]>([]);
   async function end() {
     if (!session || !capture.current) return;

@@ -84,14 +84,13 @@ export function App() {
     try {
       const assigned = await listAssignments(identity, id);
       if (mine === routePick.current) setStudentIds(assigned.map(a => a.studentId).join(', '));
-    } catch {
-      if (mine === routePick.current) setStudentIds('');
-    }
+    } catch { /* keep what was typed; the route's list can be fetched by choosing it again */ }
   }
   const [crew, setCrew] = useState<CrewMember[]>([]);
+  const [crewFailed, setCrewFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    listCrew(identity).then(list => { if (live) setCrew(list); }, () => { if (live) setCrew([]); });
+    listCrew(identity).then(list => { if (live) { setCrew(list); setCrewFailed(false); } }, () => { if (live) { setCrew([]); setCrewFailed(true); } });
     return () => { live = false; };
   }, [identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
   // A tab left open overnight moves to the new day if it was showing the old one.
@@ -224,14 +223,14 @@ export function App() {
               <select value={crewId} onChange={e => setCrewId(e.target.value)} required>
                 <option value="">{t('publish.chooseCrew')}</option>
                 {crewId && !crew.some(c => c.userId === crewId) && <option value={crewId}>{crewId}</option>}
-                {crew.map(c => <option key={c.userId} value={c.userId}>{c.name ?? c.userId}</option>)}
+                {crew.map(c => <option key={c.userId} value={c.userId}>{c.name ? (crew.filter(o => o.name === c.name).length > 1 ? `${c.name} (${c.userId.slice(-4)})` : c.name) : c.userId}</option>)}
               </select>
             </label>
           ) : (
             <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required aria-describedby="crew-hint" /></label>
           )}{' '}
-          {crew.length === 0 && <small id="crew-hint" className="muted" style={{ flexBasis: '100%' }}>{t('publish.crewHint')}</small>}
-          <label>{t('publish.students')} <input value={studentIds} onChange={e => setStudentIds(e.target.value)} required aria-describedby={routeId ? 'students-from-route' : undefined} /></label>{' '}
+          {crew.length === 0 && <small id="crew-hint" className="muted" style={{ flexBasis: '100%' }}>{t(crewFailed ? 'publish.crewFailed' : 'publish.crewHint')}</small>}
+          <label>{t('publish.students')} <input value={studentIds} onChange={e => { routePick.current++; setStudentIds(e.target.value); }} required aria-describedby={routeId ? 'students-from-route' : undefined} /></label>{' '}
           {routeId && <small id="students-from-route" className="muted" style={{ flexBasis: '100%' }}>{t('publish.fromRoute')}</small>}
           <label>{t('publish.source')}{' '}
             <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>

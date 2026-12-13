@@ -130,9 +130,6 @@ export function postgresTrips(pool: Pool) {
       return rows;
     },
 
-    // The students a guardian is currently linked to in their school, for child
-    // selection. A removed link drops the student; membership is already confirmed
-    // by authenticate.
     // Crew the office can put on a trip: active crew members with the name the school gave them.
     async listCrew(actor: SchoolActor) {
       requireRole(actor, 'dispatcher');
@@ -152,6 +149,9 @@ export function postgresTrips(pool: Pool) {
       );
       return rows;
     },
+    // The students a guardian is currently linked to in their school, for child
+    // selection. A removed link drops the student; membership is already confirmed
+    // by authenticate.
     async listStudentsForGuardian(actor: SchoolActor) {
       requireRole(actor, 'guardian');
       const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(
