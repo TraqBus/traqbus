@@ -83,7 +83,7 @@ describe('Parent viewer', () => {
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
 
     expect(await screen.findByText('Trip cancelled')).toBeTruthy();
-    expect(screen.getByText('The school has cancelled this trip. There is no bus for it.')).toBeTruthy();
+    expect(screen.getByText('The school has cancelled this trip. Please call the school office if you need help.')).toBeTruthy();
     expect(screen.queryByText('Waiting for the bus to start')).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText('Language'), 'hi');
     expect(await screen.findByText('यात्रा रद्द')).toBeTruthy();

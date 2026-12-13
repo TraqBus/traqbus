@@ -1,5 +1,6 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 import { listAssignments, listCrew, listRoster, listTrips, publishTrip, type CrewMember, type Identity, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
 import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
@@ -62,7 +63,7 @@ export function App() {
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
   const activeSchool = useActiveSchool();
   const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '', role: 'dispatcher' } : { school: 'school-a', user: 'dispatcher-a', role: 'dispatcher' });
-  const [serviceDate, setServiceDate] = useState(localToday);
+  const [serviceDate, setServiceDate] = useState(schoolToday);
   const [crewId, setCrewId] = useState(import.meta.env.DEV ? 'crew-a' : '');
   const [studentIds, setStudentIds] = useState(import.meta.env.DEV ? 'student-a' : '');
   const [tab, setTabState] = useState<Tab>(tabFromHash);
@@ -96,7 +97,7 @@ export function App() {
     return () => { live = false; };
   }, [identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
   // A tab left open overnight moves to the new day if it was showing the old one.
-  useEffect(() => watchNewDay((previous, today) => setServiceDate(d => (d === previous ? today : d))), []);
+  useEffect(() => watchNewDay((previous, today) => setServiceDate(d => (d === previous ? today : d)), schoolToday), []);
   function onTabKey(event: KeyboardEvent<HTMLElement>) {
     const i = TABS.indexOf(tab);
     const next = event.key === 'ArrowRight' ? TABS[(i + 1) % TABS.length]
@@ -161,7 +162,7 @@ export function App() {
   }
 
   // The board follows the chosen date, so the office sees today without pressing Refresh.
-  useEffect(() => { void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTrips(null); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Only the latest board request may write: an older date's late reply is dropped.
   const boardLoad = useRef(0);
@@ -271,7 +272,7 @@ export function App() {
                   <td>{trip.vehicleRegistration ?? t('board.phone')}</td>
                   <td><span className={'badge ' + STATUS_TONE[trip.status]}>{t(STATUS_LABEL[trip.status])}</span></td>
                   <td>{trip.studentCount ?? trip.studentIds.length}</td>
-                  <td><TripActions identity={identity} trip={trip} vehicles={vehicles} onChanged={loadBoard} /></td>
+                  <td><TripActions identity={identity} trip={trip} crew={crew} serviceDate={serviceDate} onChanged={loadBoard} /></td>
                 </tr>
               ))}
             </tbody>

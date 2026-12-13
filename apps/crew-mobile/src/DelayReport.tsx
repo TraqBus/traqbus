@@ -19,12 +19,12 @@ export function DelayReport({ school, user, tripId, reported }: { school: string
   const [error, setError] = useState<string | null>(null);
   const current = sent ?? reported ?? null;
 
-  const send = async () => {
+  const send = async (value: number) => {
     setBusy(true);
     setError(null);
     try {
-      const result = await api.reportDelay(crewSession(school, user), tripId, minutes);
-      setSent(result.delay.minutes);
+      const result = await api.reportDelay(crewSession(school, user), tripId, value);
+      setSent(result.delay?.minutes ?? 0);
       setOpen(false);
     } catch (e) {
       if (e instanceof ApiError) {
@@ -38,8 +38,10 @@ export function DelayReport({ school, user, tripId, reported }: { school: string
 
   return (
     <View style={{ gap: space(1) }}>
-      {current !== null && <Text accessibilityRole="text" style={styles.note}>{sent !== null ? t('delay.sent', { n: current }) : t('delay.current', { n: current })}</Text>}
-      {!open && <Button tone="quiet" label={t('delay.report')} onPress={() => setOpen(true)} />}
+      {!!current && <Text accessibilityRole="text" style={styles.note}>{sent !== null ? t('delay.sent', { n: current }) : t('delay.current', { n: current })}</Text>}
+      {current === 0 && <Text accessibilityLiveRegion="polite" style={styles.note}>{t('delay.cleared')}</Text>}
+      {!open && !!current && <Button tone="quiet" disabled={busy} label={t('delay.clear')} onPress={() => void send(0)} />}
+      {!open && <Button tone="quiet" disabled={busy} label={t('delay.report')} onPress={() => setOpen(true)} />}
       {open && (
         <View style={{ gap: space(1) }}>
           <Text style={styles.label}>{t('delay.minutes')}</Text>
@@ -51,7 +53,7 @@ export function DelayReport({ school, user, tripId, reported }: { school: string
               </Pressable>
             ))}
           </View>
-          <Button label={t(busy ? 'delay.sending' : 'delay.send')} busy={busy} onPress={() => void send()} />
+          <Button label={t(busy ? 'delay.sending' : 'delay.send')} busy={busy} onPress={() => void send(minutes)} />
           <Button tone="quiet" label={t('delay.close')} disabled={busy} onPress={() => setOpen(false)} />
         </View>
       )}

@@ -1,6 +1,6 @@
 // The crew tells the school and parents the bus is running late (ADR 0015). Advisory only: the
 // trip runs as planned. Shown before and during a trip.
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { reportDelay, type Identity } from './api.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { useLang } from './lang.tsx';
@@ -17,14 +17,13 @@ export function DelayReport({ identity, tripId, reported }: { identity: Identity
   const [error, setError] = useState<string | null>(null);
   const current = sent ?? reported ?? null;
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit(value: number) {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await reportDelay(identity, tripId, minutes, note.trim() || undefined);
-      setSent(result.delay.minutes);
+      const result = await reportDelay(identity, tripId, value, value ? note.trim() || undefined : undefined);
+      setSent(result.delay?.minutes ?? 0);
       setOpen(false);
       setNote('');
     } catch (err) {
@@ -39,10 +38,12 @@ export function DelayReport({ identity, tripId, reported }: { identity: Identity
 
   return (
     <div style={{ marginTop: 12 }}>
-      {current !== null && <p role="status" style={{ margin: '4px 0', color: '#92400e' }}>{sent !== null ? t('delay.sent', { n: current }) : t('delay.current', { n: current })}</p>}
-      {!open && <button type="button" onClick={() => setOpen(true)}>{t('delay.report')}</button>}
+      {!!current && <p role="status" style={{ margin: '4px 0', color: '#92400e' }}>{sent !== null ? t('delay.sent', { n: current }) : t('delay.current', { n: current })}</p>}
+      {current === 0 && <p role="status">{t('delay.cleared')}</p>}
+      {!open && !!current && <button type="button" disabled={busy} onClick={() => void submit(0)}>{t('delay.clear')}</button>}
+      {!open && <button type="button" disabled={busy} onClick={() => setOpen(true)}>{t('delay.report')}</button>}
       {open && (
-        <form onSubmit={submit}>
+        <form onSubmit={e => { e.preventDefault(); void submit(minutes); }}>
           <label>{t('delay.minutes')}{' '}
             <select value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
               {DELAY_CHOICES.map(n => <option key={n} value={n}>{t('delay.option', { n })}</option>)}

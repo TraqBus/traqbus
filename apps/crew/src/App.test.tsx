@@ -18,7 +18,7 @@ function routedFetch() {
     if (url.includes('/delay')) {
       const { minutes } = JSON.parse((init as { body?: string }).body ?? '{}');
       delays.push({ url, minutes });
-      return { ok: true, json: async () => ({ tripId: 'trip-1', status: 'scheduled', delay: { minutes, note: null, reportedAt: 'x' } }) };
+      return { ok: true, json: async () => ({ tripId: 'trip-1', status: 'scheduled', delay: minutes ? { minutes, note: null, reportedAt: 'x' } : null }) };
     }
     if (url.includes('/start')) return { ok: true, json: async () => ({ status: 'active', captureSession: 'sess-1' }) };
     if (url.includes('/fixes')) return { ok: true, json: async () => ({ outcome: 'recorded' }) };
@@ -149,6 +149,9 @@ describe('Crew console', () => {
     await userEvent.selectOptions(screen.getByLabelText('Minutes late'), '20');
     await userEvent.click(screen.getByRole('button', { name: 'Send delay' }));
     expect(await screen.findByText('Delay of about 20 min sent. Parents will be told.')).toBeTruthy();
-    expect(delays).toEqual([{ url: '/v1/trips/trip-1/delay', minutes: 20 }]);
+    await userEvent.click(screen.getByRole('button', { name: 'Back on time' }));
+    expect(await screen.findByText('Delay cleared.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back on time' })).toBeNull();
+    expect(delays).toEqual([{ url: '/v1/trips/trip-1/delay', minutes: 20 }, { url: '/v1/trips/trip-1/delay', minutes: 0 }]);
   });
 });

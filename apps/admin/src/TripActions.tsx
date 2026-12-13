@@ -1,8 +1,9 @@
 // Trip exceptions on one trip board row (ADR 0015): cancel a scheduled trip (reason, then a
 // confirm step), report a delay, or change the bus or crew before it starts. Shows a badge for a
 // cancelled or late trip. Kept apart from App.tsx so the board itself stays small.
-import { useState, type FormEvent } from 'react';
-import { cancelTrip, reassignTrip, reportDelay, type Identity, type Reassignment, type TripRow, type Vehicle } from './api.ts';
+import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
+import { useEffect, useState, type FormEvent } from 'react';
+import { cancelTrip, listVehicles, reassignTrip, reportDelay, type CrewMember, type Identity, type Reassignment, type TripRow, type Vehicle } from './api.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
 
@@ -11,8 +12,8 @@ type Mode = null | 'cancel' | 'confirm' | 'delay' | 'change';
 
 const badge = (background: string, color: string) => ({ display: 'inline-block', padding: '1px 8px', borderRadius: 999, fontSize: 13, background, color, marginRight: 6 });
 
-export function TripActions({ identity, trip, vehicles, onChanged }: {
-  identity: Identity; trip: TripRow; vehicles: Vehicle[]; onChanged: () => void;
+export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
+  identity: Identity; trip: TripRow; crew: CrewMember[]; serviceDate: string; onChanged: () => void;
 }) {
   const { t } = useLang();
   const [mode, setMode] = useState<Mode>(null);
@@ -25,6 +26,23 @@ export function TripActions({ identity, trip, vehicles, onChanged }: {
   const [crewId, setCrewId] = useState(trip.crewId ?? '');
   const [vehicleId, setVehicleId] = useState(trip.vehicleId ?? '');
 
+  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  useEffect(() => {
+    if (mode !== 'change') return;
+    let current = true;
+    listVehicles(identity).then(list => {
+      if (current) setVehicles(list);
+    }).catch(err => {
+      if (current) setError(errorMsg(err));
+    });
+    return () => { current = false; };
+  }, [mode, identity]);
+  const openChange = () => {
+    setVehicles(null);
+    setCrewId(trip.crewId ?? '');
+    setVehicleId(trip.vehicleId ?? '');
+    open('change');
+  };
   const open = (next: Mode) => { setMode(next); setError(null); setNote(null); };
   async function run(work: () => Promise<Msg>) {
     if (busy) return;
@@ -50,7 +68,7 @@ export function TripActions({ identity, trip, vehicles, onChanged }: {
   const onChange = (e: FormEvent) => {
     e.preventDefault();
     const change: Reassignment = {};
-    if (crewId.trim() && crewId.trim() !== trip.crewId) change.crewId = crewId.trim();
+    if (scheduled && crewId && crewId !== trip.crewId) change.crewId = crewId;
     const bus = vehicleId || null;
     if (bus !== (trip.vehicleId ?? null)) {
       change.vehicleId = bus;
@@ -66,6 +84,12 @@ export function TripActions({ identity, trip, vehicles, onChanged }: {
 
   const scheduled = trip.status === 'scheduled';
   const running = scheduled || trip.status === 'active';
+  const canDelay = running && serviceDate === schoolToday();
+  const canChange = scheduled || (trip.status === 'active' && trip.locationSource === 'phone');
+  const clearDelay = () => run(async () => {
+    await reportDelay(identity, trip.tripId, 0);
+    return msg('actions.cleared');
+  });
   return (
     <div>
       {trip.status === 'cancelled' && <span style={badge('#fee2e2', '#991b1b')} title={trip.cancelReason ?? undefined}>{t('actions.badge.cancelled')}</span>}
@@ -73,8 +97,9 @@ export function TripActions({ identity, trip, vehicles, onChanged }: {
       {running && mode === null && (
         <span>
           {scheduled && <button type="button" onClick={() => open('cancel')}>{t('actions.cancel')}</button>}{' '}
-          <button type="button" onClick={() => open('delay')}>{t('actions.delay')}</button>{' '}
-          {scheduled && <button type="button" onClick={() => open('change')}>{t('actions.change')}</button>}
+          {canDelay && <button type="button" onClick={() => open('delay')}>{t('actions.delay')}</button>}{' '}
+          {canDelay && trip.delay && <button type="button" disabled={busy} onClick={clearDelay}>{t('actions.clear')}</button>}{' '}
+          {canChange && <button type="button" onClick={openChange}>{t(scheduled ? 'actions.change' : 'actions.busChange')}</button>}
         </span>
       )}
       {mode === 'cancel' && (
@@ -91,7 +116,7 @@ export function TripActions({ identity, trip, vehicles, onChanged }: {
           <button type="button" onClick={() => setMode('cancel')} disabled={busy}>{t('actions.back')}</button>
         </div>
       )}
-      {mode === 'delay' && (
+      {canDelay && mode === 'delay' && (
         <form onSubmit={onDelay}>
           <label>{t('actions.delayMinutes')}{' '}
             <select value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
@@ -103,16 +128,23 @@ export function TripActions({ identity, trip, vehicles, onChanged }: {
           <button type="button" onClick={() => setMode(null)} disabled={busy}>{t('actions.back')}</button>
         </form>
       )}
-      {mode === 'change' && (
+      {canChange && mode === 'change' && (
         <form onSubmit={onChange}>
-          <label>{t('actions.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required /></label>{' '}
+          {scheduled && <label>{t('actions.crew')}{' '}
+            <select value={crewId} onChange={e => setCrewId(e.target.value)}>
+              {!crew.some(c => c.userId === trip.crewId) && <option value={trip.crewId ?? ''}>{trip.crewName || trip.crewId || t('publish.chooseCrew')}</option>}
+              {crew.map(c => <option key={c.userId} value={c.userId}>{c.name && crew.some(o => o !== c && o.name === c.name) ? `${c.name} (${c.userId.slice(-4)})` : c.name || c.userId}</option>)}
+            </select>
+          </label>}{' '}
           <label>{t('actions.bus')}{' '}
-            <select value={vehicleId} onChange={e => setVehicleId(e.target.value)}>
-              <option value="">{t('actions.noBus')}</option>
-              {vehicles.map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
+            <select disabled={!vehicles} required={!scheduled} value={vehicleId} onChange={e => setVehicleId(e.target.value)}>
+              {(scheduled || !trip.vehicleId) && <option disabled={!scheduled} value="">{t('actions.noBus')}</option>}
+              {trip.vehicleId && !vehicles?.some(v => v.id === trip.vehicleId) && <option value={trip.vehicleId}>{trip.vehicleRegistration || trip.registration || trip.vehicleId}</option>}
+              {vehicles?.filter(v => !v.activeTripId || v.activeTripId === trip.tripId || v.id === trip.vehicleId)
+                .map(v => <option key={v.id} value={v.id} disabled={!!v.activeTripId && v.activeTripId !== trip.tripId}>{v.registration}</option>)}
             </select>
           </label>{' '}
-          <button type="submit" disabled={busy}>{t(busy ? 'actions.working' : 'actions.save')}</button>{' '}
+          <button type="submit" disabled={busy || (!scheduled && !vehicles)}>{t(busy ? 'actions.working' : 'actions.save')}</button>{' '}
           <button type="button" onClick={() => setMode(null)} disabled={busy}>{t('actions.back')}</button>
         </form>
       )}

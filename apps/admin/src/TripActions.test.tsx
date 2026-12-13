@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { TripActions } from './TripActions.tsx';
 import { LangProvider } from './lang.tsx';
 import type { TripRow, Vehicle } from './api.ts';
@@ -13,13 +14,14 @@ const row = (extra: Partial<TripRow> = {}): TripRow => ({ tripId: 't1', status: 
 function stub(status = 200, body: unknown = {}) {
   const calls: { url: string; method: string; body: unknown }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/v1/vehicles') return res(200, { vehicles: [...vehicles, { id: 'busy', registration: 'RJ-BUSY', activeTripId: 't2', devices: [] }] });
     calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
     return res(status, body);
   }));
   return calls;
 }
-const show = (trip: TripRow, onChanged = vi.fn()) => {
-  render(<LangProvider><TripActions identity={identity} trip={trip} vehicles={vehicles} onChanged={onChanged} /></LangProvider>);
+const show = (trip: TripRow, onChanged = vi.fn(), serviceDate = schoolToday()) => {
+  render(<LangProvider><TripActions identity={identity} trip={trip} crew={[{ userId: 'crew2', name: 'Anita' }]} serviceDate={serviceDate} onChanged={onChanged} /></LangProvider>);
   return onChanged;
 };
 
@@ -61,6 +63,36 @@ describe('TripActions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save change' }));
     expect(calls[0]).toEqual({ url: '/v1/trips/t1/reassign', method: 'POST', body: { vehicleId: 'bus2' } });
     expect((await screen.findByRole('alert')).textContent).toContain('Vehicle has no active GPS unit');
+  });
+
+  it('limits a running phone trip to replacing its bus with an available bus', async () => {
+    const calls = stub(200, { changed: true });
+    show(row({ status: 'active' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change bus' }));
+    expect(screen.queryByLabelText('Crew')).toBeNull();
+    expect(screen.queryByRole('option', { name: 'RJ-BUSY' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'No bus' })).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Bus'), 'bus2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save change' }));
+    expect(calls[0].body).toEqual({ vehicleId: 'bus2' });
+  });
+
+  it('selects crew by name and hides delay reporting on other dates', async () => {
+    const calls = stub(200, { changed: true });
+    show(row(), vi.fn(), '2020-01-01');
+    expect(screen.queryByRole('button', { name: 'Report delay' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Change bus or crew' }));
+    await userEvent.selectOptions(screen.getByLabelText('Crew'), screen.getByRole('option', { name: 'Anita' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save change' }));
+    expect(calls[0].body).toEqual({ crewId: 'crew2' });
+  });
+
+  it('clears the current delay', async () => {
+    const calls = stub(200, { delay: null });
+    show(row({ delay: { minutes: 5, reportedAt: 'x' } }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back on time' }));
+    expect(calls[0].body).toEqual({ minutes: 0 });
+    expect((await screen.findByRole('status')).textContent).toBe('Delay cleared.');
   });
 
   it('sends nothing when nothing changed', async () => {

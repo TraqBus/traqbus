@@ -6,10 +6,10 @@ export function localToday(now = new Date()): string {
 
 // Calls back with the new date when the day changes while the page stays open (a phone left on
 // overnight). Checked when the page comes back into view and once a minute. Returns a cleanup.
-export function watchNewDay(onNewDay: (previous: string, today: string) => void): () => void {
-  let last = localToday();
+export function watchNewDay(onNewDay: (previous: string, today: string) => void, today = localToday): () => void {
+  let last = today();
   const check = () => {
-    const now = localToday();
+    const now = today();
     if (now !== last) { const previous = last; last = now; onNewDay(previous, now); }
   };
   const timer = setInterval(check, 60_000);

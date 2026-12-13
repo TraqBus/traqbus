@@ -18,7 +18,7 @@ export type TripRow = { tripId: string; status: TripStatus; studentIds: string[]
   crewId?: string; vehicleId?: string | null; registration?: string | null; locationSource?: LocationSource; cancelReason?: string | null;
   studentCount?: number | null; routeName?: string | null; crewName?: string | null; vehicleRegistration?: string | null };
 export type CancelResult = { tripId: string; status: 'cancelled'; reason: string; cancelledAt: string };
-export type DelayResult = { tripId: string; status: TripStatus; delay: { minutes: number; note: string | null; reportedAt: string } };
+export type DelayResult = { tripId: string; status: TripStatus; delay: TripDelay | null };
 export type Reassignment = { crewId?: string; vehicleId?: string | null; locationSource?: LocationSource };
 export type ReassignResult = { tripId: string; status: TripStatus; crewId: string; vehicleId: string | null; registration: string | null;
   locationSource: LocationSource; changed: boolean };
@@ -53,7 +53,7 @@ export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
 export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null;
   // Running trip on this bus while this unit has been silent for over 10 minutes (#98).
   silentOnTrip?: string | null };
-export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
+export type Vehicle = { id: string; registration: string; activeTripId?: string | null; devices: FleetDevice[] };
 // Panic incidents (ADR 0011): dispatchers only.
 export type Resolution = 'genuine' | 'accidental' | 'test';
 // Invitations (ADR 0014). The code is returned once, when made; lists never include it.

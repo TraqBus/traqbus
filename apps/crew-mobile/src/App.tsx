@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, Linking, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { TripRow } from '../../../packages/api-client/src/index.ts';
+import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession, usesFixture } from './api.ts';
 import { Gate, type Identity } from './Gate.tsx';
@@ -19,7 +20,6 @@ import { captureFor, ensurePermissions, flush, serial, startTracking, stopTracki
 import { color, radius, space, type } from './theme.ts';
 import { Button } from './ui.tsx';
 
-const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in device time zone
 
 // Errors are kept as a key and translated when shown, so a language switch re-translates them.
 // detail: the server's own reason (English), shown after the translated line in every language,
@@ -51,7 +51,7 @@ function Pulse() {
   );
 }
 
-function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => void }) {
+function ActiveTripView({ trip, todayRow, onEnded }: { trip: ActiveTrip; todayRow?: TripRow; onEnded: () => void }) {
   const { t, lang } = useLang();
   const [pending, setPending] = useState(0);
   const [lastSentAt, setLastSentAt] = useState<number | null>(trip.lastSentAt);
@@ -105,7 +105,7 @@ function ActiveTripView({ trip, onEnded }: { trip: ActiveTrip; onEnded: () => vo
           <Text style={[styles.statValue, pending > 0 && { color: color.warn }]}>{pending}</Text></View>
       </View>
       {pending > 0 && <Button tone="quiet" label={t('active.retryUpload')} onPress={() => void flush(trip)} />}
-      <DelayReport school={trip.school} user={trip.user} tripId={trip.tripId} />
+      {todayRow && <DelayReport school={trip.school} user={trip.user} tripId={trip.tripId} reported={todayRow.delay?.minutes} />}
       <Boarding trip={trip} onBusRolls={rolls => { onBus.current = rolls; }} />
       <View style={{ height: space(2) }} />
       <Button tone="danger" label={t('trip.end')} busy={busy} onPress={end} />
@@ -152,17 +152,25 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
   const [starting, setStarting] = useState<string | null>(null);
   const [permission, setPermission] = useState<PermissionState | null>(null);
 
+  const [serviceDate, setServiceDate] = useState(schoolToday);
+  useEffect(() => {
+    const timer = setInterval(() => setServiceDate(schoolToday()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const lastLoad = useRef(0);
   const refresh = useCallback(async () => {
+    const version = ++lastLoad.current;
     setLoading(true);
     setError(null);
     try {
-      setTrips(await api.listTrips(crewSession(school, user), today()));
+      const rows = await api.listTrips(crewSession(school, user), serviceDate);
+      if (version === lastLoad.current) setTrips(rows);
     } catch (e) {
-      setError(problem(e));
+      if (version === lastLoad.current) setError(problem(e));
     } finally {
-      setLoading(false);
+      if (version === lastLoad.current) setLoading(false);
     }
-  }, [school, user]);
+  }, [school, user, serviceDate]);
 
   // Resume after the app was killed or the phone rebooted: Android drops the location task, so
   // restart it whenever a trip is still active.
@@ -172,7 +180,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
       if (trip) await startTracking(lang).catch(() => setPermission('denied'));
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!active) void refresh(); }, [active, refresh]);
+  useEffect(() => { setTrips(null); void refresh(); }, [active, refresh]);
 
   const start = async (tripId: string) => {
     setStarting(tripId);
@@ -210,7 +218,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
         </Pressable>
       )}
       {error && <Text accessibilityRole="alert" style={styles.error}>{shown(t, error)}</Text>}
-      {active ? <ActiveTripView trip={active} onEnded={() => setActive(null)} /> : (
+      {active ? <ActiveTripView trip={active} todayRow={trips?.find(row => row.tripId === active.tripId && row.status === 'active')} onEnded={() => setActive(null)} /> : (
         <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={color.accent} />}>
           <Text style={styles.title}>{t('trips.today')}</Text>
           {trips === null && loading && <ActivityIndicator color={color.accent} style={{ marginTop: space(4) }} />}
