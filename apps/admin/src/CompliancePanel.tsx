@@ -388,7 +388,7 @@ function ReportSection({ identity }: { identity: Identity }) {
                       <td style={cell}>{v.overSpeedEvents === null ? t('report.noSpeed') : t('report.maxSpeed', { n: v.overSpeedEvents, max: v.maxSpeedKmh ?? 0 })}</td>
                       <td style={cell}>{panicText(v.panic)}</td>
                       <td style={{ ...cell, ...TONE[worst] }}>{docs}</td>
-                      <td style={{ ...cell, ...TONE[v.driverLicence] }}>{t(`compliance.status.${v.driverLicence}`, { date: '' }).trim()}</td>
+                      <td style={{ ...cell, ...TONE[v.driverLicence] }}>{v.driverLicence === 'valid' ? t('report.licence.future') : t(`compliance.status.${v.driverLicence}`, { date: '' }).trim()}</td>
                       <td style={cell}>{[v.driver, v.attendant].filter(Boolean).join(', ') || t('compliance.staff.none')}</td>
                     </tr>
                   );
@@ -429,7 +429,7 @@ function AuditSection({ identity }: { identity: Identity }) {
       {error && <p role="alert" style={{ color: '#b91c1c' }}>{t('audit.failed')} {show(t, error)}</p>}
       {result && (result.ok
         ? <p role="status" style={{ color: '#065f46' }}>{result.head
-            ? t('audit.ok', { n: result.checked, seq: result.head.seq, hash: result.head.hash.slice(0, 16) })
+            ? t('audit.ok', { n: result.checked, seq: result.head.seq, hash: result.head.hash })
             : t('audit.empty')}</p>
         : <p role="alert" style={{ ...TONE.expired, padding: 8 }}>
             {t('audit.broken', { seq: result.firstBroken!.seq, n: result.checked })} ({result.firstBroken!.reason})

@@ -10,7 +10,7 @@ import { manualVahan } from '../../apps/api/src/compliance/vahan.ts';
 import { deviceStore } from '../../apps/api/src/devices/ingest.ts';
 import { incidentStore } from '../../apps/api/src/incidents/incidents.ts';
 import { runtimeSchema } from '../helpers/runtime-schema.mjs';
-import { verifyAll } from '../../scripts/verify-audit.mjs';
+import { verifyAll, verifyExport } from '../../scripts/verify-audit.mjs';
 
 const IMEI = '861234567890124';
 const TRIP = '11111111-1111-4111-8111-111111111111';
@@ -62,23 +62,33 @@ test('trip audit log: every lifecycle event is chained per school, append only, 
   assert.equal((await verify('crew', 's1', 'crew')).status, 403);
   assert.equal((await verify('disp2', 's2', 'dispatcher')).body.checked, 1);
 
-  // The runtime role may add but never change or remove; the caller cannot choose the link or hash.
+  const download = (user, role) => handler(new Request('http://x/v1/compliance/audit/export', {
+    headers: { 'x-test-user': user, 'x-test-school': 's1', 'x-test-role': role },
+  }));
+  assert.equal((await download('crew', 'crew')).status, 403);
+  const exported = await download('disp', 'dispatcher');
+  assert.equal(exported.status, 200);
+  const lines = (await exported.text()).trimEnd().split('\n');
+  assert.equal((await verifyExport(lines)).checked, 7);
+  await assert.rejects(verifyExport(lines.slice(0, -1)), /Incomplete/);
+
+  // Only source-table triggers may append under the runtime role.
   await assert.rejects(pool.query(`UPDATE trip_audit_log SET kind = 'trip.end'`), /permission denied/);
   await assert.rejects(pool.query('DELETE FROM trip_audit_log'), /permission denied/);
   await assert.rejects(pool.query('TRUNCATE trip_audit_log'), /permission denied/);
   await assert.rejects(pool.query(`INSERT INTO trip_audit_log (school_id, seq, kind, event) VALUES ('s1', 99, 'trip.end', '{}')`), /permission denied/);
-  await pool.query(`INSERT INTO trip_audit_log (school_id, kind, event) VALUES ('s1', 'trip.status', '{"note":"correction"}')`);
+  await assert.rejects(pool.query(`INSERT INTO trip_audit_log (school_id, kind, event) VALUES ('s1', 'trip.status', '{}')`), /permission denied/);
   // Not even the owner can edit through the table.
   await assert.rejects(setup.query(`UPDATE trip_audit_log SET kind = 'trip.end' WHERE school_id = 's1' AND seq = 1`), /append only/);
   await assert.rejects(setup.query(`DELETE FROM trip_audit_log WHERE school_id = 's1'`), /append only/);
   await assert.rejects(setup.query('TRUNCATE trip_audit_log'), /append only/);
-  assert.equal((await verifyChain(pool, 's1')).checked, 8);
+  assert.equal((await verifyChain(pool, 's1')).checked, 7);
 
   // Concurrent writers still make one unbroken chain.
   await Promise.all(Array.from({ length: 20 }, () => pool.query(
     `INSERT INTO trips (school_id, id, crew_id, service_date) VALUES ('s1', $1, 'crew', current_date)`, [randomUUID()])));
   result = await verifyChain(pool, 's1', 7);
-  assert.deepEqual([result.ok, result.checked, result.head.seq], [true, 28, 28], 'checked across pages of 7');
+  assert.deepEqual([result.ok, result.checked, result.head.seq], [true, 27, 27], 'checked across pages of 7');
 
   // Tampering, simulated by an owner who switches the guard trigger off: the first broken link is found.
   const all = (await setup.query(`SELECT school_id, seq, kind, trip_id::text, recorded_at, event, canonical, prev_hash, hash

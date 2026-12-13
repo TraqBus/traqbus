@@ -96,3 +96,19 @@ CREATE TRIGGER trip_audit_panic_insert AFTER INSERT ON panic_incidents FOR EACH 
 CREATE TRIGGER trip_audit_panic_update AFTER UPDATE ON panic_incidents FOR EACH ROW
   WHEN ((OLD.acknowledged_at IS NULL AND NEW.acknowledged_at IS NOT NULL) OR (OLD.resolved_at IS NULL AND NEW.resolved_at IS NOT NULL))
   EXECUTE FUNCTION trip_audit_panic();
+
+-- The writers run as the migration owner (SECURITY DEFINER), so the runtime role needs no INSERT
+-- on trip_audit_log and cannot add a row of its own choosing; it can only cause one by changing
+-- a trip, a boarding mark or an incident. The search path is pinned to this schema (then
+-- pg_temp last) so a caller cannot shadow trip_audit_log with a table of its own.
+ALTER FUNCTION trip_audit_trips() SECURITY DEFINER;
+ALTER FUNCTION trip_audit_attendance() SECURITY DEFINER;
+ALTER FUNCTION trip_audit_panic() SECURITY DEFINER;
+DO $$
+DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['trip_audit_trips', 'trip_audit_attendance', 'trip_audit_panic', 'trip_audit_chain', 'trip_audit_keep'] LOOP
+    EXECUTE format('ALTER FUNCTION %I() SET search_path = pg_catalog, %I, pg_temp', f, current_schema());
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %I() FROM PUBLIC', f);
+  END LOOP;
+END $$;

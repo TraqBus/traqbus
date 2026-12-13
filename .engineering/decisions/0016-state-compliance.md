@@ -59,14 +59,13 @@ The roadmap's compliance wedge ([ROADMAP.md](../ROADMAP.md#compliance-as-the-sel
 
 1. **Aggregator.** May we approach licensed VAHAN aggregators for a contract (cost per lookup, data retention, DPDP Act consent basis)? Which budget per school per month?
 2. **Panic forwarding.** Agree that Traqbus does not forward panic to state backends and relies on the mandated device, or do you want us to ask Delhi, Haryana and Odisha transport departments whether they accept platform forwarding?
-3. **Pilot-state rules (#105).** Until verified, should the report and panel avoid the word "compliant" (current copy says "valid", "expired", "not recorded") and carry a note that it is a record, not a certificate?
+3. **Pilot-state rules (#105).** Until verified, should the report and panel avoid the word "compliant" (the panel labels dates as school-entered and gives expiry warnings) and carry a note that it is a record, not a certificate?
 4. **Report format.** Delhi, Haryana and Odisha have no published template we could find. Is the generic monthly report enough for the pilot, or should we ask the pilot schools which committee or inspector receives it and match that format?
 5. **Speed limit.** 40 km/h is the CBSE figure and the default. Should a school be able to set it higher than the state's limit, or should the limit be per state with a school override only downwards?
 6. **Crew link.** Driver and attendant are free text per bus. Link them to crew accounts (so a substitute driver on a trip is visible in the report) later, or now?
 7. **Police verification and medical expiry.** We store dates only. Should a verification older than a set period (for example one year) be flagged amber? Rules differ by state.
 
 8. **Audit anchor.** The chain head is printed on the monthly report. Should we also publish each school's daily head somewhere outside our database (email to the school, or a public append-only log), so even a database owner cannot rewrite history unseen?
-9. **Audit writer.** The runtime role may insert into the log directly (as asked for #100), so a compromised API could add false events, though never alter old ones. Alternative: SECURITY DEFINER triggers and no INSERT grant, so only the source tables can write. Which do you prefer?
 10. **Publisher and device events.** #100 also asks for who published a trip and device provisioning or revocation. Add a `published_by` column on trips and log `tracking_devices` changes in the same chain?
 
 ## Not done yet

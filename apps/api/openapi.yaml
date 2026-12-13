@@ -1334,6 +1334,22 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /v1/compliance/audit/export:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: exportAuditLog
+      summary: Download this school's audit chain for offline verification (dispatcher)
+      responses:
+        '200':
+          description: NDJSON header containing schoolId and head (seq and hash, or null), followed by audit rows in sequence order.
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
   /v1/compliance/audit:
     parameters:
     - $ref: '#/components/parameters/School'

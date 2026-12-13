@@ -8,10 +8,10 @@ import { isId } from '../trips/validation.ts';
 import { parseProfile, requireDispatcher, type ProfileStore } from './profiles.ts';
 import type { ReportStore } from './report.ts';
 import type { VahanProvider } from './vahan.ts';
-import { verifyChain } from './audit.ts';
+import { exportAudit, verifyChain } from './audit.ts';
 import type { Pool } from 'pg';
 
-export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings|report|audit)|\/vehicles\/([^/]+)(?:\/(vahan))?)?$/;
+export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings|report|audit(?:\/export)?)|\/vehicles\/([^/]+)(?:\/(vahan))?)?$/;
 
 export type ComplianceDeps = { profiles: ProfileStore; report: ReportStore; vahan: VahanProvider; pool: Pool };
 
@@ -27,8 +27,9 @@ export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate,
       const [, settings, vehicleId, lookup] = m;
       const method = request.method;
 
-      if (settings === 'audit') {
+      if (settings === 'audit' || settings === 'audit/export') {
         if (method !== 'GET') return respond(405, { error: 'Method not allowed' });
+        if (settings === 'audit/export') return await exportAudit(pool, actor.schoolId);
         return respond(200, await verifyChain(pool, actor.schoolId));
       }
       if (settings === 'report') {

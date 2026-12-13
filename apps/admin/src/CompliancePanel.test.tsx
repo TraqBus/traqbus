@@ -54,7 +54,7 @@ describe('Compliance panel', () => {
     expect(fitness.style.background).toBe('rgb(254, 226, 226)');
     const puc = cells.find(c => c.textContent?.startsWith('Expires'))!;
     expect(puc.getAttribute('data-status')).toBe('expiring');
-    expect(within(row).getByText(/Valid to/)).toBeTruthy();
+    expect(within(row).getByText(/Expiry entered:/)).toBeTruthy();
     expect(within(row).getAllByText('Not recorded').length).toBeGreaterThan(0);
     expect(within(row).getByText(/Licence: Expires/)).toBeTruthy();
   });
