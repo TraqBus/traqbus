@@ -40,7 +40,9 @@ export type ImportReport = { applied: boolean; planHash: string; keyType?: 'admi
   summary: { create: number; update: number; unchanged: number; error: number } };
 export type Mark = { studentId: string; kind: MarkKind; recordedAt: number; clientEventId: string; source?: 'manual' | 'qr' };
 export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
-export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null };
+export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null;
+  // Running trip on this bus while this unit has been silent for over 10 minutes (#98).
+  silentOnTrip?: string | null };
 export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
 // Panic incidents (ADR 0011): dispatchers only.
 export type Resolution = 'genuine' | 'accidental' | 'test';
@@ -52,7 +54,7 @@ export type Invitation = {
 };
 export type IssuedInvite = { invitation: Invitation; code: string };
 export type NewInvite = { role: 'guardian'; studentId: string; phone: string; name?: string } | { role: 'crew'; name: string };
-export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled';
+export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries';
 export type ClaimResult = { schoolId: string; role: 'guardian' | 'crew'; studentId: string | null };
 
 export type Incident = {

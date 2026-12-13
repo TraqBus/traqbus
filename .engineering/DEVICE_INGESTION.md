@@ -82,7 +82,7 @@ touched.
     a panic without a GPS fix or during a flood is never dropped. A live panic raises
     `emergency received` as soon as it is parsed, then `emergency` once the unit is identified,
     both before any write. It is stored once per unit and GPS time, even when replayed, with up to
-    3 attempts. The emergency ACK (if configured) is sent only after it is stored, so a unit keeps
+    3 attempts, and no rate limit applies to it. The emergency ACK (if configured) is sent only after it is stored, so a unit keeps
     resending a panic we failed to save. Emergencies are never purged. Who is alerted and how is a pending decision (ADR 0011, #97).
   - **Last seen:** `tracking_devices.last_seen_at` updates on any packet from a registered unit
     (at most every 30 s, best effort, never blocking ingest), including login and health, so a unit without a GPS fix still shows as alive.
@@ -97,7 +97,7 @@ touched.
   2. Private APN or VPN from the SIM vendor.
   3. Anomaly checks (#106 speed sanity).
   Keep the gateway port out of public docs.
-- **Limits (defaults):** 50 connections per source address; 60 s to identify (login, health or location) or be dropped; 5 min idle; 6 h max lifetime (units reconnect); 120 positions per minute per unit; reading pauses above 500 queued packets; unknown IMEIs are negatively cached for 60 s; the device is re-checked for revocation every 5 min. Each closed connection logs stored and dropped counts by reason.
+- **Limits (defaults):** 50 connections per source address; 60 s to identify (login, health or location) or be dropped; 5 min idle; 6 h max lifetime (units reconnect); 120 positions per minute per connection, and per unit across its connections a burst of 30 live positions then 1 per second (`positionBurst`, `positionsPerSecond`, #98; per gateway process); buffered history keeps its 3000 per minute per connection; panics are never rate limited or dropped (storage is bounded by the unique GPS time per unit); reading pauses above 500 queued packets; unknown IMEIs are negatively cached for 60 s; the device is re-checked for revocation every 5 min. Each closed connection logs stored and dropped counts by reason.
 - **Before the first real unit:** capture real packets from that vendor and confirm the field order, UTC vs IST time, the EPB layout (the default EPB map is from the standard and unverified), and which replies (ACKs) the unit expects. Wire the Fly TCP service, set the allowlist, and alert on drops and unknown IMEIs.
 - **Capture mode:** set `GATEWAY_CAPTURE_UNTIL` to an ISO time a few hours ahead and restart the
   gateway. Unverified against a real unit so far. Packets are saved raw, one insert at a time (shed only past a 1000-packet backlog), in `gateway_captures` with what the parser made of it,
@@ -136,3 +136,5 @@ Certificate, panic buttons, backup power, an embedded SIM, and reporting to the 
 authorised backend. Whether it applies depends on the vehicle's legal classification and the
 state; some states may require it for school buses, so confirm with the RTO. A vendor's generic 4G tracker does not make a bus AIS-140 compliant; ask for the TAC.
 Vendor adapters and the open questions for Fleettrack are tracked in #149.
+- **HTTPS ingest limit (#98):** `POST /v1/devices/{id}/positions` allows a burst of 30 requests per device, then 1 per second, counted in PostgreSQL (`ingest_budgets`, [ingest-limits.ts](../apps/api/src/ingest-limits.ts)) so it holds across API instances. Over the limit: 429 with Retry-After: 1 and nothing stored; the batch is idempotent, so resending is safe.
+- **Device health (#98):** `GET /v1/vehicles` sets `silentOnTrip` on an active unit that has sent nothing (any packet) for over 10 minutes while its bus has a trip running for at least 10 minutes (`trips.started_at`). The admin Vehicles panel shows a warning line for each and reloads every minute. No push or SMS alert yet.
