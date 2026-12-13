@@ -1,6 +1,6 @@
-# ADR 0015 · State compliance: bus profiles, monthly report, VAHAN seam
+# ADR 0015 · State compliance: bus profiles, monthly report, VAHAN seam, trip audit log
 
-**Status** Proposed 2026-12-13. Built for the V1 pilot (Delhi, Haryana, Odisha): per-bus compliance profile (#99), monthly report (#128) and the VAHAN provider seam (#129). No government integration exists. The open questions below are for the Head of Engineering. The rules for the pilot states are not yet verified (#105), so nothing here claims that a school is compliant.
+**Status** Proposed 2026-12-13. Built for the V1 pilot (Delhi, Haryana, Odisha): per-bus compliance profile (#99), monthly report (#128), the VAHAN provider seam (#129) and the tamper-evident trip audit log (#100). No government integration exists. The open questions below are for the Head of Engineering. The rules for the pilot states are not yet verified (#105), so nothing here claims that a school is compliant.
 
 ## Problem
 
@@ -34,6 +34,16 @@ The roadmap's compliance wedge ([ROADMAP.md](../ROADMAP.md#compliance-as-the-sel
   - Any other value stops the server at start.
 - `POST /v1/compliance/vehicles/{vehicleId}/vahan` returns the register's answer and saves nothing. The admin shows the dates beside the form; the dispatcher can copy them in and then saves. The school's own papers stay the record. A register answer is evidence to compare, not a replacement.
 
+### Tamper-evident trip audit log (#100)
+
+- `trip_audit_log` (migration 019) holds one hash chain per school. Each row stores `sha256(prev_hash || canonical)`, where `canonical` is the row's own JSON: school, sequence, kind, trip, time (UTC, microseconds) and event. The first row links to 64 zeros.
+- Rows are written by database triggers, so no code path can forget to log: trip published (insert), every status change (start, end; `trip.cancel` once trips can be cancelled, `trip.status` for any other), boarding marks, and panic incidents opened, acknowledged and resolved. A press that joins an open incident is not logged (it stays in `device_events`).
+- Sequence, time, link and hash are computed by a BEFORE INSERT trigger, never taken from the caller. A transaction-scoped advisory lock per school serialises writers so two cannot link to the same row. Every audited write path takes row locks before this lock and none takes a trip row lock after it, so it adds waiting, not deadlocks.
+- Append only: the runtime role has SELECT and INSERT on four columns, no UPDATE, DELETE or TRUNCATE, and a trigger refuses update, delete and truncate for every role (like `panic_incidents_keep_record`).
+- Check: `GET /v1/compliance/audit` (dispatcher, also a button in the panel) and `node scripts/verify-audit.mjs [schoolId ...]` walk the chain outside the database (Node sha256 over the stored text) and report the first broken link: a missing or reordered row, a wrong link, a wrong hash, or columns that differ from the hashed text.
+- The chain head at month end is printed on the monthly report. A paper or emailed copy then anchors the chain: rewriting history means the heads no longer match.
+- Limits: someone with the owner role can switch the trigger off and rewrite the whole chain consistently from some row on; only an anchor kept outside the database (a printed report, or the proposal in question 8) detects that. Who published a trip is not known to the database (`trips` has no publisher column); the event records the crew, bus and route.
+
 ## Proposed: a real integration (not built, needs HoE approval)
 
 **VAHAN lookup.** The Ministry of Road Transport and Highways (MoRTH) runs VAHAN through NIC. Direct API access is given to government bodies and to some licensed entities under data-sharing arrangements (the bulk data sharing policy was withdrawn in 2020; current access is case by case). For a startup the practical route is a licensed aggregator that already holds access and sells per-lookup vehicle verification (RC, fitness, insurance, PUC). Proposal:
@@ -54,13 +64,18 @@ The roadmap's compliance wedge ([ROADMAP.md](../ROADMAP.md#compliance-as-the-sel
 6. **Crew link.** Driver and attendant are free text per bus. Link them to crew accounts (so a substitute driver on a trip is visible in the report) later, or now?
 7. **Police verification and medical expiry.** We store dates only. Should a verification older than a set period (for example one year) be flagged amber? Rules differ by state.
 
+8. **Audit anchor.** The chain head is printed on the monthly report. Should we also publish each school's daily head somewhere outside our database (email to the school, or a public append-only log), so even a database owner cannot rewrite history unseen?
+9. **Audit writer.** The runtime role may insert into the log directly (as asked for #100), so a compromised API could add false events, though never alter old ones. Alternative: SECURITY DEFINER triggers and no INSERT grant, so only the source tables can write. Which do you prefer?
+10. **Publisher and device events.** #100 also asks for who published a trip and device provisioning or revocation. Add a `published_by` column on trips and log `tracking_devices` changes in the same chain?
+
 ## Not done yet
 
-- The report does not include CCTV retention evidence, device health or the trip audit chain head.
+- The report does not include CCTV retention evidence or device health.
+- No admin view lists a trip's audit events yet; the log is checked, not browsed.
 - No reminders (push or email) before an expiry; the panel is the only signal.
 - No upload of scanned papers.
 
 ## Evidence
 
-- Integration cases: [tests/integration/compliance.test.mjs](../../tests/integration/compliance.test.mjs) (profiles, school scope, kept revisions, report numbers including the month boundary in India time, over-speed runs, GPS jump, panic outcome at month end, VAHAN seam). Unit: [tests/vahan.test.mjs](../../tests/vahan.test.mjs). Admin: [CompliancePanel.test.tsx](../../apps/admin/src/CompliancePanel.test.tsx).
+- Integration cases: [tests/integration/compliance.test.mjs](../../tests/integration/compliance.test.mjs) (profiles, school scope, kept revisions, report numbers including the month boundary in India time, over-speed runs, GPS jump, panic outcome at month end, VAHAN seam), [tests/integration/audit-log.test.mjs](../../tests/integration/audit-log.test.mjs) (every event kind under the runtime grants, per-school chains, append only for the runtime role and the owner, 20 concurrent writers, a missing row, an edited row, a re-hashed row, the script). Unit: [tests/vahan.test.mjs](../../tests/vahan.test.mjs). Admin: [CompliancePanel.test.tsx](../../apps/admin/src/CompliancePanel.test.tsx).
 - Sources for the proposal are the roadmap research and public descriptions of AIS-140 and VAHAN; none were rechecked for this ADR. Aggregator terms, current VAHAN access policy and each pilot state's panic routing must be confirmed before any build.

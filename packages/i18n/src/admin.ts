@@ -376,6 +376,15 @@ const en = {
   'vahan.found': 'VAHAN has these expiry dates for {bus}. Compare them with the papers before you save.',
   'vahan.use': 'Copy these dates into the form',
   'vahan.notFound': 'VAHAN has no vehicle with this registration number.',
+
+  'audit.title': 'Trip audit log',
+  'audit.intro': 'Every trip start, end, boarding mark and panic alert is chained so that a changed or removed entry shows. Check that the chain is intact.',
+  'audit.check': 'Check the audit log',
+  'audit.ok': 'Intact: {n} entries checked. Latest entry {seq}, fingerprint {hash}.',
+  'audit.empty': 'No trip events recorded yet.',
+  'audit.broken': 'Broken at entry {seq}. The {n} entries before it are intact. Tell Traqbus support.',
+  'audit.failed': 'Could not check the audit log.',
+  'report.auditHead': 'Trip audit log at month end: entry {seq}, fingerprint {hash}.',
 } as const;
 
 export type AdminKey = keyof typeof en;
@@ -752,6 +761,15 @@ const hi: Record<AdminKey, string> = {
   'vahan.found': 'VAHAN में {bus} की ये समाप्ति तिथियाँ हैं। सहेजने से पहले कागज़ों से मिला लें।',
   'vahan.use': 'ये तिथियाँ फ़ॉर्म में डालें',
   'vahan.notFound': 'VAHAN में इस पंजीकरण नंबर का कोई वाहन नहीं है।',
+
+  'audit.title': 'ट्रिप ऑडिट लॉग',
+  'audit.intro': 'हर ट्रिप की शुरुआत, अंत, चढ़ने उतरने का निशान और पैनिक अलर्ट एक श्रृंखला में जुड़े हैं, ताकि बदली या हटाई गई एंट्री पकड़ी जाए। जाँचें कि श्रृंखला सही है।',
+  'audit.check': 'ऑडिट लॉग जाँचें',
+  'audit.ok': 'सही है: {n} एंट्री जाँची गईं। आखिरी एंट्री {seq}, फ़िंगरप्रिंट {hash}।',
+  'audit.empty': 'अभी कोई ट्रिप घटना दर्ज नहीं है।',
+  'audit.broken': 'एंट्री {seq} पर टूटी है। इससे पहले की {n} एंट्री सही हैं। Traqbus सहायता को बताएँ।',
+  'audit.failed': 'ऑडिट लॉग जाँचा नहीं जा सका।',
+  'report.auditHead': 'महीने के अंत में ट्रिप ऑडिट लॉग: एंट्री {seq}, फ़िंगरप्रिंट {hash}।',
 };
 
 export const admin: Catalog<AdminKey> = { en, hi };

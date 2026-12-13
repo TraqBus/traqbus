@@ -158,3 +158,21 @@ describe('VAHAN check', () => {
     expect(calls.some(c => c.method === 'PUT')).toBe(false);
   });
 });
+
+describe('audit log check', () => {
+  it('reports an intact chain and a broken one', async () => {
+    let ok = true;
+    api({
+      'GET /v1/compliance/audit': () => ({ body: ok
+        ? { ok: true, checked: 12, head: { seq: 12, hash: 'ab'.repeat(32), at: '2026-12-13T05:00:00Z' }, firstBroken: null }
+        : { ok: false, checked: 3, head: { seq: 3, hash: 'cd'.repeat(32), at: '2026-12-13T05:00:00Z' }, firstBroken: { seq: 4, reason: 'link does not match the previous row' } } }),
+      'GET /v1/compliance': () => ({ body: { speedLimitKmh: 40, vehicles: [] } }),
+    });
+    render(<CompliancePanel identity={identity} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Check the audit log' }));
+    expect(await screen.findByText(`Intact: 12 entries checked. Latest entry 12, fingerprint ${'ab'.repeat(8)}.`)).toBeTruthy();
+    ok = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Check the audit log' }));
+    expect(await screen.findByText(/Broken at entry 4\. The 3 entries before it are intact/)).toBeTruthy();
+  });
+});

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { DOCUMENT_KINDS, expiryStatus, indiaToday, previousMonth, type ExpiryStatus, type MonthlyReport, type ReportVehicle } from '../../../packages/api-client/src/compliance.ts';
 import { locale, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { AdminKey } from '../../../packages/i18n/src/admin.ts';
-import { complianceReport, listCompliance, saveCompliance, setSpeedLimit, vahanLookup, type ComplianceProfile, type DocumentKind, type Identity, type StaffRecord, type VahanRecord, type VehicleProfile } from './api.ts';
+import { complianceReport, listCompliance, verifyAuditLog, type ChainReport, saveCompliance, setSpeedLimit, vahanLookup, type ComplianceProfile, type DocumentKind, type Identity, type StaffRecord, type VahanRecord, type VehicleProfile } from './api.ts';
 import { downloadCsv, profileRows, reportRows } from './compliance-export.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
@@ -282,6 +282,7 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
         </form>
       )}
       {vehicles !== null && vehicles.length > 0 && <ReportSection identity={identity} />}
+      {vehicles !== null && <AuditSection identity={identity} />}
     </section>
   );
 }
@@ -358,6 +359,7 @@ function ReportSection({ identity }: { identity: Identity }) {
           <h4 style={{ margin: '8px 0 4px' }}>{t('report.heading', { month: monthName(report.month) })}</h4>
           <p style={{ margin: '0 0 8px' }}>{t('report.meta', { school: report.schoolId, limit: report.speedLimitKmh,
             date: formatDate(report.monthEnd, lang), generated: new Date(report.generatedAt).toLocaleString(locale(lang)) })}</p>
+          {report.auditHead && <p style={{ margin: '0 0 8px', wordBreak: 'break-all' }}>{t('report.auditHead', { seq: report.auditHead.seq, hash: report.auditHead.hash })}</p>}
           {report.tripsWithoutBus > 0 && <p>{t('report.withoutBus', { n: report.tripsWithoutBus })}</p>}
           {report.vehicles.length === 0 ? <p>{t('report.empty')}</p> : (
             <table style={{ borderCollapse: 'collapse', fontSize: 13 }}>
@@ -397,6 +399,41 @@ function ReportSection({ identity }: { identity: Identity }) {
           <p style={{ color: '#6b7280', fontSize: 12 }}>{t('report.notes')}</p>
         </div>
       )}
+    </div>
+  );
+}
+
+// The trip audit log check (#100). The fingerprint is the chain head's hash, shortened on screen.
+function AuditSection({ identity }: { identity: Identity }) {
+  const { t } = useLang();
+  const [result, setResult] = useState<ChainReport | null>(null);
+  const [error, setError] = useState<Msg | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function check() {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await verifyAuditLog(identity));
+    } catch (e) {
+      setResult(null);
+      setError(errorMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div style={{ marginTop: 24 }}>
+      <h3>{t('audit.title')}</h3>
+      <p style={{ color: '#6b7280', margin: '4px 0' }}>{t('audit.intro')}</p>
+      <button type="button" disabled={busy} onClick={() => void check()}>{t('audit.check')}</button>
+      {error && <p role="alert" style={{ color: '#b91c1c' }}>{t('audit.failed')} {show(t, error)}</p>}
+      {result && (result.ok
+        ? <p role="status" style={{ color: '#065f46' }}>{result.head
+            ? t('audit.ok', { n: result.checked, seq: result.head.seq, hash: result.head.hash.slice(0, 16) })
+            : t('audit.empty')}</p>
+        : <p role="alert" style={{ ...TONE.expired, padding: 8 }}>
+            {t('audit.broken', { seq: result.firstBroken!.seq, n: result.checked })} ({result.firstBroken!.reason})
+          </p>)}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 // Compliance routes for school dispatchers (ADR 0015): per-bus profiles (#99), the school's
-// over-speed limit, the monthly report (#128) and the VAHAN lookup seam (#129).
+// over-speed limit, the monthly report (#128), the VAHAN lookup seam (#129) and the trip audit
+// log check (#100).
 import type { Authenticate } from '../auth.ts';
 import { readBody, respond } from '../trips/http.ts';
 import { TripProblem } from '../trips/postgres.ts';
@@ -7,13 +8,15 @@ import { isId } from '../trips/validation.ts';
 import { parseProfile, requireDispatcher, type ProfileStore } from './profiles.ts';
 import type { ReportStore } from './report.ts';
 import type { VahanProvider } from './vahan.ts';
+import { verifyChain } from './audit.ts';
+import type { Pool } from 'pg';
 
-export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings|report)|\/vehicles\/([^/]+)(?:\/(vahan))?)?$/;
+export const COMPLIANCE_PATH = /^\/v1\/compliance(?:\/(settings|report|audit)|\/vehicles\/([^/]+)(?:\/(vahan))?)?$/;
 
-export type ComplianceDeps = { profiles: ProfileStore; report: ReportStore; vahan: VahanProvider };
+export type ComplianceDeps = { profiles: ProfileStore; report: ReportStore; vahan: VahanProvider; pool: Pool };
 
 export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate, reportError: (error: unknown) => void) {
-  const { profiles, report, vahan } = deps;
+  const { profiles, report, vahan, pool } = deps;
   return async (request: Request): Promise<Response> => {
     try {
       const actor = await authenticate(request);
@@ -24,6 +27,10 @@ export function complianceHttp(deps: ComplianceDeps, authenticate: Authenticate,
       const [, settings, vehicleId, lookup] = m;
       const method = request.method;
 
+      if (settings === 'audit') {
+        if (method !== 'GET') return respond(405, { error: 'Method not allowed' });
+        return respond(200, await verifyChain(pool, actor.schoolId));
+      }
       if (settings === 'report') {
         if (method !== 'GET') return respond(405, { error: 'Method not allowed' });
         return respond(200, await report.monthly(actor, new URL(request.url).searchParams.get('month') ?? ''));

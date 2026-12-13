@@ -44,3 +44,6 @@ GRANT INSERT (school_id, student_id, guardian_id), DELETE ON guardian_links TO t
 -- Compliance profiles (ADR 0015): each save is a new revision; a trigger stops edits and deletes.
 GRANT SELECT, INSERT (school_id, vehicle_id, recorded_by, documents, driver, attendant) ON vehicle_compliance_versions TO traqbus_runtime;
 GRANT UPDATE (speed_limit_kmh) ON schools TO traqbus_runtime;
+-- Trip audit log (ADR 0015, #100): written by triggers on trips, attendance_events and panic_incidents
+-- under this role. Append only: no UPDATE or DELETE, and a trigger refuses both for every role.
+GRANT SELECT, INSERT (school_id, kind, trip_id, event) ON trip_audit_log TO traqbus_runtime;

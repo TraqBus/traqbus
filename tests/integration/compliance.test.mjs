@@ -30,7 +30,7 @@ const fitness = { kind: 'fitness', number: 'FC-1', issueDate: '2026-01-10', expi
 
 test('compliance profiles: save revisions, list, clear; dispatcher of the school only; kept', async t => {
   const { setup, pool } = await school(t);
-  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool), vahan: manualVahan }, fixtureAuthenticate(pool), error => { throw error; }));
+  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool), vahan: manualVahan, pool }, fixtureAuthenticate(pool), error => { throw error; }));
   const disp = (m, p, b) => call('disp', 's1', 'dispatcher', m, p, b);
 
   let list = await disp('GET', '/v1/compliance');
@@ -138,7 +138,7 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
     ('s1','bus1','disp','2026-12-02T05:00:00Z',$2,'{"name":"Ram","licenceNumber":"L1","licenceExpiry":"2031-11-10"}',NULL)`,
     [documents('2026-11-20'), documents('2027-11-20')]);
 
-  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool), vahan: manualVahan }, fixtureAuthenticate(pool), error => { throw error; }));
+  const call = caller(complianceHttp({ profiles: profileStore(pool), report: reportStore(pool), vahan: manualVahan, pool }, fixtureAuthenticate(pool), error => { throw error; }));
   const disp = (m, p) => call('disp', 's1', 'dispatcher', m, p);
   for (const bad of ['', '2026-13', '2026-1', 'x']) assert.equal((await disp('GET', '/v1/compliance/report?month=' + bad)).status, 400, bad);
   assert.equal((await call('crew', 's1', 'crew', 'GET', '/v1/compliance/report?month=2026-11')).status, 403);
@@ -147,6 +147,9 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
   const { status, body } = await disp('GET', '/v1/compliance/report?month=2026-11');
   assert.equal(status, 200);
   assert.deepEqual([body.month, body.monthEnd, body.speedLimitKmh, body.tripsWithoutBus], ['2026-11', '2026-11-30', 40, 1]);
+  // Rows were written now (December), after this month ended: no chain head yet for November.
+  assert.equal(body.auditHead, null);
+  assert.equal((await disp('GET', '/v1/compliance/report?month=2099-01')).body.auditHead.hash.length, 64);
   const [bus2, bus1] = body.vehicles;
   assert.deepEqual([bus1.registration, bus1.tripsRun, bus1.overSpeedEvents, bus1.maxSpeedKmh], ['DL01AB1234', 1, 2, 50]);
   // Both segments touching the jump are dropped, so the distance errs low (3 of 4 real segments).
@@ -168,7 +171,7 @@ test('monthly report: trips, distance, over-speed runs, panic outcomes and docum
 test('VAHAN lookup: hidden with the manual provider, read-only with a live one', async t => {
   const { setup, pool } = await school(t);
   const auth = fixtureAuthenticate(pool);
-  const deps = vahan => ({ profiles: profileStore(pool), report: reportStore(pool), vahan });
+  const deps = vahan => ({ profiles: profileStore(pool), report: reportStore(pool), vahan, pool });
   const manual = caller(complianceHttp(deps(manualVahan), auth, error => { throw error; }));
   assert.equal((await manual('disp', 's1', 'dispatcher', 'GET', '/v1/compliance')).body.vahan, false);
   assert.equal((await manual('disp', 's1', 'dispatcher', 'POST', '/v1/compliance/vehicles/bus1/vahan')).status, 501);

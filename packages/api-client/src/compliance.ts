@@ -38,8 +38,10 @@ export type ReportVehicle = {
 };
 export type MonthlyReport = {
   schoolId: string; month: string; monthEnd: string; speedLimitKmh: number; generatedAt: string;
-  tripsWithoutBus: number; vehicles: ReportVehicle[];
+  tripsWithoutBus: number; vehicles: ReportVehicle[]; auditHead?: { seq: number; hash: string } | null;
 };
+// The trip audit log check (#100): the first broken link, if any, and the chain head.
+export type ChainReport = { ok: boolean; checked: number; head: { seq: number; hash: string; at: string } | null; firstBroken: { seq: number; reason: string } | null };
 
 // The month before the given India day (YYYY-MM-DD), as YYYY-MM: the report most often wanted.
 export function previousMonth(today: string): string {

@@ -16,6 +16,8 @@ export type ReportVehicle = {
 export type MonthlyReport = {
   schoolId: string; month: string; monthEnd: string; speedLimitKmh: number; generatedAt: string;
   tripsWithoutBus: number; vehicles: ReportVehicle[];
+  // The school's trip audit chain as it stood at month end (#100): printing it anchors the chain.
+  auditHead: { seq: number; hash: string } | null;
 };
 
 // Status on the last day of the month. Expiring: within 30 days of it.
@@ -107,13 +109,16 @@ export function reportStore(pool: Pool) {
     async monthly(actor: SchoolActor, month: string): Promise<MonthlyReport> {
       requireDispatcher(actor);
       const { firstDay, lastDay, startMs, endMs } = monthBounds(month);
-      const [rows, extra] = await Promise.all([
+      const [rows, extra, audit] = await Promise.all([
         pool.query<Row>(SQL, [actor.schoolId, startMs, endMs, firstDay, lastDay, new Date(startMs).toISOString(), new Date(endMs).toISOString()]),
         pool.query<{ speedLimitKmh: number; tripsWithoutBus: number; generatedAt: string }>(
           `SELECT s.speed_limit_kmh AS "speedLimitKmh", now() AS "generatedAt",
              (SELECT count(*)::int FROM trips t WHERE t.school_id = s.id AND t.vehicle_id IS NULL
                 AND t.status IN ('active', 'completed') AND t.service_date BETWEEN $2::date AND $3::date) AS "tripsWithoutBus"
            FROM schools s WHERE s.id = $1`, [actor.schoolId, firstDay, lastDay]),
+        pool.query<{ seq: number; hash: string }>(
+          'SELECT seq::float8 AS seq, hash FROM trip_audit_log WHERE school_id = $1 AND recorded_at < $2 ORDER BY seq DESC LIMIT 1',
+          [actor.schoolId, new Date(endMs).toISOString()]),
       ]);
       const school = extra.rows[0];
       const vehicles = rows.rows.map(({ evidence, driver, attendant, ...v }) => ({
@@ -127,7 +132,7 @@ export function reportStore(pool: Pool) {
         attendant: attendant?.name ?? null,
       }));
       return { schoolId: actor.schoolId, month, monthEnd: lastDay, speedLimitKmh: school?.speedLimitKmh ?? 40,
-        generatedAt: new Date(school?.generatedAt ?? Date.now()).toISOString(), tripsWithoutBus: school?.tripsWithoutBus ?? 0, vehicles };
+        generatedAt: new Date(school?.generatedAt ?? Date.now()).toISOString(), tripsWithoutBus: school?.tripsWithoutBus ?? 0, vehicles, auditHead: audit.rows[0] ?? null };
     },
   };
 }
