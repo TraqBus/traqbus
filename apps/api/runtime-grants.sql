@@ -41,3 +41,6 @@ GRANT INSERT (school_id, user_id, role, display_name), UPDATE (revoked_at, displ
 -- DELETE: a removed parent re-invited for one child loses the links to the others (ADR 0014).
 -- A trigger stops this role adding or restoring dispatchers (016_invitations.sql).
 GRANT INSERT (school_id, student_id, guardian_id), DELETE ON guardian_links TO traqbus_runtime;
+-- Compliance profiles (ADR 0015): each save is a new revision; a trigger stops edits and deletes.
+GRANT SELECT, INSERT (school_id, vehicle_id, recorded_by, documents, driver, attendant) ON vehicle_compliance_versions TO traqbus_runtime;
+GRANT UPDATE (speed_limit_kmh) ON schools TO traqbus_runtime;

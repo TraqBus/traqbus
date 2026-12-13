@@ -7,6 +7,7 @@ import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
 import { InvitePanel } from './InvitePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
+import { CompliancePanel } from './CompliancePanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
 import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -199,6 +200,7 @@ export function App() {
       <ImportPanel identity={identity} onImported={() => setRosterVersion(v => v + 1)} />
       <InvitePanel identity={identity} />
       <CardsPanel students={roster} />
+      {identity.role === 'dispatcher' && <CompliancePanel identity={identity} />}
     </main>
   );
 }

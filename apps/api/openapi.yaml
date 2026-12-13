@@ -1099,6 +1099,111 @@ paths:
         '410':
           description: 'reason: used, expired, or cancelled (cancelled, replaced by a newer invite, or the school no longer holds this phone for the student).'
           content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
+  /v1/compliance:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listComplianceProfiles
+      summary: Per-bus compliance profiles (dispatcher)
+      description: Every vehicle of the school with its latest compliance revision (documents, driver, attendant; ADR 0015). A vehicle with nothing recorded has revision null and no documents. Also the school's over-speed limit for the monthly report.
+      responses:
+        '200':
+          description: Profiles.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vehicles, speedLimitKmh]
+                properties:
+                  vehicles: { type: array, items: { $ref: '#/components/schemas/VehicleCompliance' } }
+                  speedLimitKmh: { type: integer, minimum: 1, maximum: 200 }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/compliance/settings:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    put:
+      operationId: putComplianceSettings
+      summary: Set the school's over-speed limit (dispatcher)
+      description: Positions faster than this count as over-speed in the monthly report. Default 40 km/h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [speedLimitKmh]
+              properties:
+                speedLimitKmh: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [speedLimitKmh]
+                properties:
+                  speedLimitKmh: { type: integer }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/compliance/vehicles/{vehicleId}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - $ref: '#/components/parameters/VehicleId'
+    put:
+      operationId: putComplianceProfile
+      summary: Save a vehicle's compliance profile (dispatcher)
+      description: Saves a new revision; earlier revisions are kept so past reports can be rebuilt. Each document kind appears at most once; a document with no number and no dates is dropped. Dates are YYYY-MM-DD.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ComplianceProfile' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vehicle]
+                properties:
+                  vehicle: { $ref: '#/components/schemas/VehicleCompliance' }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+    delete:
+      operationId: clearComplianceProfile
+      summary: Clear a vehicle's compliance profile (dispatcher)
+      description: Saves an empty revision. Nothing is deleted.
+      responses:
+        '200':
+          description: Cleared.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vehicle]
+                properties:
+                  vehicle: { $ref: '#/components/schemas/VehicleCompliance' }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
 components:
   securitySchemes:
     BearerAuth:
@@ -1144,6 +1249,41 @@ components:
       schema:
         $ref: '#/components/schemas/Identifier'
   schemas:
+    ComplianceDocument:
+      type: object
+      required: [kind, number, issueDate, expiryDate]
+      properties:
+        kind: { type: string, enum: [registration, fitness, permit, insurance, puc, speedGovernor, gps, cctv, firstAid, fireExtinguisher] }
+        number: { type: string, nullable: true, maxLength: 160 }
+        issueDate: { type: string, format: date, nullable: true }
+        expiryDate: { type: string, format: date, nullable: true }
+    ComplianceStaff:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 160 }
+        licenceNumber: { type: string, nullable: true, maxLength: 160 }
+        licenceExpiry: { type: string, format: date, nullable: true }
+        policeVerificationDate: { type: string, format: date, nullable: true }
+        medicalDate: { type: string, format: date, nullable: true }
+    ComplianceProfile:
+      type: object
+      properties:
+        documents: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/ComplianceDocument' } }
+        driver: { oneOf: [{ $ref: '#/components/schemas/ComplianceStaff' }, { type: 'null' }] }
+        attendant: { oneOf: [{ $ref: '#/components/schemas/ComplianceStaff' }, { type: 'null' }] }
+    VehicleCompliance:
+      type: object
+      required: [vehicleId, registration, revision, recordedAt, recordedBy, documents, driver, attendant]
+      properties:
+        vehicleId: { type: string }
+        registration: { type: string }
+        revision: { type: integer, nullable: true, description: Null when nothing was ever recorded. }
+        recordedAt: { type: string, format: date-time, nullable: true }
+        recordedBy: { type: string, nullable: true }
+        documents: { type: array, items: { $ref: '#/components/schemas/ComplianceDocument' } }
+        driver: { oneOf: [{ $ref: '#/components/schemas/ComplianceStaff' }, { type: 'null' }] }
+        attendant: { oneOf: [{ $ref: '#/components/schemas/ComplianceStaff' }, { type: 'null' }] }
     CrewIncident:
       type: object
       description: "The crew's read-only view of an open panic incident on their running trip."
