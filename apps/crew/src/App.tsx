@@ -9,6 +9,7 @@ import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
 import { useLang } from './lang.tsx';
+import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
 // Errors are kept as a key (translated when shown) or as the browser's own location message.
 // detail: the server's own reason (English), shown after the translated line in every language,
@@ -26,11 +27,7 @@ const show = (t: CrewT, p: Problem | null) => (p ? t(p.key, p.vars) + (p.detail 
 
 type Session = { tripId: string; captureSession: string };
 
-// Today as YYYY-MM-DD in the phone's own timezone.
-export function localToday(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-}
+export { localToday };
 
 export function App() {
   // Dev identity (crew). The hosted build replaces this with a Clerk session; the bar
@@ -43,6 +40,8 @@ export function App() {
   const [tripsLoading, setTripsLoading] = useState(true);
   const [selected, setSelected] = useState('');
   const [session, setSession] = useState<Session | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  sessionRef.current = session;
   const [sent, setSent] = useState(0);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<Problem | null>(null);
@@ -134,6 +133,7 @@ export function App() {
     }
   }
 
+  useEffect(() => watchNewDay((previous, today) => { if (!sessionRef.current) setServiceDate(d => (d === previous ? today : d)); }), []);
   const onBus = useRef<string[]>([]);
   async function end() {
     if (!session || !capture.current) return;

@@ -41,13 +41,13 @@ body {
 }
 
 main {
-  font-family: var(--font) !important;
+  font-family: var(--font);
   margin: 0 auto;
-  padding: 0 16px 48px !important;
+  padding: 0 16px 48px;
 }
 
 @media (min-width: 720px) {
-  main { padding: 0 24px 64px !important; }
+  main { padding: 0 24px 64px; }
 }
 
 /* App bar: the first header in main. */
@@ -191,7 +191,7 @@ h2 > button { min-height: 34px; padding: 4px 12px; font-size: 0.85rem; margin-le
 [role='alert']:not(:empty) {
   background: var(--bad-bg);
   border: 1px solid #fecdca;
-  color: var(--bad) !important;
+  color: var(--bad);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
 }

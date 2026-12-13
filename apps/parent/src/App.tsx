@@ -5,6 +5,7 @@ import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPref
 import { attendanceLine, CLIENT_STALE_MS, errorMsg, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
+import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
 function shownFreshness(snapshot: Snapshot, fetchedAt: number, now: number): Freshness {
@@ -66,11 +67,7 @@ const FRESHNESS: Record<Freshness, { label: Key; color: string }> = {
   completed: { label: 'fresh.completed', color: '#374151' },
 };
 
-// Today as YYYY-MM-DD in the phone's own timezone.
-export function localToday(now = new Date()): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
-}
+export { localToday };
 
 // A child can ride a morning and an afternoon trip. Show the one running now, else the next, else the last.
 const TRIP_ORDER: Record<string, number> = { active: 0, scheduled: 1, completed: 2 };
@@ -159,22 +156,29 @@ export function App() {
   // Show the trip as soon as a child and date are known; the button stays for a manual refresh.
   useEffect(() => { if (selected) void viewTrip(); }, [selected, serviceDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Only the latest request may write, so a slow answer for the previous child or date is dropped.
+  const viewLoad = useRef(0);
   async function viewTrip() {
     if (!selected) return;
+    const mine = ++viewLoad.current;
+    const current = () => mine === viewLoad.current;
     setLoading(true);
     setError(null);
     setView(null);
     try {
       const trips = await listTrips(identity, serviceDate);
       const trip = pickTrip(trips, selected);
+      if (!current()) return;
       if (!trip) { setView('no-trip'); return; }
-      setView({ snapshot: await getSnapshot(identity, trip.tripId, selected), fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected });
+      const snapshot = await getSnapshot(identity, trip.tripId, selected);
+      if (current()) setView({ snapshot, fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected });
     } catch (viewError) {
-      setError(errorMsg(viewError));
+      if (current()) setError(errorMsg(viewError));
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }
+  useEffect(() => watchNewDay((previous, today) => setServiceDate(d => (d === previous ? today : d))), []);
 
   return (
     <main style={{ maxWidth: 560 }}>

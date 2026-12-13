@@ -63,12 +63,35 @@ describe('Admin app', () => {
   });
 
   it('publishes with the chosen route', async () => {
-    const calls = api({ ...base, '/v1/routes': { routes: [morning] }, 'POST /v1/trips': () => ({ status: 201, body: { tripId: 't' } }), '/v1/trips?': { trips: [] } });
+    const calls = api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'k1', stopId: 'p' }, { studentId: 'k2', stopId: 'p' }] },
+      '/v1/crew': { crew: [{ userId: 'u-raju', name: 'Raju (driver)' }] },
+      'POST /v1/trips': () => ({ status: 201, body: { tripId: 't' } }), '/v1/trips?': { trips: [] } });
     render(<App />);
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Crew' }), await screen.findByRole('option', { name: 'Raju (driver)' }));
     await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Route' }), await screen.findByRole('option', { name: 'Morning A' }));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Students' }) as HTMLInputElement).value).toBe('k1, k2'));
     await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
     await screen.findByText(/Published trip/);
-    expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ routeId: 'r1' });
+    expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ routeId: 'r1', crewId: 'u-raju', studentIds: ['k1', 'k2'] });
+  });
+
+  it('a route with no students clears the student list instead of keeping the last one', async () => {
+    api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [] }, '/v1/trips?': { trips: [] } });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Route' }), await screen.findByRole('option', { name: 'Morning A' }));
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Students' }) as HTMLInputElement).value).toBe(''));
+  });
+
+  it('tabs move with the arrow keys', async () => {
+    api(base);
+    render(<App />);
+    const today = screen.getByRole('tab', { name: 'Today' });
+    today.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Routes' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement?.id).toBe('tab-routes');
+    await userEvent.keyboard('{End}');
+    expect(screen.getByRole('tab', { name: 'Invites' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('a refused publish says why, in the server\'s words after the translated line', async () => {
