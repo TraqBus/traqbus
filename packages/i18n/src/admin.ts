@@ -6,6 +6,12 @@ import { translatorFor, type Catalog, type Lang } from './index.ts';
 
 const en = {
   'app.title': 'Traqbus Admin',
+  'tab.region': 'Sections',
+  'tab.today': 'Today',
+  'tab.routes': 'Routes',
+  'tab.buses': 'Buses',
+  'tab.students': 'Students',
+  'tab.invites': 'Invites',
   'lang.label': 'Language',
   'school.label': 'School',
   'status.loading': 'Loading…',
@@ -303,6 +309,12 @@ export type AdminKey = keyof typeof en;
 
 const hi: Record<AdminKey, string> = {
   'app.title': 'Traqbus एडमिन',
+  'tab.region': 'विभाग',
+  'tab.today': 'आज',
+  'tab.routes': 'रूट',
+  'tab.buses': 'बसें',
+  'tab.students': 'छात्र',
+  'tab.invites': 'आमंत्रण',
   'lang.label': 'भाषा',
   'school.label': 'स्कूल',
   'status.loading': 'लोड हो रहा है…',
