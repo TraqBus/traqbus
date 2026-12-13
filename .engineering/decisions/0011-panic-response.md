@@ -99,7 +99,9 @@ Notes for later work:
 
 Open for the Head of Engineering:
 - Incident data has no retention or erasure path. The trigger blocks DELETE for every role,
-  including the owner. Decide a retention period for incident locations.
+  including the owner. Decide a retention period for incident locations. The location purge
+  ([retention.md](../releases/retention.md), #107) keeps the fixes and positions of an open
+  incident's trip or bus, and deletes them by the normal 90-day window once it is resolved.
 - A vehicle gets a new incident after 10 idle minutes, even if the older one is still open. The
   alternative is one unresolved incident per vehicle.
 - Crew contact data for the alert (new staff personal data), tracked in an issue.

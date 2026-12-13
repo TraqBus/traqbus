@@ -32,3 +32,7 @@ UPDATE trips t SET started_at = coalesce((
   SELECT min(o.created_at) FROM notification_outbox o
   WHERE o.school_id = t.school_id AND o.trip_id = t.id AND o.kind = 'trip_started'
 ), now()) WHERE t.status = 'active';
+
+-- Retention purge (#107) walks both location stores by receive time.
+CREATE INDEX location_fixes_received ON location_fixes (received_at);
+CREATE INDEX vehicle_positions_received ON vehicle_positions (received_at);
