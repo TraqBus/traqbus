@@ -3,5 +3,5 @@
   "private": true,
   "type": "module",
   "sideEffects": false,
-  "exports": { ".": "./src/index.ts", "./bearer": "./src/bearer.ts", "./fixture": "./src/fixture.ts", "./present": "./src/present.ts", "./boarding": "./src/boarding.ts" }
+  "exports": { ".": "./src/index.ts", "./bearer": "./src/bearer.ts", "./fixture": "./src/fixture.ts", "./present": "./src/present.ts", "./boarding": "./src/boarding.ts", "./compliance": "./src/compliance.ts" }
 }

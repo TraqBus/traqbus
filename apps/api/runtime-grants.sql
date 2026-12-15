@@ -53,3 +53,12 @@ GRANT SELECT, INSERT, DELETE ON invite_claim_failures TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE ON ingest_budgets TO traqbus_runtime;
 -- Set when a trip starts, so device health gives a new trip 10 minutes (#98).
 GRANT UPDATE (started_at) ON trips TO traqbus_runtime;
+-- Compliance profiles (ADR 0016): each save is a new revision; a trigger stops edits and deletes.
+GRANT SELECT, INSERT (school_id, vehicle_id, recorded_by, documents, driver, attendant) ON vehicle_compliance_versions TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, speed_limit_kmh) ON school_speed_limits TO traqbus_runtime;
+GRANT UPDATE (ended_at) ON trips TO traqbus_runtime;
+GRANT SELECT ON report_trip_windows TO traqbus_runtime;
+-- Trip audit log (ADR 0016, #100): written only by SECURITY DEFINER triggers on trips,
+-- attendance_events and panic_incidents. This role reads it and never inserts, updates or deletes.
+GRANT SELECT ON trip_audit_log TO traqbus_runtime;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON trip_audit_log FROM traqbus_runtime;

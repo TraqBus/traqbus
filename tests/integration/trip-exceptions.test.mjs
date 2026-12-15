@@ -335,4 +335,8 @@ test('two running phone trips cannot take the same replacement bus', async t => 
   const next = await w.publish({ vehicleId: 'bus1' });
   assert.equal((await w.call('crew', 'crew', 'POST', `/v1/trips/${next}/start`)).status, 409);
   assert.equal((await w.disp('POST', `/v1/trips/${trip}/reassign`, { locationSource: 'device' })).status, 409);
+  // A scheduled trip may be planned on a bus that is out on another run; only its start must wait.
+  assert.equal((await w.disp('POST', `/v1/trips/${next}/reassign`, { crewId: 'crew2' })).status, 200, 'crew change on a busy bus');
+  const later = await w.publish();
+  assert.equal((await w.disp('POST', `/v1/trips/${later}/reassign`, { vehicleId: 'bus1' })).status, 200, 'plan an afternoon trip on a bus still out');
 });

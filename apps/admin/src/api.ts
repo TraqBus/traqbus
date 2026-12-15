@@ -60,3 +60,13 @@ export const reportDelay = (id: Identity, tripId: string, minutes: number, note?
 export const reassignTrip = (id: Identity, tripId: string, change: Reassignment) => client.reassignTrip(id, tripId, change);
 export type { Reassignment } from '../../../packages/api-client/src/index.ts';
 import type { Reassignment } from '../../../packages/api-client/src/index.ts';
+// Compliance (ADR 0016).
+export const listCompliance = (id: Identity) => client.listCompliance(id);
+export const saveCompliance = (id: Identity, vehicleId: string, profile: ComplianceProfile) => client.saveCompliance(id, vehicleId, profile);
+export const setSpeedLimit = (id: Identity, speedLimitKmh: number) => client.setSpeedLimit(id, speedLimitKmh);
+export const vahanLookup = (id: Identity, vehicleId: string) => client.vahanLookup(id, vehicleId);
+export const verifyAuditLog = (id: Identity) => client.verifyAuditLog(id);
+export const complianceReport = (id: Identity, month: string) => client.complianceReport(id, month);
+export type { ChainReport, MonthlyReport, ReportVehicle, VahanRecord } from '../../../packages/api-client/src/compliance.ts';
+export type { ComplianceDocument, ComplianceProfile, DocumentKind, StaffRecord, VehicleProfile } from '../../../packages/api-client/src/compliance.ts';
+import type { ComplianceProfile } from '../../../packages/api-client/src/compliance.ts';

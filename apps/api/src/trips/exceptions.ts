@@ -167,7 +167,8 @@ export function tripExceptions(pool: Pool) {
         }
         let registration: string | null = null;
         if (after.vehicleId !== null) {
-          await requireAvailableBus(client, actor.schoolId, tripId, after.vehicleId);
+          // Only a running trip moving to another bus must find it free; a scheduled trip is checked at start.
+          if (trip.status === 'active' && after.vehicleId !== before.vehicleId) await requireAvailableBus(client, actor.schoolId, tripId, after.vehicleId);
           const vehicle = await client.query<{ registration: string; tracked: boolean }>(
             `SELECT v.registration, EXISTS (SELECT 1 FROM tracking_devices d WHERE d.school_id = v.school_id AND d.vehicle_id = v.id
                AND d.revoked_at IS NULL AND d.activated_at IS NOT NULL) AS tracked
