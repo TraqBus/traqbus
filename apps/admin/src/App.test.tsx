@@ -28,7 +28,7 @@ function api(routes: Record<string, Handler | unknown>) {
 const park = { id: 'p', name: 'Park Gate', lat: 28.61, lng: 77.2 };
 const school = { id: 's', name: 'School', lat: 28.62, lng: 77.21 };
 const morning = { id: 'r1', name: 'Morning A', version: 3, stops: [park, school] };
-const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] }, '/v1/incidents': { incidents: [], delayed: [] }, '/v1/invitations': { invitations: [] } };
+const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] }, '/v1/incidents': { incidents: [], delayed: [] }, '/v1/invitations': { invitations: [] }, '/v1/compliance': { vehicles: [], speedLimitKmh: 40 } };
 const inv = (over: Record<string, unknown>) => ({ id: 'i1', role: 'guardian', studentId: 'kid', rosterNumber: '7', phone: '+919876543210', name: null, status: 'pending',
   createdAt: '2026-12-12T05:00:00Z', createdBy: 'dispatcher-a', expiresAt: '2026-12-26T05:00:00Z', claimedAt: null, revokedAt: null, ...over });
 const bus = { id: 'v1', registration: 'DL01AB1234', devices: [] as unknown[] };
@@ -91,7 +91,7 @@ describe('Admin app', () => {
     expect(screen.getByRole('tab', { name: 'Routes' }).getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement?.id).toBe('tab-routes');
     await userEvent.keyboard('{End}');
-    expect(screen.getByRole('tab', { name: 'Invites' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Compliance' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('a refused publish says why, in the server\'s words after the translated line', async () => {

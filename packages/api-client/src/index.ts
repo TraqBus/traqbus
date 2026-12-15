@@ -3,6 +3,7 @@
 // identity provider (Clerk today; Zitadel, Keycloak or Better Auth later) means writing one
 // new adapter. Nothing else changes.
 import type { Lang } from '../../i18n/src/index.ts';
+import type { ChainReport, ComplianceProfile, MonthlyReport, SchoolProfiles, VahanRecord, VehicleProfile } from './compliance.ts';
 export type Role = 'dispatcher' | 'crew' | 'guardian';
 export type Session = { school: string; user: string; role: Role };
 export type TripStatus = 'scheduled' | 'active' | 'completed';
@@ -181,6 +182,16 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       json<StopAssignment>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'PUT', { stopId }),
     unassignStudent: (s: Session, routeId: string, studentId: string) =>
       json<{ studentId: string; stopId: null }>(s, `${route(routeId)}/assignments/${encodeURIComponent(studentId)}`, 'DELETE'),
+    // Compliance (dispatcher, ADR 0016). Each save is a new revision; clearing saves an empty one.
+    listCompliance: (s: Session) => json<SchoolProfiles>(s, '/v1/compliance'),
+    saveCompliance: async (s: Session, vehicleId: string, profile: ComplianceProfile) =>
+      (await json<{ vehicle: VehicleProfile }>(s, `/v1/compliance/vehicles/${encodeURIComponent(vehicleId)}`, 'PUT', profile)).vehicle,
+    setSpeedLimit: (s: Session, speedLimitKmh: number) => json<{ speedLimitKmh: number }>(s, '/v1/compliance/settings', 'PUT', { speedLimitKmh }),
+    // Read only: the dispatcher compares and saves. 501 when no provider is configured.
+    vahanLookup: async (s: Session, vehicleId: string) =>
+      (await json<{ record: VahanRecord | null }>(s, `/v1/compliance/vehicles/${encodeURIComponent(vehicleId)}/vahan`, 'POST')).record,
+    verifyAuditLog: (s: Session) => json<ChainReport>(s, '/v1/compliance/audit'),
+    complianceReport: (s: Session, month: string) => json<MonthlyReport>(s, `/v1/compliance/report?month=${encodeURIComponent(month)}`),
   };
 }
 

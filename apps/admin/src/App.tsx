@@ -8,6 +8,7 @@ import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
 import { InvitePanel } from './InvitePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
+import { CompliancePanel } from './CompliancePanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
 import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -42,10 +43,10 @@ function LangPicker() {
 
 export { localToday };
 
-export const TABS = ['today', 'routes', 'buses', 'students', 'invites'] as const;
+export const TABS = ['today', 'routes', 'buses', 'students', 'invites', 'compliance'] as const;
 export type Tab = typeof TABS[number];
 const TAB_LABEL: Record<Tab, AdminKey> = {
-  today: 'tab.today', routes: 'tab.routes', buses: 'tab.buses', students: 'tab.students', invites: 'tab.invites',
+  today: 'tab.today', routes: 'tab.routes', buses: 'tab.buses', students: 'tab.students', invites: 'tab.invites', compliance: 'tab.compliance',
 };
 
 function tabFromHash(): Tab {
@@ -293,6 +294,9 @@ export function App() {
       </div>
       <div role="tabpanel" id="panel-invites" aria-labelledby="tab-invites" className="panel" hidden={tab !== 'invites'}>
       <InvitePanel identity={identity} />
+      </div>
+      <div role="tabpanel" id="panel-compliance" aria-labelledby="tab-compliance" className="panel" hidden={tab !== 'compliance'}>
+      {identity.role === 'dispatcher' && <CompliancePanel identity={identity} />}
       </div>
     </main>
   );
