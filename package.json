@@ -20,7 +20,7 @@
     "verify:audit": "node scripts/verify-audit.mjs"
   },
   "dependencies": {
-    "jose": "^6.2.18",
+    "jose": "^6.3.1",
     "pg": "8.23.1"
   },
   "devDependencies": {
