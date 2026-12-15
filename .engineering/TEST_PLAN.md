@@ -11,7 +11,7 @@ What must be true, and the test that proves it. "Auto" means it runs in CI today
 | Client unit/component | vitest + jsdom | Auto per app | `cd apps/<app> && npm test` |
 | Contract | OpenAPI 3.1 (`apps/api/openapi.yaml`) | Manual, CI lint pending | issue |
 | Hosted smoke (real Clerk) | `scripts/smoke-staging-trip.mjs` | After staging flip | `npm run smoke:staging` |
-| E2E (three panels, browser) | Playwright | Pending | issue |
+| E2E (three panels, browser) | Playwright + fresh database | Local; CI job added, not yet run | `cd e2e && npm run test:e2e` |
 | Load | k6 against staging | Pending | issue |
 
 ## Behaviours to prove
@@ -51,11 +51,11 @@ is about 200 writes/s. Add guardian reads at peak (20k parents polling every 15 
 1,300 reads/s. Pass criteria: p95 under 300 ms, no errors, and the pool stays below
 saturation. The k6 scripts live in `tests/load/` (issue).
 
-## E2E (Playwright, pending)
+## E2E (Playwright)
 
 One script drives Admin publish, then Crew start with mocked geolocation, then Parent seeing
 fresh, then Crew end, then Parent seeing completed. It runs against a locally booted API and
-the three Vite dev servers.
+the three Vite dev servers. Lives in `e2e/`; see the README for how to run it.
 
 **Push notifications.** Start and end each write exactly one outbox event in the trip
 transaction, and a rolled-back transition writes none. Delivery reaches only active guardians
