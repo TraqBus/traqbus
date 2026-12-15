@@ -51,6 +51,10 @@ export const listInvitations = (id: Identity) => client.listInvitations(id);
 export const createInvitation = (id: Identity, invite: NewInvite) => client.createInvitation(id, invite);
 export const bulkInvitations = (id: Identity, options?: { studentIds?: string[]; replacePending?: boolean }) => client.bulkInvitations(id, options);
 export const revokeInvitation = (id: Identity, invitationId: string) => client.revokeInvitation(id, invitationId);
+export const listMembers = (id: Identity) => client.listMembers(id);
+export const removeMember = (id: Identity, userId: string, role: MemberRole, reason: string) => client.removeMember(id, userId, role, reason);
+export type { Member, MemberRole, Removal } from '../../../packages/api-client/src/index.ts';
+import type { MemberRole } from '../../../packages/api-client/src/index.ts';
 export type { Invitation, IssuedInvite, NewInvite } from '../../../packages/api-client/src/index.ts';
 import type { Resolution } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).

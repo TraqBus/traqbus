@@ -21,9 +21,9 @@ test('push notifications: token registration, transactional outbox, delivery and
   await setup.query(`
     INSERT INTO schools VALUES ('s1'), ('s2');
     INSERT INTO students (school_id, id, roster_number) VALUES ('s1','stu1','1'), ('s1','stu2','2'), ('s1','stu3','3'), ('s2','stuX','9');
-    INSERT INTO school_members (school_id, user_id, role, revoked_at) VALUES
-      ('s1','disp','dispatcher',NULL), ('s1','c1','crew',NULL), ('s1','g1','guardian',NULL),
-      ('s1','g2','guardian',now()), ('s1','g3','guardian',NULL), ('s2','gx','guardian',NULL);
+    INSERT INTO school_members (school_id, user_id, role, revoked_at, revoked_by, revoke_reason) VALUES
+      ('s1','disp','dispatcher',NULL,NULL,NULL), ('s1','c1','crew',NULL,NULL,NULL), ('s1','g1','guardian',NULL,NULL,NULL),
+      ('s1','g2','guardian',now(),'operator:test','test'), ('s1','g3','guardian',NULL,NULL,NULL), ('s2','gx','guardian',NULL,NULL,NULL);
     INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES
       ('s1','stu1','g1'), ('s1','stu2','g1'), ('s1','stu2','g2'), ('s1','stu3','g3'), ('s2','stuX','gx');
   `);

@@ -1,28 +1,58 @@
-# Remove a person's access (pilot runbook)
+# Remove a person's access
 
-Status: operator procedure until the school office app can do this itself. The public website
-promises that "we remove their access on the school's request and it stops working at once";
-this page is how that promise is kept.
+Status: the school office app does this now (People tab). The SQL below is an operator fallback
+only, for when the office cannot use the app, or for school office staff when no other dispatcher is
+left. The public website promises that "we remove their access on the school's request and it stops
+working at once"; this page is how that promise is kept.
 
 ## When
 
-The school asks us to remove a staff member, a crew member or a parent. For example, someone left,
-or their phone was lost. Write down who asked, when and for whom before you run anything.
+Someone left, or their phone was lost: a staff member, a crew member or a parent.
 
-## How it takes effect
+## In the school office app (the normal way)
 
-Every API request checks the membership: `school_members.revoked_at IS NULL`
-(apps/api/src/auth.ts, resolveActor and resolveIdentity). Setting `revoked_at` refuses the next
-request from that person; no session has to expire first. Other memberships the same person holds
-(another school, or another role) are untouched.
+1. Open the People tab. Find the person by name, roll number or phone.
+2. Press "Remove access", write the reason (it is kept in the record), press Next, then confirm.
+3. Read the message. It says how many waiting invites were cancelled and, for crew, how many of
+   their trips (running now, or scheduled for today or later) still need other crew. Put other crew
+   on those from the Today tab.
 
-## Steps
+A dispatcher cannot remove their own access. Removing someone already removed changes nothing.
+API: `GET /v1/members`, `POST /v1/members/{userId}/{role}/remove` with `{ "reason": "..." }`
+(apps/api/src/members/members.ts, apps/api/openapi.yaml).
 
-1. Find the membership. Use the school id, and the user id from the school office app or from
-   `identities`:
+## What removal does
+
+In one transaction:
+
+- Sets `school_members.revoked_at`, `revoked_by` (the dispatcher's user id) and `revoke_reason`
+  for exactly that school, person and role. Every API request checks the membership
+  (`revoked_at IS NULL`, apps/api/src/auth.ts, resolveActor and resolveIdentity), so their next
+  request is refused (401); no session has to expire first. Other memberships the same person holds
+  (another school, or another role) are untouched.
+- Cancels waiting invitations they could use to let themselves back in (ADR 0014): for a parent, any
+  sent to a phone they used an invite from; for crew, crew invites under the same name (names are not
+  unique, so a namesake's code may be cancelled too; the office makes a new one). A removed
+  dispatcher's own codes stop working with them (the school office list shows them as cancelled);
+  if parents have not used printed slips from them yet, another dispatcher reissues them with
+  "replace pending".
+- Stops pushes from this school already queued for them. New pushes already skip removed people.
+  Their push tokens stay, since a token belongs to the person, who may still be in another school.
+- Leaves crew trips as they are and reports the open ones (see above). A crew member in the middle
+  of a trip loses access to it; phone GPS for that trip stops.
+
+Guardian links are kept, so the record shows which children they were linked to. Re-inviting a
+removed parent drops the links to every other child (ADR 0014).
+
+## Operator fallback (SQL)
+
+Write down who asked, when and for whom before you run anything. Every revocation must say who and
+why (migration 022 refuses it otherwise).
+
+1. Find the membership:
 
    ```sql
-   SELECT school_id, user_id, role, revoked_at
+   SELECT school_id, user_id, role, display_name, revoked_at
    FROM school_members
    WHERE school_id = '<school>' AND user_id = '<user>';
    ```
@@ -31,19 +61,16 @@ request from that person; no session has to expire first. Other memberships the 
 
    ```sql
    BEGIN;
-   UPDATE school_members SET revoked_at = now()
+   UPDATE school_members
+   SET revoked_at = now(), revoked_by = 'operator:<your name>', revoke_reason = '<what the school said>'
    WHERE school_id = '<school>' AND user_id = '<user>' AND role = '<dispatcher|crew|guardian>'
      AND revoked_at IS NULL;
    -- expect: UPDATE 1
    COMMIT;
    ```
 
-3. For a lost phone where the person should lose all access everywhere, also disable the sign-in
-   identity: `UPDATE identities SET disabled_at = now() WHERE user_id = '<user>';`
-
-4. Cancel the person's pending invitations, or they could let themselves back in with one
-   (ADR 0014). For a parent, by their phone. For crew, list them first and cancel by id, since
-   names are not unique:
+3. Cancel the person's waiting invitations. For a parent, by their phone. For crew, list them first
+   and cancel by id, since names are not unique:
 
    ```sql
    SELECT id, role, name, phone, created_at FROM invitations
@@ -53,26 +80,36 @@ request from that person; no session has to expire first. Other memberships the 
    WHERE school_id = '<school>' AND id IN ('<id>', ...) AND claimed_at IS NULL AND revoked_at IS NULL;
    ```
 
-   Removing a dispatcher cancels the codes they made (the school office list shows them as
-   cancelled). If they had printed slips that parents have not used yet, another dispatcher reissues
-   them: bulk invite with "replace pending".
+4. Stop queued pushes from this school:
 
-5. Check: a request made with that person's token now gets 401. From the apps, they see a "signed
-   out" or "no access" screen on their next action.
+   ```sql
+   UPDATE notification_deliveries d SET status = 'expired', last_error = 'recipient removed from school'
+   FROM notification_outbox o
+   WHERE d.outbox_id = o.id AND o.school_id = '<school>' AND d.user_id = '<user>' AND d.status = 'pending';
+   ```
 
-6. Tell the school it is done, with the time.
+## Lost phone, all access everywhere (operator only)
+
+Removal is per school and role. Where the person should lose all access everywhere, also detach the
+sign-in identity: `UPDATE identities SET disabled_at = now() WHERE user_id = '<user>';`. A new
+invitation does not undo this.
+
+## Check
+
+A request made with that person's token now gets 401. From the apps, they see a "signed out" or
+"no access" screen on their next action. Tell the school it is done, with the time.
 
 ## Undo
 
 Prefer a new invitation from the school office: it restores the membership with only the invited
-child linked (links to other children are dropped then, and each needs its own invite). For staff
+child linked (links to other children are dropped then, and each needs its own invite). The last
+removal's `revoked_by` and `revoke_reason` stay on the row until the next removal. For staff
 (dispatchers) only an operator can restore: `UPDATE school_members SET revoked_at = NULL WHERE ...`
-for the same row. Do the same for
-`identities.disabled_at` if you set it.
+for the same row. Do the same for `identities.disabled_at` if you set it.
 
 ## Gaps
 
-- Nobody has run this against staging yet. Run it once there before the pilot.
+- Not yet run against staging. Run it once there before the pilot.
+- Only the latest removal of a membership is recorded on the row, not a full history.
 - A crew member who is in the middle of a trip loses access to it. Remove crew between trips where
   possible.
-- Self-service removal in the school office app is planned work.

@@ -68,6 +68,16 @@ export type Invitation = {
 };
 export type IssuedInvite = { invitation: Invitation; code: string };
 export type NewInvite = { role: 'guardian'; studentId: string; phone: string; name?: string } | { role: 'crew'; name: string };
+// People with access to a school, and removing it (dispatcher; .engineering/releases/remove-access.md).
+export type MemberRole = 'dispatcher' | 'crew' | 'guardian';
+export type Member = {
+  userId: string; role: MemberRole; name: string | null; you: boolean; rosterNumbers: string[]; phones: string[];
+  status: 'active' | 'removed'; removedAt: string | null; removedBy: string | null; removeReason: string | null;
+};
+export type Removal = {
+  member: Member; removed: boolean; cancelledInvitations: number;
+  openTrips: { tripId: string; serviceDate: string; status: 'scheduled' | 'active' }[];
+};
 export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries';
 export type ClaimResult = { schoolId: string; role: 'guardian' | 'crew'; studentId: string | null };
 
@@ -185,6 +195,9 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     createInvitation: (s: Session, invite: NewInvite) => json<IssuedInvite>(s, '/v1/invitations', 'POST', invite),
     bulkInvitations: async (s: Session, options: { studentIds?: string[]; replacePending?: boolean } = {}) =>
       (await json<{ invites: IssuedInvite[] }>(s, '/v1/invitations/bulk', 'POST', options)).invites,
+    listMembers: async (s: Session) => (await json<{ members: Member[] }>(s, '/v1/members')).members,
+    removeMember: (s: Session, userId: string, role: MemberRole, reason: string) =>
+      json<Removal>(s, `/v1/members/${encodeURIComponent(userId)}/${role}/remove`, 'POST', { reason }),
     revokeInvitation: async (s: Session, id: string) =>
       (await json<{ invitation: Invitation }>(s, `/v1/invitations/${encodeURIComponent(id)}/revoke`, 'POST')).invitation,
     getAlertPreferences: (s: Session) => json<AlertPreferences>(s, '/v1/alert-preferences'),

@@ -1324,6 +1324,77 @@ paths:
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+  /v1/members:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listMembers
+      summary: People with access to the school, active and removed (dispatcher)
+      description: Dispatchers, crew and parents of this school. Active people first, then removed ones, newest removal first. At most 5000.
+      responses:
+        '200':
+          description: The members.
+          content:
+            application/json:
+              schema: { type: object, required: [members], properties: { members: { type: array, items: { $ref: '#/components/schemas/Member' } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+  /v1/members/{userId}/{role}/remove:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: userId, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,100}$' } }
+    - { name: role, in: path, required: true, schema: { type: string, enum: [dispatcher, crew, guardian] } }
+    post:
+      operationId: removeMember
+      summary: Remove a person's access to the school in one role (dispatcher)
+      description: >-
+        Their next request in this school and role is refused (401). Other roles and schools are not
+        changed. In the same transaction, cancels pending invitations they could use to come back
+        (a parent's: invites to a phone they claimed one with; crew: crew invites under the same name)
+        and stops pushes from this school already queued for them. Crew trips are not changed; open
+        trips (active, or scheduled for today or later) are returned so the office can put other crew on
+        them. Who removed them and the reason are kept. Removing someone already removed changes
+        nothing and returns removed false. A dispatcher cannot remove themselves (409). Another
+        school's member, or a role the person does not hold, is 404. Restoring a parent or crew member is
+        a new invitation; restoring a dispatcher is an operator task.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1, maxLength: 200 } } }
+      responses:
+        '200':
+          description: The member after removal, and what else was done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [member, removed, cancelledInvitations, openTrips]
+                properties:
+                  member: { $ref: '#/components/schemas/Member' }
+                  removed: { type: boolean, description: false when they were already removed }
+                  cancelledInvitations: { type: integer, minimum: 0 }
+                  openTrips:
+                    type: array
+                    items:
+                      type: object
+                      required: [tripId, serviceDate, status]
+                      properties:
+                        tripId: { type: string, format: uuid }
+                        serviceDate: { type: string, format: date }
+                        status: { type: string, enum: [scheduled, active] }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
   /v1/invitations/bulk:
     parameters:
     - $ref: '#/components/parameters/School'
@@ -1770,6 +1841,20 @@ components:
         lastPressAt: { type: string, format: date-time }
         presses: { type: integer, minimum: 1 }
         acknowledgedAt: { type: string, format: date-time, nullable: true, description: When the school office acknowledged it. }
+    Member:
+      type: object
+      required: [userId, role, name, you, rosterNumbers, phones, status, removedAt, removedBy, removeReason]
+      properties:
+        userId: { type: string }
+        role: { type: string, enum: [dispatcher, crew, guardian] }
+        name: { type: [string, 'null'], description: The name the school gave them, if any }
+        you: { type: boolean, description: True for the dispatcher asking. They cannot remove themselves. }
+        rosterNumbers: { type: array, items: { type: string }, description: Parents only, the roll numbers of linked students }
+        phones: { type: array, items: { type: string }, description: Parents only, the phones their used invites were sent to }
+        status: { type: string, enum: [active, removed] }
+        removedAt: { type: [string, 'null'], format: date-time }
+        removedBy: { type: [string, 'null'], description: User id of the dispatcher, or operator:<name>. Null for removals made before this was recorded. }
+        removeReason: { type: [string, 'null'] }
     Invitation:
       type: object
       description: An invitation (ADR 0014). status is derived; the code is never included.

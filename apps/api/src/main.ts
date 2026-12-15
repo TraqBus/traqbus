@@ -10,6 +10,7 @@ import { expoNotifier, logNotifier } from './notifications/expo.ts';
 import { deviceIngestHttp, deviceStore } from './devices/ingest.ts';
 import { fixtureAuthenticate, fixtureClaimant, fixtureIdentify, membershipsFor, oidcAuthenticate, oidcClaimant, oidcIdentify, type Authenticate, type Claimant, type Identify } from './auth.ts';
 import { INVITATIONS_PATH, invitationHttp, invitationStore } from './invitations/invitations.ts';
+import { MEMBERS_PATH, memberHttp, memberStore } from './members/members.ts';
 import { respond } from './trips/http.ts';
 import { routeHttp, routeStore } from './routes/routes.ts';
 import { fleetHttp, fleetStore } from './devices/fleet.ts';
@@ -94,6 +95,7 @@ export function buildServer(env: Env) {
   const codeKey = env.INVITE_CODE_KEY || (env.AUTH_MODE === 'fixture' ? 'fixture-only-invite-code-key-not-a-secret' : '');
   if (!codeKey) throw new Error('INVITE_CODE_KEY is required (at least 32 random characters)');
   const invitations = invitationHttp(invitationStore(pool, codeKey), authenticate, claimant, reportError);
+  const members = memberHttp(memberStore(pool), authenticate, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
@@ -118,6 +120,7 @@ export function buildServer(env: Env) {
     if (path === '/v1/roster/import') return roster(request);
     if (INCIDENTS_PATH.test(path)) return incidents(request);
     if (INVITATIONS_PATH.test(path)) return invitations(request);
+    if (MEMBERS_PATH.test(path)) return members(request);
     if (COMPLIANCE_PATH.test(path)) return compliance(request);
     // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
     if (path === '/v1/me') {

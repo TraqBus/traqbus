@@ -143,7 +143,7 @@ test('revocation: a guardian already watching a live trip loses it on the next r
   // The school removes the mother mid-trip. Her still-valid token gets nothing on the next poll,
   // and the bus keeps moving for the father.
   const { rows: [{ user_id: mumId }] } = await setup.query("SELECT user_id FROM identities WHERE subject = 'user_mum'");
-  await setup.query("UPDATE school_members SET revoked_at = now() WHERE school_id = 's1' AND user_id = $1 AND role = 'guardian'", [mumId]);
+  await setup.query("UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE school_id = 's1' AND user_id = $1 AND role = 'guardian'", [mumId]);
   assert.equal((await fix()).status, 200);
   assert.equal((await mum('GET', view)).status, 401);
   assert.equal((await mum('GET', `/v1/trips?serviceDate=${DAY}`)).status, 401);

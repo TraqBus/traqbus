@@ -14,7 +14,7 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
   await setup.query(`INSERT INTO schools VALUES ('s1');
     INSERT INTO school_members (school_id, user_id, role) VALUES
       ('s1','acct-1','dispatcher'), ('s1','acct-2','crew'), ('s1','acct-3','guardian'), ('s1','acct-3','crew');
-    UPDATE school_members SET revoked_at = now() WHERE user_id = 'acct-2';
+    UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE user_id = 'acct-2';
     INSERT INTO identities (issuer, subject, user_id) VALUES
       ('https://idp.test','acct-1','acct-1'), ('https://idp.test','user_2abcClerk','acct-3'),
       ('https://other-idp.test','acct-1','acct-1')`);

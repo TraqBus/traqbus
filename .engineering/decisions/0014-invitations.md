@@ -65,7 +65,7 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 
 ## Not done yet (#134)
 
-- The admin detach/disable screen. For now, use the runbook.
+- Detaching a login everywhere (identities.disabled_at) from the school office. Removing a person from one school is in the People tab ([remove-access.md](../releases/remove-access.md)); detaching stays an operator step.
 - Accepting two issuers side by side during a provider switch.
 - The screens: the school office "Invite" panel, and "Enter your invite code" in the parent and crew apps.
 

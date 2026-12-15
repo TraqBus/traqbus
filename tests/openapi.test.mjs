@@ -15,7 +15,7 @@ test('openapi.yaml parses, every $ref resolves, and every routed path is documen
     '/v1/routes', '/v1/routes/{routeId}', '/v1/routes/{routeId}/assignments', '/v1/routes/{routeId}/assignments/{studentId}', '/v1/alert-preferences',
     '/v1/vehicles', '/v1/vehicles/{vehicleId}', '/v1/vehicles/{vehicleId}/devices', '/v1/vehicles/{vehicleId}/devices/{deviceId}/revoke', '/v1/trips/{tripId}/attendance', '/v1/roster/import',
     '/v1/trips/repeat', '/v1/trips/{tripId}/cancel', '/v1/trips/{tripId}/delay', '/v1/trips/{tripId}/reassign',
-    '/v1/compliance', '/v1/compliance/settings', '/v1/compliance/vehicles/{vehicleId}', '/v1/compliance/report', '/v1/compliance/vehicles/{vehicleId}/vahan', '/v1/compliance/audit', '/v1/compliance/audit/export']) {
+    '/v1/compliance', '/v1/compliance/settings', '/v1/compliance/vehicles/{vehicleId}', '/v1/compliance/report', '/v1/compliance/vehicles/{vehicleId}/vahan', '/v1/compliance/audit', '/v1/compliance/audit/export', '/v1/members', '/v1/members/{userId}/{role}/remove']) {
     assert.ok(doc.paths[path], 'documented: ' + path);
   }
   // Sections appear once (a bad text edit once pasted a second copy of components into paths).
