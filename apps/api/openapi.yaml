@@ -1684,7 +1684,7 @@ components:
         schoolId: { type: string }
         month: { type: string }
         monthEnd: { type: string, format: date }
-        speedLimitKmh: { type: integer }
+        speedLimitKmh: { type: integer, description: Limit in force at month end. Each reading is judged against the limit in force when it was taken. }
         generatedAt: { type: string, format: date-time }
         tripsWithoutBus: { type: integer, description: Trips run in the month with no bus chosen; not in any row. }
         vehicles:

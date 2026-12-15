@@ -207,6 +207,38 @@ test('monthly speeds and distances reset between trips and India days', async t 
   assert.equal(bus.distanceKm, 0.2);
 });
 
+test('over-speed: limit in force at each reading, gaps end a stretch, an unended trip stops at its day end', async t => {
+  const { pool, setup } = await school(t);
+  const device = '861234567890124';
+  await setup.query(`INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at)
+      VALUES ($1,'s1','bus1','ais140',$2,now())`, [device, 'a'.repeat(64)]);
+  // Noon in India on a November day, as epoch ms.
+  const noon = day => Date.parse(`2026-11-${String(day).padStart(2, '0')}T06:30:00Z`);
+  const trip = async (day, ended = true) => setup.query(`INSERT INTO trips (school_id, id, service_date, crew_id, vehicle_id, location_source,
+      status, capture_session, final_sequence, started_at, ended_at)
+      VALUES ('s1',gen_random_uuid(),$1,'crew','bus1','device',$2,gen_random_uuid(),$3,$4,$5)`,
+    [`2026-11-${String(day).padStart(2, '0')}`, ended ? 'completed' : 'active', ended ? 0 : null, new Date(noon(day) - 60_000), ended ? new Date(noon(day) + 3_600_000) : null]);
+  const read = async (at, kmh, i) => setup.query(`INSERT INTO vehicle_positions (device_id, school_id, vehicle_id, captured_at, latitude, longitude, speed_kmh)
+      VALUES ($1,'s1','bus1',$2,$3,77.2,$4)`, [device, at, 28 + i * 0.0001, kmh]);
+  let i = 0;
+  // 10 Nov, limit 40: 50 km/h for 10 s counts.
+  await trip(10);
+  for (const s of [0, 5, 10]) await read(noon(10) + s * 1000, 50, i++);
+  // The limit becomes 60 on 15 Nov: the same 50 km/h no longer counts.
+  await setup.query(`INSERT INTO school_speed_limits (school_id, recorded_at, speed_limit_kmh) VALUES ('s1','2026-11-15T00:00:00Z',60)`);
+  await trip(16);
+  for (const s of [0, 5, 10]) await read(noon(16) + s * 1000, 50, i++);
+  // 70 km/h twice, 3 minutes apart with nothing between: not one stretch.
+  await trip(17);
+  for (const s of [0, 180]) await read(noon(17) + s * 1000, 70, i++);
+  // A trip left running on 20 Nov: next day's readings are not its.
+  await trip(20, false);
+  for (const s of [0, 5, 10]) await read(noon(21) + s * 1000, 90, i++);
+  const report = await reportStore(pool).monthly({ schoolId: 's1', role: 'dispatcher', userId: 'disp' }, '2026-11');
+  const bus = report.vehicles.find(v => v.vehicleId === 'bus1');
+  assert.deepEqual([bus.overSpeedEvents, bus.maxSpeedKmh], [1, 70]);
+});
+
 test('VAHAN lookup: hidden with the manual provider, read-only with a live one', async t => {
   const { setup, pool } = await school(t);
   const auth = fixtureAuthenticate(pool);
