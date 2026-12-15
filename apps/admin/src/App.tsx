@@ -30,7 +30,7 @@ const STATUS_TONE: Record<TripRow['status'], string> = { scheduled: 'info', acti
 function formatDate(date: string, lang: Lang): string {
   const [y, m, d] = date.split('-').map(Number);
   if (!y || !m || !d) return date;
-  return new Date(y, m - 1, d).toLocaleDateString(locale(lang), { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(y, m - 1, d).toLocaleDateString(locale(lang), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 // The header language choice, with native names so each reader finds their own.
