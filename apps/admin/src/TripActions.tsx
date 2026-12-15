@@ -141,7 +141,7 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
               {(scheduled || !trip.vehicleId) && <option disabled={!scheduled} value="">{t('actions.noBus')}</option>}
               {trip.vehicleId && !vehicles?.some(v => v.id === trip.vehicleId) && <option value={trip.vehicleId}>{trip.vehicleRegistration || trip.registration || trip.vehicleId}</option>}
               {vehicles?.filter(v => trip.status !== 'active' || !v.activeTripId || v.activeTripId === trip.tripId || v.id === trip.vehicleId)
-                .map(v => <option key={v.id} value={v.id} disabled={!!v.activeTripId && v.activeTripId !== trip.tripId}>{v.registration}</option>)}
+                .map(v => <option key={v.id} value={v.id} disabled={trip.status === 'active' && !!v.activeTripId && v.activeTripId !== trip.tripId}>{v.registration}</option>)}
             </select>
           </label>{' '}
           <button type="submit" disabled={busy || (!scheduled && !vehicles)}>{t(busy ? 'actions.working' : 'actions.save')}</button>{' '}
