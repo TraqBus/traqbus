@@ -26,6 +26,8 @@ The five business modules are deferred. Maintain their [future boundaries](../FU
 - Run k6 against isolated staging with agreed thresholds for bell-time load and reconnect bursts. Capture results against the [workload model](../SCALE.md).
 - Rehearse deployment, restore and rollback. Verify privacy/access gates, signing/distribution, observable health, and owned support. Track review and distribution dependencies up front.
 
+Status of each item: [release evidence ledger and go/no-go](release-evidence.md).
+
 [First build contract](../TRIP_SLICE.md) · [Topology ballot](../decisions/0002-product-topology.md) · [Design workflow](../DESIGN.md)
 
 ## Panic alerts: what the pilot school must be told (ADR 0011)
