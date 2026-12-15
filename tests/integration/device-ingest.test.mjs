@@ -107,14 +107,6 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
     assert.equal('sequence' in body.latest, false, 'device positions carry no phone sequence');
   });
 
-  await t.test('a phone trip on the same vehicle ignores device positions', async () => {
-    const plan = { tripId: T_PHONE, crewId: 'c1', studentIds: ['stu1'], serviceDate: date, vehicleId: 'v1' };
-    assert.equal((await call('disp', 'dispatcher', '/v1/trips', 'POST', plan)).status, 201);
-    assert.equal((await call('c1', 'crew', '/v1/trips/' + T_PHONE + '/start', 'POST')).status, 200);
-    assert.deepEqual((await call('g1', 'guardian', '/v1/trips/' + T_PHONE + '/students/stu1')).body,
-      { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
-  });
-
   await t.test('a late-uploaded old reading is never shown as fresh', async () => {
     assert.equal((await push('dev3', 'secret-3', { positions: [at(-10 * 60_000)] })).status, 200);
     const plan = { tripId: T_OLD, crewId: 'c1', studentIds: ['stu1'], serviceDate: date, vehicleId: 'v3', locationSource: 'device' };
@@ -137,4 +129,12 @@ test('hardware ingestion: device auth, idempotent batches, source-declared snaps
       { captureSession: start.body.captureSession, finalSequence: 0 });
     assert.deepEqual(end, { status: 200, body: { status: 'completed' } });
   });
+  await t.test('a phone trip on the same vehicle ignores device positions', async () => {
+    const plan = { tripId: T_PHONE, crewId: 'c1', studentIds: ['stu1'], serviceDate: date, vehicleId: 'v1' };
+    assert.equal((await call('disp', 'dispatcher', '/v1/trips', 'POST', plan)).status, 201);
+    assert.equal((await call('c1', 'crew', '/v1/trips/' + T_PHONE + '/start', 'POST')).status, 200);
+    assert.deepEqual((await call('g1', 'guardian', '/v1/trips/' + T_PHONE + '/students/stu1')).body,
+      { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
+  });
+
 });

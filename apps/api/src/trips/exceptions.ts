@@ -1,5 +1,5 @@
 // Trip exceptions (#67, #120, ADR 0015). A dispatcher cancels a scheduled trip, swaps its bus or
-// crew before it starts, and the dispatcher or the trip's crew reports a delay. Each change locks
+// crew before it starts or replaces the bus during phone tracking, and the dispatcher or the trip's crew reports a delay. Each change locks
 // the trip row, writes an append-only audit row and queues a guardian push in the same
 // transaction. Absence stays a manual crew mark (ADR 0012); nothing here, and nothing driven by
 // GPS, marks a child absent.
@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Authenticate } from '../auth.ts';
 import type { SchoolActor } from './trip.ts';
-import { TripProblem, type LocationSource } from './postgres.ts';
+import { TripProblem, requireAvailableBus, type LocationSource } from './postgres.ts';
 import { readBody, respond } from './http.ts';
 import { isId, isUuid } from './validation.ts';
 
@@ -17,11 +17,11 @@ export const DELAY_MAX = 120;
 export const DELAY_NOTE_MAX = 140;
 export const CANCEL_REASON_MAX = 200;
 // At most one delay push per trip in this window; a newer report replaces a held one.
-export const DELAY_PUSH_GAP_MS = 10 * 60_000;
+export const EXCEPTION_PUSH_GAP_MS = 10 * 60_000;
 
 type Status = 'scheduled' | 'active' | 'completed' | 'cancelled';
 type Locked = {
-  status: Status; crew_id: string; vehicle_id: string | null; location_source: LocationSource;
+  today: boolean; status: Status; crew_id: string; vehicle_id: string | null; location_source: LocationSource;
   delay_minutes: number | null; delay_note: string | null; delay_reported_at: Date | null;
   cancel_reason: string | null; cancelled_at: Date | null;
 };
@@ -52,7 +52,7 @@ export function tripExceptions(pool: Pool) {
   async function lockTrip(client: PoolClient, actor: SchoolActor, tripId: string): Promise<Locked> {
     const { rows } = await client.query<Locked>(
       `SELECT t.status, t.crew_id, t.vehicle_id, t.location_source, t.delay_minutes, t.delay_note, t.delay_reported_at,
-              t.cancel_reason, t.cancelled_at
+              t.cancel_reason, t.cancelled_at, t.service_date = (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AS today
        FROM trips t
        JOIN school_members m ON m.school_id = t.school_id AND m.user_id = $3 AND m.role = $4 AND m.revoked_at IS NULL
        WHERE t.school_id = $1 AND t.id = $2 AND ($4 = 'dispatcher' OR ($4 = 'crew' AND t.crew_id = $3))
@@ -68,6 +68,28 @@ export function tripExceptions(pool: Pool) {
       `INSERT INTO trip_exception_events (school_id, trip_id, kind, actor_id, actor_role, before, after)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [actor.schoolId, tripId, kind, actor.userId, actor.role, JSON.stringify(before), JSON.stringify(after)]);
+  }
+
+  async function queueLatest(client: PoolClient, schoolId: string, tripId: string, kind: 'trip_changed' | 'trip_delayed',
+    payload: Record<string, unknown>) {
+    const held = await client.query<{ id: string; payload: Record<string, unknown> }>(
+      `SELECT id, payload FROM notification_outbox
+       WHERE school_id = $1 AND trip_id = $2 AND kind = $3 AND fanned_out_at IS NULL
+       ORDER BY id DESC LIMIT 1 FOR UPDATE`, [schoolId, tripId, kind]);
+    if (held.rows[0]) {
+      const previous = held.rows[0].payload;
+      const merged = kind === 'trip_changed'
+        ? { ...previous, ...payload, crewChanged: previous.crewChanged === true || payload.crewChanged === true }
+        : payload;
+      await client.query('UPDATE notification_outbox SET payload = $2 WHERE id = $1', [held.rows[0].id, merged]);
+      return;
+    }
+    await client.query(
+      `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload, not_before)
+       SELECT $1::text, $2::uuid, $3::text, $4, $5, (SELECT max(fanned_out_at) + make_interval(secs => $6)
+          FROM notification_outbox WHERE school_id = $1 AND trip_id = $2 AND kind = $3
+          HAVING max(fanned_out_at) + make_interval(secs => $6) > now())`,
+      [schoolId, tripId, kind, `${kind}:${tripId}:${randomUUID()}`, payload, EXCEPTION_PUSH_GAP_MS / 1000]);
   }
 
   function requireDispatcher(actor: SchoolActor) {
@@ -97,52 +119,33 @@ export function tripExceptions(pool: Pool) {
       });
     },
 
-    // Advisory: the trip keeps running as planned. The latest report wins. A push is held so a trip
-    // sends at most one delay push per DELAY_PUSH_GAP_MS; a newer report rewrites the held push.
+    // A clear or delay replaces the previous report and its pending notification.
     async delay(actor: SchoolActor, tripId: string, minutes: number, note: string | null) {
       if (actor.role !== 'dispatcher' && actor.role !== 'crew') throw new TripProblem(403, 'Action not allowed');
       return transaction(async client => {
         const trip = await lockTrip(client, actor, tripId);
         if (trip.status === 'cancelled') throw new TripProblem(409, 'Trip was cancelled');
         if (trip.status === 'completed') throw new TripProblem(409, 'Trip already completed');
-        const { rows: [row] } = await client.query<{ delay_reported_at: Date }>(
-          `UPDATE trips SET delay_minutes = $3, delay_note = $4, delay_reported_at = now(), delay_reported_by = $5
+        if (!trip.today) throw new TripProblem(409, "Delay can only be reported on today's trips");
+        if (minutes === 0 && trip.delay_minutes === null) return { tripId, status: trip.status, delay: null };
+        const { rows: [row] } = await client.query<{ delay_reported_at: Date | null }>(
+          `UPDATE trips SET delay_minutes = $3, delay_note = $4, delay_reported_at = CASE WHEN $3::integer IS NULL THEN NULL ELSE now() END, delay_reported_by = $5
            WHERE school_id = $1 AND id = $2 RETURNING delay_reported_at`,
-          [actor.schoolId, tripId, minutes, note, actor.userId]);
+          [actor.schoolId, tripId, minutes || null, minutes ? note : null, minutes ? actor.userId : null]);
         await audit(client, actor, tripId, 'delayed',
           { minutes: trip.delay_minutes, note: trip.delay_note, reportedAt: iso(trip.delay_reported_at) },
-          { minutes, note, reportedAt: iso(row.delay_reported_at) });
+          { minutes: minutes || null, note: minutes ? note : null, reportedAt: iso(row.delay_reported_at) });
 
-        // The push carries the minutes only; the note stays with the school (ADR 0015).
-        const payload = JSON.stringify({ minutes });
-        const held = await client.query<{ id: string }>(
-          `SELECT id FROM notification_outbox
-           WHERE school_id = $1 AND trip_id = $2 AND kind = 'trip_delayed' AND fanned_out_at IS NULL
-           ORDER BY id DESC LIMIT 1 FOR UPDATE`, [actor.schoolId, tripId]);
-        if (held.rows[0]) {
-          await client.query('UPDATE notification_outbox SET payload = $2 WHERE id = $1', [held.rows[0].id, payload]);
-        } else {
-          await client.query(
-            `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload, not_before)
-             SELECT $1, $2, 'trip_delayed', $3, $4,
-                    (SELECT max(coalesce(o.not_before, o.created_at)) + make_interval(secs => $5)
-                     FROM notification_outbox o WHERE o.school_id = $1 AND o.trip_id = $2 AND o.kind = 'trip_delayed'
-                     HAVING max(coalesce(o.not_before, o.created_at)) + make_interval(secs => $5) > now())`,
-            [actor.schoolId, tripId, `trip_delayed:${tripId}:${randomUUID()}`, payload, DELAY_PUSH_GAP_MS / 1000]);
-        }
-        return { tripId, status: trip.status, delay: { minutes, note, reportedAt: iso(row.delay_reported_at) as string } satisfies Delay };
+        await queueLatest(client, actor.schoolId, tripId, 'trip_delayed', { minutes });
+        return { tripId, status: trip.status, delay: row.delay_reported_at ? { minutes, note, reportedAt: row.delay_reported_at.toISOString() } : null };
       });
     },
 
-    // A replacement bus or crew, before the trip starts. A running trip is refused: a mid-trip
-    // swap needs a capture handover that is not designed yet (ADR 0015, open question).
+    // A running phone trip keeps its existing crew and capture session during a bus swap.
     async reassign(actor: SchoolActor, tripId: string, change: Reassign) {
       requireDispatcher(actor);
       return transaction(async client => {
         const trip = await lockTrip(client, actor, tripId);
-        if (trip.status === 'active') {
-          throw new TripProblem(409, 'Trip is running. A bus or crew change during a trip is not supported yet; end the trip and publish a new one.');
-        }
         if (trip.status === 'completed') throw new TripProblem(409, 'Trip already completed');
         if (trip.status === 'cancelled') throw new TripProblem(409, 'Trip was cancelled');
         const before: Assignment = { crewId: trip.crew_id, vehicleId: trip.vehicle_id, locationSource: trip.location_source };
@@ -151,6 +154,10 @@ export function tripExceptions(pool: Pool) {
           vehicleId: change.vehicleId === undefined ? before.vehicleId : change.vehicleId,
           locationSource: change.locationSource ?? before.locationSource,
         };
+        if (trip.status === 'active' && (before.locationSource !== 'phone' || after.locationSource !== 'phone' ||
+            after.crewId !== before.crewId || !after.vehicleId)) {
+          throw new TripProblem(409, 'A running trip can only change its bus while the same crew phone keeps tracking');
+        }
         if (after.locationSource === 'device' && after.vehicleId === null) throw new TripProblem(400, 'A bus GPS unit trip needs a bus');
         if (after.crewId !== before.crewId) {
           const crew = await client.query(
@@ -160,6 +167,7 @@ export function tripExceptions(pool: Pool) {
         }
         let registration: string | null = null;
         if (after.vehicleId !== null) {
+          await requireAvailableBus(client, actor.schoolId, tripId, after.vehicleId);
           const vehicle = await client.query<{ registration: string; tracked: boolean }>(
             `SELECT v.registration, EXISTS (SELECT 1 FROM tracking_devices d WHERE d.school_id = v.school_id AND d.vehicle_id = v.id
                AND d.revoked_at IS NULL AND d.activated_at IS NOT NULL) AS tracked
@@ -178,11 +186,9 @@ export function tripExceptions(pool: Pool) {
           [actor.schoolId, tripId, after.crewId, after.vehicleId, after.locationSource]);
         await audit(client, actor, tripId, 'reassigned', before, { ...after, registration });
         // Guardians hear about a new bus (by registration) or new crew; a source switch alone is internal.
-        if (crewChanged || (busChanged && registration !== null)) {
-          await client.query(
-            `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload) VALUES ($1, $2, 'trip_changed', $3, $4)`,
-            [actor.schoolId, tripId, `trip_changed:${tripId}:${randomUUID()}`,
-              JSON.stringify({ crewChanged, ...(busChanged && registration !== null ? { registration } : {}) })]);
+        if (crewChanged || busChanged) {
+          await queueLatest(client, actor.schoolId, tripId, 'trip_changed',
+            { crewChanged, ...(busChanged ? { registration } : {}) });
         }
         return { tripId, status: trip.status, ...after, registration, changed: true };
       });
@@ -204,8 +210,8 @@ export function tripExceptionHttp(store: TripExceptions, authenticate: Authentic
       if (action === 'delay') {
         if (actor.role !== 'dispatcher' && actor.role !== 'crew') return respond(403, { error: 'Action not allowed' });
         const { minutes, note } = await readBody(request);
-        if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < DELAY_MIN || minutes > DELAY_MAX) {
-          throw new TripProblem(400, `Minutes must be a whole number from ${DELAY_MIN} to ${DELAY_MAX}`);
+        if (typeof minutes !== 'number' || !Number.isInteger(minutes) || (minutes !== 0 && minutes < DELAY_MIN) || minutes > DELAY_MAX) {
+          throw new TripProblem(400, `Use zero to clear the delay or a whole number from ${DELAY_MIN} to ${DELAY_MAX}`);
         }
         if (note !== undefined && note !== null && (typeof note !== 'string' || note.trim().length > DELAY_NOTE_MAX)) {
           throw new TripProblem(400, `Note must be text of at most ${DELAY_NOTE_MAX} characters`);

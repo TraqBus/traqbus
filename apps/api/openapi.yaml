@@ -309,7 +309,7 @@ paths:
     post:
       operationId: reportTripDelay
       summary: Report that a trip is running late (dispatcher or the trip's crew, ADR 0015)
-      description: Advisory only; the trip runs as planned. Allowed while scheduled or active. The latest report
+      description: Advisory only; the trip runs as planned. Allowed for scheduled or active trips on their India service day. Zero minutes clears a delay. The latest report
         replaces the previous one. Guardians get a trip_delayed push with the minutes (never the note); a trip sends at
         most one delay push per 10 minutes, and a newer report replaces a push still waiting. Writes an audit row.
       parameters:
@@ -328,7 +328,7 @@ paths:
               type: object
               required: [minutes]
               properties:
-                minutes: { type: integer, minimum: 5, maximum: 120 }
+                minutes: { oneOf: [{ const: 0 }, { type: integer, minimum: 5, maximum: 120 }] }
                 note: { type: string, maxLength: 140, description: Optional; kept for the school, not sent to parents. }
       responses:
         '200':
@@ -342,7 +342,7 @@ paths:
                   tripId: { $ref: '#/components/schemas/Uuid' }
                   status: { type: string, enum: [scheduled, active] }
                   delay:
-                    type: object
+                    type: [object, 'null']
                     required: [minutes, note, reportedAt]
                     properties:
                       minutes: { type: integer }
@@ -365,10 +365,10 @@ paths:
   /v1/trips/{tripId}/reassign:
     post:
       operationId: reassignTrip
-      summary: Swap the bus or crew on a scheduled trip (dispatcher, #120, ADR 0015)
+      summary: Swap a bus or crew assignment (dispatcher, #120, ADR 0015)
       description: Give at least one of crewId, vehicleId (null removes the bus) and locationSource. The crew must be
         an active crew member of the school; the bus must belong to the school, and a device-sourced trip needs a bus
-        with an active GPS unit. A running trip is refused with 409 (mid-trip swaps are not supported yet). Guardians
+        with an active GPS unit. A running phone-tracked trip may change to another bus while keeping its crew and source. A busy bus returns 409. Guardians
         get a trip_changed push for a new bus or new crew. An unchanged request writes nothing (changed false).
       parameters:
       - $ref: '#/components/parameters/School'
@@ -399,7 +399,7 @@ paths:
                 required: [tripId, status, crewId, vehicleId, locationSource, registration, changed]
                 properties:
                   tripId: { $ref: '#/components/schemas/Uuid' }
-                  status: { type: string, enum: [scheduled] }
+                  status: { type: string, enum: [scheduled, active] }
                   crewId: { type: string }
                   vehicleId: { type: [string, 'null'] }
                   registration: { type: [string, 'null'] }
@@ -1509,10 +1509,11 @@ components:
         silentOnTrip: { type: string, format: uuid, nullable: true, description: "Device health (#98). The running trip on this bus when this active unit has sent nothing for over 10 minutes and the trip has run at least that long. Null otherwise." }
     Vehicle:
       type: object
-      required: [id, registration, devices]
+      required: [id, registration, activeTripId, devices]
       properties:
         id: { type: string }
         registration: { type: string }
+        activeTripId: { type: [string, 'null'], format: uuid }
         devices: { type: array, items: { $ref: '#/components/schemas/FleetDevice' } }
     DevicePositions:
       type: object
@@ -1750,7 +1751,7 @@ components:
         properties:
           delay:
             description: A reported delay while the trip is scheduled or active, or null (ADR 0015). Advisory; the note stays with the school.
-            oneOf: [{ type: 'null' }, { type: object, required: [minutes, reportedAt], properties: { minutes: { type: integer, minimum: 5, maximum: 120 }, reportedAt: { type: string, format: date-time } } }]
+            oneOf: [{ type: 'null' }, { type: object, required: [minutes, reportedAt], properties: { minutes: { oneOf: [{ const: 0 }, { type: integer, minimum: 5, maximum: 120 }] }, reportedAt: { type: string, format: date-time } } }]
           attendance:
             description: The child's latest boarding mark on this trip, or null when unmarked (ADR 0012).
             oneOf: [{ type: 'null' }, { type: object, required: [state, at], properties: { state: { type: string, enum: [boarded, dropped, absent] }, at: { type: integer } } }]

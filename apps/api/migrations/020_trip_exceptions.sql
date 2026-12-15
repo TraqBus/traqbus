@@ -64,3 +64,5 @@ BEGIN
 END $$;
 CREATE TRIGGER trip_exception_events_append_only BEFORE UPDATE OR DELETE ON trip_exception_events
   FOR EACH ROW EXECUTE FUNCTION trip_exception_events_append_only();
+CREATE TRIGGER trip_exception_events_no_truncate BEFORE TRUNCATE ON trip_exception_events
+  FOR EACH STATEMENT EXECUTE FUNCTION trip_exception_events_append_only();

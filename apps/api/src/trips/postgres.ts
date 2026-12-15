@@ -5,7 +5,7 @@ import { sameFix, type Fix, type SchoolActor } from './trip.ts';
 
 type Status = 'scheduled' | 'active' | 'completed' | 'cancelled';
 export type LocationSource = 'phone' | 'device';
-type TripRow = { status: Status; capture_session: string | null; final_sequence: string | null };
+type TripRow = { vehicle_id: string | null; status: Status; capture_session: string | null; final_sequence: string | null };
 type FixRow = {
   sequence: string;
   latitude: number;
@@ -40,6 +40,15 @@ export class TripProblem extends Error {
     super(message);
     this.status = status;
   }
+}
+
+// Starts and swaps lock the destination vehicle before reading its occupancy.
+export async function requireAvailableBus(client: PoolClient, schoolId: string, tripId: string, vehicleId: string) {
+  await client.query('SELECT id FROM vehicles WHERE school_id = $1 AND id = $2 FOR NO KEY UPDATE', [schoolId, vehicleId]);
+  const busy = await client.query(
+    "SELECT 1 FROM trips WHERE school_id = $1 AND vehicle_id = $2 AND id <> $3 AND status = 'active' LIMIT 1",
+    [schoolId, vehicleId, tripId]);
+  if (busy.rowCount) throw new TripProblem(409, 'Bus is already on another running trip');
 }
 
 export function postgresTrips(pool: Pool) {
@@ -80,7 +89,7 @@ export function postgresTrips(pool: Pool) {
   async function assignedTrip(client: PoolClient, actor: SchoolActor, tripId: string) {
     requireRole(actor, 'crew');
     const { rows } = await client.query<TripRow>(
-      `SELECT t.status, t.capture_session, t.final_sequence
+      `SELECT t.status, t.capture_session, t.final_sequence, t.vehicle_id
        FROM trips t JOIN school_members member
          ON (member.school_id, member.user_id, member.role) = (t.school_id, t.crew_id, t.crew_role)
        WHERE t.school_id = $1 AND t.id = $2 AND t.crew_id = $3
@@ -249,6 +258,7 @@ export function postgresTrips(pool: Pool) {
           if (trip.status === 'cancelled') throw new TripProblem(409, 'Trip was cancelled');
           const captureSession = trip.capture_session ?? randomUUID();
           if (trip.status === 'scheduled') {
+            if (trip.vehicle_id) await requireAvailableBus(client, actor.schoolId, tripId, trip.vehicle_id);
             await client.query(
               "UPDATE trips SET status = 'active', started_at = now(), capture_session = $3 WHERE school_id = $1 AND id = $2",
               [actor.schoolId, tripId, captureSession],

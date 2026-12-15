@@ -10,7 +10,7 @@ import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 import { runtimeSchema } from '../helpers/runtime-schema.mjs';
 
-const DAY = '2026-12-15';
+const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 async function world(t) {
   const { setup, pool } = await runtimeSchema(t);
@@ -222,7 +222,7 @@ test('reassign: dispatcher, scheduled only, validated, guardians told, audited',
   assert.equal(same.body.changed, false, 'no change: nothing written');
 
   assert.deepEqual((await w.outbox(trip)).map(r => [r.kind, r.payload]),
-    [['trip_changed', { crewChanged: false, registration: 'RJ14PB0001' }], ['trip_changed', { crewChanged: true }]]);
+    [['trip_changed', { crewChanged: true, registration: 'RJ14PB0001' }]]);
   const audit = await w.events(trip);
   assert.deepEqual(audit.map(e => [e.kind, e.before, e.after]), [
     ['reassigned', { crewId: 'crew', vehicleId: null, locationSource: 'phone' }, { crewId: 'crew', vehicleId: 'bus1', locationSource: 'device', registration: 'RJ14PB0001' }],
@@ -231,7 +231,7 @@ test('reassign: dispatcher, scheduled only, validated, guardians told, audited',
 
   await w.dispatch();
   const changed = w.sent.filter(m => m.to === 'tok-a' && m.data.kind === 'trip_changed').map(m => m.title);
-  assert.deepEqual(changed, ['Bus changed to RJ14PB0001', 'New driver or attendant for this trip']);
+  assert.deepEqual(changed, ['Bus changed to RJ14PB0001']);
 
   assert.equal((await call('crew', 'crew', 'POST', `/v1/trips/${trip}/start`)).status, 404, 'old crew');
   assert.deepEqual((await call('crew', 'crew', 'GET', `/v1/trips?serviceDate=${DAY}`)).body.trips, []);
@@ -252,13 +252,14 @@ test('audit trail is append-only for the runtime role and the owner', async t =>
   await assert.rejects(w.pool.query('DELETE FROM trip_exception_events'), /permission denied/);
   await assert.rejects(w.setup.query("UPDATE trip_exception_events SET after = '{}'"), /append-only/);
   await assert.rejects(w.setup.query('DELETE FROM trip_exception_events'), /append-only/);
+  await assert.rejects(w.setup.query('TRUNCATE trip_exception_events'), /append-only/);
   assert.equal((await w.events(trip)).length, 1);
   // The runtime role cannot set a cancelled status without the cancel fields.
   await assert.rejects(w.pool.query("UPDATE trips SET status = 'cancelled' WHERE id = $1", [trip]), /trips_cancelled_check/);
 });
 
 test('copy for exception pushes in English and Hindi', () => {
-  assert.deepEqual(copyFor('trip_cancelled', {}), { title: 'Bus trip cancelled', body: 'The school has cancelled this trip. Please make other arrangements.' });
+  assert.deepEqual(copyFor('trip_cancelled', {}), { title: 'Bus trip cancelled', body: 'The school has cancelled this trip. Please call the school office if you need help.' });
   assert.equal(copyFor('trip_delayed', { minutes: 15 }).title, 'Bus is running about 15 min late');
   assert.equal(copyFor('trip_delayed', { minutes: 15 }, 0, 'hi').title, 'बस करीब 15 मिनट देर से चल रही है');
   assert.equal(copyFor('trip_changed', { registration: 'RJ14', crewChanged: true }).body, 'The driver or attendant has changed too.');
@@ -289,4 +290,49 @@ test('GPS never marks a child absent', async t => {
   assert.equal(rows[0].n, 0, 'no attendance event of any kind was created');
   const snap = (await w.call('gA', 'guardian', 'GET', `/v1/trips/${trip}/students/kidA`)).body;
   assert.equal(snap.attendance, null);
+});
+
+test('cancel racing start commits one transition and its notification', async t => {
+  const w = await world(t);
+  const trip = await w.publish();
+  const [cancel, start] = await Promise.all([
+    w.disp('POST', `/v1/trips/${trip}/cancel`, { reason: 'School closed' }),
+    w.call('crew', 'crew', 'POST', `/v1/trips/${trip}/start`),
+  ]);
+  assert.deepEqual([cancel.status, start.status].sort(), [200, 409]);
+  const cancelled = cancel.status === 200;
+  assert.deepEqual((await w.outbox(trip)).map(row => row.kind), [cancelled ? 'trip_cancelled' : 'trip_started']);
+  assert.equal((await w.events(trip)).length, cancelled ? 1 : 0);
+});
+
+test('delay clears to on time, coalesces its notification, and requires today in India', async t => {
+  const w = await world(t);
+  const future = await w.publish({ serviceDate: '2099-01-01' });
+  assert.equal((await w.disp('POST', `/v1/trips/${future}/delay`, { minutes: 5 })).status, 409);
+  const trip = await w.publish();
+  const path = `/v1/trips/${trip}/delay`;
+  await w.disp('POST', path, { minutes: 10 });
+  const clear = await w.call('crew', 'crew', 'POST', path, { minutes: 0 });
+  assert.equal(clear.status, 200);
+  assert.equal(clear.body.delay, null);
+  await w.disp('POST', path, { minutes: 0 });
+  assert.deepEqual((await w.events(trip)).map(e => e.after.minutes), [10, null]);
+  assert.deepEqual((await w.outbox(trip)).map(e => e.payload), [{ minutes: 0 }]);
+  await w.dispatch();
+  assert.deepEqual(w.sent.map(m => m.title), ['Bus is back on time', 'Bus is back on time']);
+});
+
+test('two running phone trips cannot take the same replacement bus', async t => {
+  const w = await world(t);
+  const trips = [await w.publish(), await w.publish({ crewId: 'crew2' })];
+  const starts = await Promise.all(trips.map((id, i) => w.call(i ? 'crew2' : 'crew', 'crew', 'POST', `/v1/trips/${id}/start`)));
+  const swaps = await Promise.all(trips.map(id => w.disp('POST', `/v1/trips/${id}/reassign`, { vehicleId: 'bus1' })));
+  assert.deepEqual(swaps.map(r => r.status).sort(), [200, 409]);
+  const winner = swaps.findIndex(r => r.status === 200);
+  const trip = trips[winner];
+  const startedAgain = await w.call(winner ? 'crew2' : 'crew', 'crew', 'POST', `/v1/trips/${trip}/start`);
+  assert.equal(startedAgain.body.captureSession, starts[winner].body.captureSession);
+  const next = await w.publish({ vehicleId: 'bus1' });
+  assert.equal((await w.call('crew', 'crew', 'POST', `/v1/trips/${next}/start`)).status, 409);
+  assert.equal((await w.disp('POST', `/v1/trips/${trip}/reassign`, { locationSource: 'device' })).status, 409);
 });

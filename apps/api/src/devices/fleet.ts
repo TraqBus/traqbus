@@ -19,7 +19,7 @@ export type FleetDevice = {
   id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null; silentOnTrip: string | null;
 };
 export const SILENT_MINUTES = 10;
-export type Vehicle = { id: string; registration: string; devices: FleetDevice[] };
+export type Vehicle = { id: string; registration: string; activeTripId: string | null; devices: FleetDevice[] };
 
 const KINDS = new Set<DeviceKind>(['ais140', 'vendor_feed', 'other']);
 const IMEI = /^\d{15}$/;
@@ -35,8 +35,10 @@ export function fleetStore(pool: Pool) {
   return {
     async list(actor: SchoolActor): Promise<Vehicle[]> {
       requireDispatcher(actor);
-      const { rows } = await pool.query<{ id: string; registration: string; devices: FleetDevice[] }>(
+      const { rows } = await pool.query<Vehicle>(
         `SELECT v.id, v.registration,
+                (SELECT t.id FROM trips t WHERE t.school_id = v.school_id AND t.vehicle_id = v.id
+                 AND t.status = 'active' ORDER BY t.id LIMIT 1) AS "activeTripId",
                 coalesce(json_agg(json_build_object('id', d.id, 'kind', d.kind, 'activatedAt', d.activated_at,
                   'revokedAt', d.revoked_at, 'lastSeenAt', d.last_seen_at,
                   'silentOnTrip', CASE WHEN d.revoked_at IS NULL AND d.activated_at IS NOT NULL
@@ -48,7 +50,7 @@ export function fleetStore(pool: Pool) {
          FROM vehicles v
          LEFT JOIN tracking_devices d ON d.school_id = v.school_id AND d.vehicle_id = v.id
          WHERE v.school_id = $1
-         GROUP BY v.id, v.registration
+         GROUP BY v.school_id, v.id, v.registration
          ORDER BY v.registration COLLATE "C"`,
         [actor.schoolId, SILENT_MINUTES],
       );

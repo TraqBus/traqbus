@@ -30,11 +30,13 @@ export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs =
   if (kind === 'trip_cancelled') return { title: t('push.cancelled'), body: t('push.cancelledBody') };
   if (kind === 'trip_delayed') {
     const n = typeof data.minutes === 'number' ? data.minutes : null;
+    if (n === 0) return { title: t('push.onTime'), body: t('push.tapLive') };
     return n === null ? { title: t('push.late'), body: t('push.tapLive') } : { title: t('push.lateBy', { n }), body: t('push.lateBody') };
   }
   if (kind === 'trip_changed') {
     const bus = typeof data.registration === 'string' && data.registration ? data.registration : null;
     if (bus) return { title: t('push.busChanged', { bus }), body: t(data.crewChanged === true ? 'push.crewChangedToo' : 'push.changedBody') };
+    if (data.registration === null) return { title: t('push.busRemoved'), body: t(data.crewChanged === true ? 'push.crewChangedToo' : 'push.changedBody') };
     return { title: t('push.crewChanged'), body: t('push.changedBody') };
   }
   if (kind === 'student_boarded' || kind === 'student_dropped') {
@@ -139,7 +141,8 @@ async function fanOut(pool: Pool): Promise<number> {
          JOIN push_tokens p ON p.user_id = g.guardian_id
          WHERE ts.school_id = $2 AND ts.trip_id = $3
            AND ($4 NOT IN ('trip_delayed', 'trip_changed') OR EXISTS (SELECT 1 FROM trips t
-             WHERE t.school_id = ts.school_id AND t.id = ts.trip_id AND t.status IN ('scheduled', 'active')))
+             WHERE t.school_id = ts.school_id AND t.id = ts.trip_id AND t.status IN ('scheduled', 'active')
+               AND ($4 <> 'trip_delayed' OR t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date)))
          GROUP BY p.token, p.user_id
          ON CONFLICT (outbox_id, token) DO NOTHING`,
         [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), JSON.stringify(extra)],
