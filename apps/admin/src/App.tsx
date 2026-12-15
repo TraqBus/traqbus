@@ -2,7 +2,8 @@ import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
-import { listAssignments, listCrew, listRoster, listTrips, publishTrip, type CrewMember, type Identity, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
+import { listAssignments, listCrew, listRoster, listTrips, publishTrip, repeatTrips, type CrewMember, type Identity, type RepeatResult, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
+import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
@@ -29,7 +30,7 @@ const STATUS_TONE: Record<TripRow['status'], string> = { scheduled: 'info', acti
 function formatDate(date: string, lang: Lang): string {
   const [y, m, d] = date.split('-').map(Number);
   if (!y || !m || !d) return date;
-  return new Date(y, m - 1, d).toLocaleDateString(locale(lang), { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(y, m - 1, d).toLocaleDateString(locale(lang), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 // The header language choice, with native names so each reader finds their own.
@@ -65,6 +66,11 @@ export function App() {
   const activeSchool = useActiveSchool();
   const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '', role: 'dispatcher' } : { school: 'school-a', user: 'dispatcher-a', role: 'dispatcher' });
   const [serviceDate, setServiceDate] = useState(schoolToday);
+  const [plannedStart, setPlannedStart] = useState('');
+  const [repeatNote, setRepeatNote] = useState<Msg[]>([]);
+  const [repeating, setRepeating] = useState(false);
+  const [pendingCopy, setPendingCopy] = useState<RepeatResult | null>(null);
+  const repeatSeq = useRef(0);
   const [crewId, setCrewId] = useState(import.meta.env.DEV ? 'crew-a' : '');
   const [studentIds, setStudentIds] = useState(import.meta.env.DEV ? 'student-a' : '');
   const [tab, setTabState] = useState<Tab>(tabFromHash);
@@ -142,6 +148,7 @@ export function App() {
     try {
       const students = studentIds.split(',').map(s => s.trim()).filter(Boolean);
       const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students, ...(routeId ? { routeId } : {}),
+        ...(plannedStart ? { plannedStart } : {}),
         ...(source === 'device' ? { locationSource: 'device' as const, vehicleId } : {}) });
       published = result.status === 201 || result.status === 200;
       if (result.status === 201) setMessage(msg('publish.done', { id: result.body.tripId ?? '' }));
@@ -163,7 +170,39 @@ export function App() {
   }
 
   // The board follows the chosen date, so the office sees today without pressing Refresh.
-  useEffect(() => { setTrips(null); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTrips(null); setRepeatNote([]); setPendingCopy(null); repeatSeq.current++; setRepeating(false); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Copy the last school day's trips onto the chosen date. First a preview the clerk confirms
+  // (source day, count, trips already there); repeating twice copies nothing new. A reply for a
+  // date the clerk has since left is dropped.
+  async function onRepeat(confirm: boolean) {
+    const mine = ++repeatSeq.current;
+    setRepeating(true);
+    setRepeatNote([]);
+    setError(null);
+    try {
+      const r = await repeatTrips(identity, serviceDate, !confirm);
+      if (mine !== repeatSeq.current) return;
+      const skipped = r.skipped.filter(s => s.reason !== 'alreadyRepeated').length;
+      const skippedNote = skipped ? [msg('board.repeatSkipped', { n: skipped })] : [];
+      if (r.fromDate === null || (!confirm && r.created === 0)) {
+        setPendingCopy(null);
+        setRepeatNote(r.fromDate === null ? [msg('board.repeatNone')] : [msg('board.repeated', { n: 0, date: formatDate(r.fromDate, lang) }), ...skippedNote]);
+      } else if (!confirm) {
+        setPendingCopy(r);
+      } else {
+        setPendingCopy(null);
+        setRepeatNote([msg('board.repeated', { n: r.created, date: formatDate(r.fromDate, lang) }), ...skippedNote]);
+        await loadBoard();
+      }
+    } catch (repeatError) {
+      if (mine !== repeatSeq.current) return;
+      setPendingCopy(null);
+      setError(repeatError instanceof ApiError && repeatError.status === 409 ? msg('board.repeatPast') : errorMsg(repeatError));
+    } finally {
+      if (mine === repeatSeq.current) setRepeating(false);
+    }
+  }
 
   // Only the latest board request may write: an older date's late reply is dropped.
   const boardLoad = useRef(0);
@@ -216,6 +255,7 @@ export function App() {
         <h2>{t('publish.title')}</h2>
         <form onSubmit={onPublish}>
           <label>{t('publish.date')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} required /></label>{' '}
+          <label>{t('publish.time')} <input type="time" value={plannedStart} onChange={e => setPlannedStart(e.target.value)} /></label>{' '}
           <label>{t('publish.route')}{' '}
             <select value={routeId} onChange={e => { void chooseRoute(e.target.value); }}>
               <option value="">{t('publish.noRoute')}</option>
@@ -257,17 +297,28 @@ export function App() {
 
       <section aria-label={t('board.region')}>
         <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}{' '}
-          <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>
+          <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>{' '}
+          {!pendingCopy && <button type="button" onClick={() => onRepeat(false)} disabled={repeating}>{t(repeating ? 'board.repeating' : 'board.repeat')}</button>}
         </h2>
+        {pendingCopy && pendingCopy.fromDate && (
+          <div role="group" aria-label={t('board.repeat')} className="field-row">
+            <p style={{ margin: '4px 0' }}>{t('board.repeatAsk', { n: pendingCopy.created, from: formatDate(pendingCopy.fromDate, lang), date: formatDate(serviceDate, lang) })}
+              {pendingCopy.existing > 0 && <> <strong>{t('board.repeatExisting', { n: pendingCopy.existing })}</strong></>}</p>
+            <button type="button" className="primary" onClick={() => onRepeat(true)} disabled={repeating}>{t(repeating ? 'board.repeating' : 'board.repeatYes')}</button>{' '}
+            <button type="button" onClick={() => setPendingCopy(null)} disabled={repeating}>{t('board.repeatBack')}</button>
+          </div>
+        )}
+        <p role="status" className="muted" style={{ margin: '4px 0' }}>{repeatNote.map(m => show(t, m)).join(' ')}</p>
         <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
         {trips && trips.length === 0 && <p>{t('board.empty')}</p>}
         {trips && trips.length > 0 && (
           <table aria-labelledby="board-heading">
             <caption style={{ textAlign: 'left' }}>{t('board.caption')}</caption>
-            <thead><tr><th>{t('board.trip')}</th><th>{t('publish.crew')}</th><th>{t('board.bus')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th><th>{t('actions.col')}</th></tr></thead>
+            <thead><tr><th>{t('board.time')}</th><th>{t('board.trip')}</th><th>{t('publish.crew')}</th><th>{t('board.bus')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th><th>{t('actions.col')}</th></tr></thead>
             <tbody>
               {trips.map(trip => (
                 <tr key={trip.tripId}>
+                  <td>{trip.plannedStart ?? '-'}</td>
                   <td>{trip.routeName ? <>{trip.routeName} <small className="muted">{trip.tripId.slice(0, 8)}</small></> : trip.tripId.slice(0, 8)}</td>
                   <td>{trip.crewName ?? '-'}</td>
                   <td>{trip.vehicleRegistration ?? t('board.phone')}</td>

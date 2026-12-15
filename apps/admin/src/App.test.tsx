@@ -62,6 +62,31 @@ describe('Admin app', () => {
     expect(screen.getByRole('cell', { name: '3' })).toBeTruthy();
   });
 
+  it('sends the start time and copies the last school day onto the board', async () => {
+    let copied = false;
+    const calls = api({ ...base,
+      'POST /v1/trips/repeat': (init?: RequestInit) => {
+        const preview = JSON.parse(String(init?.body)).preview;
+        if (!preview) copied = true;
+        return { body: { fromDate: '2026-12-14', created: 2, existing: 1, skipped: [{ tripId: 'x', reason: 'crewUnavailable' }, { tripId: 'y', reason: 'alreadyRepeated' }] } };
+      },
+      'POST /v1/trips': () => ({ status: 201, body: { tripId: 't' } }),
+      '/v1/trips?': () => ({ body: { trips: copied ? [{ tripId: 'c1', status: 'scheduled', studentIds: [], plannedStart: '07:10', routeName: 'Morning A' }] : [] } }) });
+    render(<App />);
+    await userEvent.type(screen.getByLabelText('Start time'), '07:10');
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await screen.findByText(/Published trip/);
+    expect(calls.find(c => c.method === 'POST' && c.url.endsWith('/v1/trips'))?.body).toMatchObject({ plannedStart: '07:10' });
+    await userEvent.click(screen.getByRole('button', { name: 'Copy trips from the last school day' }));
+    expect(await screen.findByText(/Copy 2 trips from .* Parents will see them/)).toBeTruthy();
+    expect(screen.getByText('This date already has 1 trips.')).toBeTruthy();
+    expect(copied).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Copy trips' }));
+    expect(await screen.findByText(/2 trips copied from .*1 not copied/)).toBeTruthy();
+    expect(copied).toBe(true);
+    expect(await screen.findByRole('cell', { name: '07:10' })).toBeTruthy();
+  });
+
   it('publishes with the chosen route', async () => {
     const calls = api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'k1', stopId: 'p' }, { studentId: 'k2', stopId: 'p' }] },
       '/v1/crew': { crew: [{ userId: 'u-raju', name: 'Raju (driver)' }] },
