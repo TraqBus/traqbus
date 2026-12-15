@@ -27,7 +27,7 @@ API: `GET /v1/members`, `POST /v1/members/{userId}/{role}/remove` with `{ "reaso
 
 "Undo removal" in the People tab, for 24 hours after a removal made in the office (by any
 dispatcher of the school). It clears the removal and records who restored it (`restored_at`,
-`restored_by`). Guardian links and push tokens were kept, so access comes back as it was.
+`restored_by`) and keeps both changes in `member_access_events`. Guardian links and push tokens were kept, so access comes back as it was.
 Invitations the removal cancelled stay cancelled. After 24 hours, or for a removal an operator made,
 send a new invite instead.
 
@@ -78,6 +78,8 @@ why (migration 022 refuses it otherwise).
    WHERE school_id = '<school>' AND user_id = '<user>' AND role = '<dispatcher|crew|guardian>'
      AND revoked_at IS NULL;
    -- expect: UPDATE 1
+   INSERT INTO member_access_events (school_id, user_id, role, kind, actor, reason)
+   VALUES ('<school>', '<user>', '<role>', 'remove', 'operator:<your name>', '<what the school said>');
    COMMIT;
    ```
 
@@ -137,7 +139,8 @@ for the same row. Do the same for `identities.disabled_at` if you set it.
 ## Gaps
 
 - Not yet run against staging. Run it once there before the pilot.
-- Only the latest removal and the latest undo of a membership are recorded on the row, not a full
-  history. An undo clears the removal's who and why.
+- The row holds only the current state (an undo clears the removal's who and why there); the full
+  history of removals and undos is in the append-only `member_access_events` table. Operator SQL
+  changes are in it only if the operator adds the row (step 2).
 - A crew member who is in the middle of a trip loses access to it. Remove crew between trips where
   possible.

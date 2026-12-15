@@ -62,6 +62,7 @@ describe('PeoplePanel', () => {
     expect(dialog.textContent).toContain('Remove access for +919876543210 (Parent)?');
     expect(dialog.textContent).toContain('Phones: +919876543210');
     expect(dialog.textContent).toContain('Children (roll numbers): A-1, A-2');
+    expect(dialog.textContent).toContain('a lost phone that is still signed in can work again');
     // Back keeps the reason.
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect((screen.getByLabelText(/Reason/) as HTMLInputElement).value).toBe('Phone lost');
@@ -105,10 +106,14 @@ describe('PeoplePanel', () => {
     expect(screen.getByRole('alertdialog')).toBeTruthy();
   });
 
-  it('undoes a recent removal', async () => {
+  it('undoes a recent removal after a confirm that warns against it for a lost phone', async () => {
     const calls = stub({ status: 200, body: { member: {}, restored: true } });
+    const ask = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     shown();
     await userEvent.click(await screen.findByRole('button', { name: 'Undo removal for Suresh' }));
+    expect(ask.mock.calls[0][0]).toContain('Do not undo for a lost phone');
+    expect(calls).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo removal for Suresh' }));
     expect(calls).toEqual([{ url: '/v1/members/old/crew/restore', method: 'POST', body: undefined }]);
     expect((await screen.findByRole('status')).textContent).toContain('Access is back for Suresh.');
   });

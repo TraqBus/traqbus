@@ -157,7 +157,7 @@ test('remove access: listing, the next read refused, audit, clean-ups and idempo
 });
 
 test('remove access: undo within a day brings back full access, audited', async t => {
-  const { setup, as, disp, today } = await setupAll(t);
+  const { setup, pool, as, disp, today } = await setupAll(t);
   const tripsToday = `/v1/trips?serviceDate=${today}`;
   const listedMum = async () => (await disp('GET', '/v1/members')).body.members.find(m => m.userId === 'mum' && m.role === 'guardian');
 
@@ -181,6 +181,16 @@ test('remove access: undo within a day brings back full access, audited', async 
   assert.deepEqual((await listedMum()).rosterNumbers, ['A-1', 'A-2']);
   assert.equal((await setup.query("SELECT 1 FROM push_tokens WHERE user_id = 'mum'")).rowCount, 1);
   assert.equal((await restore(disp, 'mum', 'guardian')).body.restored, false, 'idempotent');
+  // The row holds the current state; the history keeps both changes with who and why.
+  const { rows: history } = await setup.query(
+    "SELECT kind, actor, reason, at IS NOT NULL AS dated FROM member_access_events WHERE school_id = 's1' AND user_id = 'mum' AND role = 'guardian' ORDER BY id");
+  assert.deepEqual(history, [
+    { kind: 'remove', actor: 'disp', reason: 'Wrong person', dated: true },
+    { kind: 'restore', actor: 'disp_b', reason: null, dated: true },
+  ], 'no-op calls add nothing');
+  await assert.rejects(pool.query("UPDATE member_access_events SET reason = 'x'"), /permission denied|append-only/);
+  await assert.rejects(pool.query('DELETE FROM member_access_events'), /permission denied|append-only/);
+  await assert.rejects(setup.query('DELETE FROM member_access_events'), /append-only/, 'not even the owner');
 
   // Older than a day, or removed by an operator: a new invite is the way back.
   await remove(disp, 'crew2', 'crew', 'Left');
@@ -201,6 +211,7 @@ test('remove access: two removals of one person at once make one change and one 
   const { rows: [row] } = await setup.query("SELECT revoked_by, revoke_reason FROM school_members WHERE school_id = 's1' AND user_id = 'mum' AND role = 'guardian'");
   assert.deepEqual([row.revoked_by, row.revoke_reason], [winner.removedBy, winner.removeReason]);
   assert.equal((await setup.query("SELECT count(*)::int AS n FROM invitations WHERE revoked_at IS NOT NULL")).rows[0].n, 1, 'cancelled once');
+  assert.equal((await setup.query("SELECT count(*)::int AS n FROM member_access_events WHERE kind = 'remove'")).rows[0].n, 1, 'one history row');
 });
 
 // Lost phone: the parent is removed, then re-invited. With a new login, the old phone stays out and

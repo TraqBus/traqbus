@@ -57,6 +57,13 @@ const select = (you: string) => `
          coalesce(${RESTORABLE}, false) AS restorable
   FROM school_members m`;
 
+// One history row per change, in the change's transaction (member_access_events, migration 022).
+function event(client: PoolClient, actor: SchoolActor, userId: string, role: SchoolActor['role'], kind: 'remove' | 'restore', reason: string | null) {
+  return client.query(
+    'INSERT INTO member_access_events (school_id, user_id, role, kind, actor, reason) VALUES ($1, $2, $3, $4, $5, $6)',
+    [actor.schoolId, userId, role, kind, actor.userId, reason]);
+}
+
 function requireDispatcher(actor: SchoolActor) {
   if (actor.role !== 'dispatcher') throw new TripProblem(403, 'Action not allowed');
 }
@@ -111,6 +118,7 @@ export function memberStore(pool: Pool) {
         await client.query(
           `UPDATE school_members SET revoked_at = now(), revoked_by = $4, revoke_reason = $5
            WHERE school_id = $1 AND user_id = $2 AND role = $3`, [actor.schoolId, userId, role, actor.userId, reason]);
+        await event(client, actor, userId, role, 'remove', reason);
         // Pending invitations they could use to come back. A parent's: any sent to a phone they
         // claimed an invite with. A crew member's: crew invites under the same name, since crew
         // codes are not tied to a phone (names are not unique, so this may cancel a namesake's
@@ -149,6 +157,8 @@ export function memberStore(pool: Pool) {
         await client.query(
           `UPDATE school_members SET revoked_at = NULL, revoked_by = NULL, revoke_reason = NULL, restored_at = now(), restored_by = $4
            WHERE school_id = $1 AND user_id = $2 AND role = $3`, [actor.schoolId, userId, role, actor.userId]);
+        // The removal's who and why are cleared on the row; the history keeps them.
+        await event(client, actor, userId, role, 'restore', null);
         return { restored: true };
       });
     },

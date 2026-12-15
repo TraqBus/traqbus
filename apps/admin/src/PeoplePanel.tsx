@@ -66,7 +66,8 @@ export function PeoplePanel({ identity }: { identity: Identity }) {
     if (result.cancelledInvitations) done.push(msg('people.done.invites', { n: result.cancelledInvitations }));
     return done;
   }, setError);
-  const undo = (m: Member) => run(async () => {
+  // Undo brings back old push tokens, so the confirm says not to use it for a lost phone.
+  const undo = (m: Member) => window.confirm(t('people.restore.confirm', { who: name(m) })) && run(async () => {
     const result = await restoreMember(identity, m.userId, m.role);
     return [msg(result.restored ? 'people.restored' : 'people.restored.already', { who: name(m) })];
   }, e => setNotes([e]));
@@ -101,6 +102,7 @@ export function PeoplePanel({ identity }: { identity: Identity }) {
                   ? t('people.confirm.children', { rolls: target.rosterNumbers.join(', ') })
                   : t('people.confirm.noChildren')}</li>
               </ul>}
+              {target.role === 'guardian' && <p style={{ color: '#92400e' }}>{t('people.confirm.sameLogin')}</p>}
               {target.role === 'crew' && (target.openTrips.length ? <>
                 <p>{t('people.confirm.trips', { n: target.openTrips.length })}</p>
                 <ul>{target.openTrips.map(x => (
