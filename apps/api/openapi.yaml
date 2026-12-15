@@ -124,6 +124,11 @@ paths:
                           type: string
                           nullable: true
                           description: Name of the trip's route, if it has one.
+                        plannedStart:
+                          type: string
+                          nullable: true
+                          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+                          description: Planned start, school local time (HH:MM). Trips are listed by it, untimed last.
                         crewName:
                           type: string
                           nullable: true
@@ -252,6 +257,56 @@ paths:
           $ref: '#/components/responses/Error409'
         '413':
           $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/trips/repeat:
+    post:
+      operationId: repeatTrips
+      summary: Copy an earlier day's trips onto a date
+      description: Copies every trip that was not cancelled, with its route, crew, bus, source, planned
+        start and students. Each source trip is copied at most once per date, so repeating again
+        creates nothing new. Trips whose crew was removed or whose route was archived are skipped.
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema: { type: string, enum: [dispatcher] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [serviceDate]
+              properties:
+                serviceDate: { type: string, format: date }
+                fromDate: { type: string, format: date, description: Day to copy; defaults to the latest earlier day with trips. }
+      responses:
+        '200':
+          description: Copies made, and trips skipped with the reason.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fromDate, created, skipped]
+                properties:
+                  fromDate: { type: string, format: date, nullable: true, description: Null when there is no earlier day. }
+                  created: { type: integer }
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+                      required: [tripId, reason]
+                      properties:
+                        tripId: { $ref: '#/components/schemas/Uuid' }
+                        reason: { type: string, enum: [crewUnavailable, routeArchived, alreadyRepeated] }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
         '500':
           $ref: '#/components/responses/Error500'
   /v1/trips/{tripId}/cancel:
@@ -1908,6 +1963,11 @@ components:
         routeId:
           $ref: '#/components/schemas/Identifier'
           description: Optional route the trip follows; enables stop ETAs and bus-near alerts (ADR 0010).
+        plannedStart:
+          type: string
+          nullable: true
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+          description: Optional planned start, school local time (HH:MM).
     Route:
       type: object
       required: [id, name, version, stops]

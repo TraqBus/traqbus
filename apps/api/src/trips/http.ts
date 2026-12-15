@@ -1,6 +1,9 @@
 import { ingestLimited } from '../ingest-limits.ts';
 import { isValidFix, type Fix, type SchoolActor } from './trip.ts';
 import { isFinalSequence, isId, isServiceDate, isUuid } from './validation.ts';
+
+// Planned start, school local time, 24-hour HH:MM.
+const isClockTime = (v: unknown): v is string => typeof v === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
 import { TripProblem, type TripStore } from './postgres.ts';
 
 type Authenticate = (request: Request) => Promise<SchoolActor | undefined>;
@@ -80,18 +83,25 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
 
       if (path === '/v1/trips' && request.method === 'POST') {
         needRole(actor, 'dispatcher');
-        const { tripId, crewId, studentIds, serviceDate, vehicleId = null, locationSource = 'phone', routeId = null } = await readBody(request);
+        const { tripId, crewId, studentIds, serviceDate, vehicleId = null, locationSource = 'phone', routeId = null, plannedStart = null } = await readBody(request);
         if (!isUuid(tripId) || !isId(crewId) || !isServiceDate(serviceDate) || !Array.isArray(studentIds) ||
           studentIds.length === 0 || studentIds.length > 100 || !studentIds.every(isId) ||
           new Set(studentIds).size !== studentIds.length ||
           (locationSource !== 'phone' && locationSource !== 'device') ||
           (vehicleId !== null && !isId(vehicleId)) || (locationSource === 'device' && vehicleId === null) ||
-          (routeId !== null && !isId(routeId))) {
+          (routeId !== null && !isId(routeId)) || (plannedStart !== null && !isClockTime(plannedStart))) {
           throw new TripProblem(400, 'Invalid trip plan');
         }
         const result = await store.publish(actor, tripId.toLowerCase(), crewId, studentIds, serviceDate,
-          { locationSource, vehicleId: vehicleId as string | null, routeId: routeId as string | null });
+          { locationSource, vehicleId: vehicleId as string | null, routeId: routeId as string | null, plannedStart: plannedStart as string | null });
         return respond(result.created ? 201 : 200, { tripId: result.tripId, status: result.status });
+      }
+
+      if (path === '/v1/trips/repeat' && request.method === 'POST') {
+        needRole(actor, 'dispatcher');
+        const { serviceDate, fromDate = null } = await readBody(request);
+        if (!isServiceDate(serviceDate) || (fromDate !== null && !isServiceDate(fromDate))) throw new TripProblem(400, 'Invalid service date');
+        return respond(200, await store.repeat(actor, serviceDate, fromDate as string | null));
       }
 
       const route = path.match(/^\/v1\/trips\/([^/]+)\/(start|end|fixes|students\/([^/]+))$/);

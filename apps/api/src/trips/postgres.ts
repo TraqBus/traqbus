@@ -114,11 +114,13 @@ export function postgresTrips(pool: Pool) {
     async listForDate(actor: SchoolActor, serviceDate: string) {
       const { rows } = await pool.query<{ tripId: string; status: Status; studentIds: string[]; crewId: string; vehicleId: string | null;
         registration: string | null; locationSource: LocationSource; delayMinutes: number | null; delayNote: string | null;
-        delayReportedAt: Date | null; cancelReason: string | null; studentCount: number | null; routeName: string | null; crewName: string | null }>(
+        delayReportedAt: Date | null; cancelReason: string | null; studentCount: number | null; routeName: string | null; crewName: string | null;
+        plannedStart: string | null }>(
         `SELECT t.id AS "tripId", t.status, t.crew_id AS "crewId", t.vehicle_id AS "vehicleId",
                 v.registration AS registration,
                 t.location_source AS "locationSource", t.delay_minutes AS "delayMinutes", t.delay_note AS "delayNote",
                 t.delay_reported_at AS "delayReportedAt", t.cancel_reason AS "cancelReason",
+                to_char(t.planned_start, 'HH24:MI') AS "plannedStart",
                 coalesce(array_agg(linked.student_id ORDER BY linked.student_id)
                            FILTER (WHERE linked.student_id IS NOT NULL), ARRAY[]::text[]) AS "studentIds",
                 -- Staff see how many students ride; a guardian sees only their own children.
@@ -143,8 +145,8 @@ export function postgresTrips(pool: Pool) {
            AND (member.role = 'dispatcher'
              OR (member.role = 'crew' AND t.crew_id = member.user_id)
              OR linked.student_id IS NOT NULL)
-         GROUP BY t.school_id, t.id, t.status, member.role, r.name, crew.display_name, v.registration
-         ORDER BY t.id`,
+         GROUP BY t.school_id, t.id, t.status, t.planned_start, member.role, r.name, crew.display_name, v.registration
+         ORDER BY t.planned_start NULLS LAST, t.id`,
         [actor.schoolId, actor.userId, actor.role, serviceDate],
       );
       return rows.map(r => {
@@ -152,7 +154,8 @@ export function postgresTrips(pool: Pool) {
           ? { minutes: r.delayMinutes, reportedAt: r.delayReportedAt.toISOString(), ...(actor.role === 'guardian' ? {} : { note: r.delayNote }) }
           : null;
         const base = { tripId: r.tripId, status: r.status, studentIds: r.studentIds, delay,
-          studentCount: r.studentCount, routeName: r.routeName, crewName: r.crewName, vehicleRegistration: r.registration };
+          studentCount: r.studentCount, routeName: r.routeName, crewName: r.crewName, vehicleRegistration: r.registration,
+          plannedStart: r.plannedStart };
         if (actor.role === 'guardian') return base;
         const assigned = { ...base, crewId: r.crewId, vehicleId: r.vehicleId, registration: r.registration, locationSource: r.locationSource };
         return actor.role === 'dispatcher' ? { ...assigned, cancelReason: r.cancelReason } : assigned;
@@ -195,10 +198,11 @@ export function postgresTrips(pool: Pool) {
     },
 
     async publish(actor: SchoolActor, tripId: string, crewId: string, studentIds: string[], serviceDate: string,
-      source: { locationSource: LocationSource; vehicleId: string | null; routeId?: string | null } = { locationSource: 'phone', vehicleId: null }) {
+      source: { locationSource: LocationSource; vehicleId: string | null; routeId?: string | null; plannedStart?: string | null } = { locationSource: 'phone', vehicleId: null }) {
       requireRole(actor, 'dispatcher');
       const { locationSource, vehicleId } = source;
       const routeId = source.routeId ?? null;
+      const plannedStart = source.plannedStart ?? null;
       return transaction(async client => {
         const dispatcher = await client.query(
           "SELECT 1 FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = 'dispatcher' AND revoked_at IS NULL",
@@ -218,12 +222,13 @@ export function postgresTrips(pool: Pool) {
           if (route.rowCount !== 1) throw new TripProblem(422, 'Route is unavailable');
         }
         const { rowCount } = await client.query(
-          'INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id) SELECT school_id, $2, user_id, $4, $5, $6, $7 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
-          [actor.schoolId, tripId, crewId, serviceDate, locationSource, vehicleId, routeId],
+          'INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id, planned_start) SELECT school_id, $2, user_id, $4, $5, $6, $7, $8::time FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
+          [actor.schoolId, tripId, crewId, serviceDate, locationSource, vehicleId, routeId, plannedStart],
         );
         if (rowCount !== 1) {
-          const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[]; location_source: LocationSource; vehicle_id: string | null; route_id: string | null }>(
+          const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[]; location_source: LocationSource; vehicle_id: string | null; route_id: string | null; planned_start: string | null }>(
             `SELECT crew_id, to_char(service_date, 'YYYY-MM-DD') AS service_date, status, location_source, vehicle_id, route_id,
+                    to_char(planned_start, 'HH24:MI') AS planned_start,
                     ARRAY(SELECT student_id FROM trip_students WHERE school_id = $1 AND trip_id = $2) AS students
                FROM trips WHERE school_id = $1 AND id = $2`,
             [actor.schoolId, tripId],
@@ -233,7 +238,8 @@ export function postgresTrips(pool: Pool) {
           const matchingRoster = existing.students.length === studentIds.length &&
             studentIds.every(student => existing.students.includes(student));
           if (existing.crew_id !== crewId || existing.service_date !== serviceDate || !matchingRoster ||
-            existing.location_source !== locationSource || existing.vehicle_id !== vehicleId || existing.route_id !== routeId) {
+            existing.location_source !== locationSource || existing.vehicle_id !== vehicleId || existing.route_id !== routeId ||
+            existing.planned_start !== plannedStart) {
             throw new TripProblem(409, 'Conflicting trip publication');
           }
           return { tripId, status: existing.status, created: false };
@@ -244,6 +250,51 @@ export function postgresTrips(pool: Pool) {
         );
         if (roster.rowCount !== studentIds.length) throw new TripProblem(422, 'Roster contains unavailable students');
         return { tripId, status: 'scheduled' as const, created: true };
+      });
+    },
+
+    // Repeat (copy) every trip of an earlier day onto serviceDate: same route, crew, bus, source,
+    // planned time and students. Cancelled trips are not copied. A copy is made once per source
+    // trip and date (trips_repeated_from), so a second press or a second clerk changes nothing.
+    async repeat(actor: SchoolActor, serviceDate: string, fromDate: string | null) {
+      requireRole(actor, 'dispatcher');
+      return transaction(async client => {
+        const dispatcher = await client.query(
+          "SELECT 1 FROM school_members WHERE school_id = $1 AND user_id = $2 AND role = 'dispatcher' AND revoked_at IS NULL",
+          [actor.schoolId, actor.userId]);
+        if (dispatcher.rowCount !== 1) throw new TripProblem(403, 'Action not allowed');
+        const from = fromDate ?? (await client.query<{ d: string | null }>(
+          `SELECT to_char(max(service_date), 'YYYY-MM-DD') AS d FROM trips
+            WHERE school_id = $1 AND service_date < $2::date AND status <> 'cancelled'`, [actor.schoolId, serviceDate])).rows[0].d;
+        if (from === null) return { fromDate: null, created: 0, skipped: [] as { tripId: string; reason: string }[] };
+        if (from === serviceDate) throw new TripProblem(400, 'Choose an earlier day to repeat');
+        const { rows } = await client.query<{ id: string; crew_ok: boolean; route_ok: boolean }>(
+          `SELECT t.id,
+                  EXISTS (SELECT 1 FROM school_members m WHERE (m.school_id, m.user_id) = (t.school_id, t.crew_id)
+                          AND m.role = 'crew' AND m.revoked_at IS NULL) AS crew_ok,
+                  (t.route_id IS NULL OR EXISTS (SELECT 1 FROM routes r WHERE (r.school_id, r.id) = (t.school_id, t.route_id)
+                          AND r.archived_at IS NULL)) AS route_ok
+             FROM trips t WHERE t.school_id = $1 AND t.service_date = $2::date AND t.status <> 'cancelled'
+            ORDER BY t.planned_start NULLS LAST, t.id`, [actor.schoolId, from]);
+        let created = 0;
+        const skipped: { tripId: string; reason: string }[] = [];
+        for (const trip of rows) {
+          if (!trip.crew_ok) { skipped.push({ tripId: trip.id, reason: 'crewUnavailable' }); continue; }
+          if (!trip.route_ok) { skipped.push({ tripId: trip.id, reason: 'routeArchived' }); continue; }
+          const id = randomUUID();
+          const inserted = await client.query(
+            `INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id, planned_start, repeated_from)
+             SELECT school_id, $3, crew_id, $4::date, location_source, vehicle_id, route_id, planned_start, id
+               FROM trips WHERE school_id = $1 AND id = $2
+             ON CONFLICT DO NOTHING`, [actor.schoolId, trip.id, id, serviceDate]);
+          if (inserted.rowCount !== 1) { skipped.push({ tripId: trip.id, reason: 'alreadyRepeated' }); continue; }
+          await client.query(
+            `INSERT INTO trip_students (school_id, trip_id, student_id)
+             SELECT school_id, $3, student_id FROM trip_students WHERE school_id = $1 AND trip_id = $2`,
+            [actor.schoolId, trip.id, id]);
+          created++;
+        }
+        return { fromDate: from, created, skipped };
       });
     },
 
