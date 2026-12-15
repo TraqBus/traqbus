@@ -9,3 +9,7 @@ ALTER TABLE school_members ADD CONSTRAINT school_members_revoked_by_set
   CHECK (revoked_at IS NULL OR revoked_by IS NOT NULL) NOT VALID;
 ALTER TABLE school_members ADD CONSTRAINT school_members_revoke_reason_set
   CHECK ((revoked_by IS NULL) = (revoke_reason IS NULL)) NOT VALID;
+-- Undo within a day (members.ts restore): who restored a membership the office removed, and when.
+ALTER TABLE school_members ADD COLUMN restored_at timestamptz;
+ALTER TABLE school_members ADD COLUMN restored_by text CHECK (char_length(restored_by) BETWEEN 1 AND 200);
+ALTER TABLE school_members ADD CONSTRAINT school_members_restored_set CHECK ((restored_at IS NULL) = (restored_by IS NULL));

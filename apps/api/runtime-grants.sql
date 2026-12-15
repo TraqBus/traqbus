@@ -37,8 +37,8 @@ GRANT UPDATE (presses, last_press_at, last_latitude, last_longitude, acknowledge
 GRANT SELECT, INSERT (school_id, id, role, student_id, phone, name, code_hash, created_by, expires_at) ON invitations TO traqbus_runtime;
 GRANT UPDATE (claimed_at, claimed_by, revoked_at, revoked_by) ON invitations TO traqbus_runtime;
 GRANT INSERT (issuer, subject, user_id), UPDATE (disabled_at) ON identities TO traqbus_runtime; -- UPDATE: for FOR SHARE in the claim
--- revoked_by, revoke_reason: a dispatcher removes a person in the school office (migration 022).
-GRANT INSERT (school_id, user_id, role, display_name), UPDATE (revoked_at, revoked_by, revoke_reason, display_name) ON school_members TO traqbus_runtime;
+-- revoked_by, revoke_reason, restored_*: a dispatcher removes or restores a parent or crew member (migration 022).
+GRANT INSERT (school_id, user_id, role, display_name), UPDATE (revoked_at, revoked_by, revoke_reason, restored_at, restored_by, display_name) ON school_members TO traqbus_runtime;
 -- DELETE: a removed parent re-invited for one child loses the links to the others (ADR 0014).
 -- A trigger stops this role adding or restoring dispatchers (016_invitations.sql).
 GRANT INSERT (school_id, student_id, guardian_id), DELETE ON guardian_links TO traqbus_runtime;

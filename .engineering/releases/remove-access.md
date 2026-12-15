@@ -1,25 +1,35 @@
 # Remove a person's access
 
-Status: the school office app does this now (People tab). The SQL below is an operator fallback
-only, for when the office cannot use the app, or for school office staff when no other dispatcher is
-left. The public website promises that "we remove their access on the school's request and it stops
+Status: the school office app does this now for parents and crew (People tab). School office staff
+(dispatchers) are removed only by an operator, with the SQL below, so a school can never lock out
+its own office. The SQL is otherwise a fallback for when the office cannot use the app. The public website promises that "we remove their access on the school's request and it stops
 working at once"; this page is how that promise is kept.
 
 ## When
 
-Someone left, or their phone was lost: a staff member, a crew member or a parent.
+Someone left, or their phone was lost: a crew member or a parent (office app), or a staff member
+(operator).
 
 ## In the school office app (the normal way)
 
 1. Open the People tab. Find the person by name, roll number or phone.
 2. Press "Remove access", write the reason (it is kept in the record), press Next, then confirm.
-3. Read the message. It says how many waiting invites were cancelled and, for crew, how many of
-   their trips (running now, or scheduled for today or later) still need other crew. Put other crew
-   on those from the Today tab.
+   The confirm step shows who this is: a parent's phones and children's roll numbers, or a crew
+   member's trips running now or planned for today or later. If a trip is running, it asks you to
+   tick that you understand before it removes them. Put other crew on their trips from the Today tab.
+3. Read the message. It says how many waiting invites were cancelled.
 
-A dispatcher cannot remove their own access. Removing someone already removed changes nothing.
-API: `GET /v1/members`, `POST /v1/members/{userId}/{role}/remove` with `{ "reason": "..." }`
-(apps/api/src/members/members.ts, apps/api/openapi.yaml).
+Removing someone already removed changes nothing. Removing staff is refused (403).
+API: `GET /v1/members`, `POST /v1/members/{userId}/{role}/remove` with `{ "reason": "..." }`,
+`POST /v1/members/{userId}/{role}/restore` (apps/api/src/members/members.ts, apps/api/openapi.yaml).
+
+## Undo within a day
+
+"Undo removal" in the People tab, for 24 hours after a removal made in the office (by any
+dispatcher of the school). It clears the removal and records who restored it (`restored_at`,
+`restored_by`). Guardian links and push tokens were kept, so access comes back as it was.
+Invitations the removal cancelled stay cancelled. After 24 hours, or for a removal an operator made,
+send a new invite instead.
 
 ## What removal does
 
@@ -36,10 +46,12 @@ In one transaction:
   dispatcher's own codes stop working with them (the school office list shows them as cancelled);
   if parents have not used printed slips from them yet, another dispatcher reissues them with
   "replace pending".
-- Stops pushes from this school already queued for them. New pushes already skip removed people.
-  Their push tokens stay, since a token belongs to the person, who may still be in another school.
-- Leaves crew trips as they are and reports the open ones (see above). A crew member in the middle
-  of a trip loses access to it; phone GPS for that trip stops.
+- For a parent, stops pushes from this school already queued for them (only parents get pushes, so
+  removing someone's crew role leaves their parent pushes alone). New pushes already skip removed
+  parents. Their push tokens stay, so an undo brings full access back, and they may be in another
+  school.
+- Leaves crew trips as they are. A crew member in the middle of a trip loses access to it; phone GPS
+  for that trip stops.
 
 Guardian links are kept, so the record shows which children they were linked to. Re-inviting a
 removed parent drops the links to every other child (ADR 0014).
@@ -80,7 +92,7 @@ why (migration 022 refuses it otherwise).
    WHERE school_id = '<school>' AND id IN ('<id>', ...) AND claimed_at IS NULL AND revoked_at IS NULL;
    ```
 
-4. Stop queued pushes from this school:
+4. For a parent, stop queued pushes from this school:
 
    ```sql
    UPDATE notification_deliveries d SET status = 'expired', last_error = 'recipient removed from school'
@@ -88,11 +100,25 @@ why (migration 022 refuses it otherwise).
    WHERE d.outbox_id = o.id AND o.school_id = '<school>' AND d.user_id = '<user>' AND d.status = 'pending';
    ```
 
-## Lost phone, all access everywhere (operator only)
+## Lost phone
 
-Removal is per school and role. Where the person should lose all access everywhere, also detach the
-sign-in identity: `UPDATE identities SET disabled_at = now() WHERE user_id = '<user>';`. A new
-invitation does not undo this.
+Remove the parent in the office app. The lost phone is refused on its next request and gets no more
+pushes from this school. Then send them a new invite (tests/integration/remove-access.test.mjs
+covers both cases below):
+
+- They sign in on the new phone with a new login (new phone number or email): they become a new
+  Traqbus user. The lost phone's login stays removed and its push token gets nothing. Safest.
+- They sign in with the same login: that login has access again, wherever it is still signed in,
+  including the lost phone if it was never signed out. Traqbus cannot end identity provider
+  sessions. Every push token registered before is dropped when they claim, so the lost phone gets
+  no pushes unless it registers again. Ask them to sign out of other devices in their account, or
+  use a new login.
+
+Do not use "Undo removal" for a lost phone: it brings the old push tokens back.
+
+Removal is per school and role. Where the person should lose all access everywhere, an operator
+also detaches the sign-in identity: `UPDATE identities SET disabled_at = now() WHERE user_id = '<user>';`.
+A new invitation does not undo this.
 
 ## Check
 
@@ -101,15 +127,17 @@ A request made with that person's token now gets 401. From the apps, they see a 
 
 ## Undo
 
-Prefer a new invitation from the school office: it restores the membership with only the invited
-child linked (links to other children are dropped then, and each needs its own invite). The last
-removal's `revoked_by` and `revoke_reason` stay on the row until the next removal. For staff
+Within 24 hours of a removal made in the office: "Undo removal" (above). Otherwise a new invitation
+from the school office: it restores the membership with only the invited child linked (links to
+other children are dropped then, and each needs its own invite) and drops the person's old push
+tokens. The last removal's `revoked_by` and `revoke_reason` stay on the row until the next removal. For staff
 (dispatchers) only an operator can restore: `UPDATE school_members SET revoked_at = NULL WHERE ...`
 for the same row. Do the same for `identities.disabled_at` if you set it.
 
 ## Gaps
 
 - Not yet run against staging. Run it once there before the pilot.
-- Only the latest removal of a membership is recorded on the row, not a full history.
+- Only the latest removal and the latest undo of a membership are recorded on the row, not a full
+  history. An undo clears the removal's who and why.
 - A crew member who is in the middle of a trip loses access to it. Remove crew between trips where
   possible.
