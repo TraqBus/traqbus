@@ -12,7 +12,7 @@ What must be true, and the test that proves it. "Auto" means it runs in CI today
 | Contract | OpenAPI 3.1 (`apps/api/openapi.yaml`) | Manual, CI lint pending | issue |
 | Hosted smoke (real Clerk) | `scripts/smoke-staging-trip.mjs` | After staging flip | `npm run smoke:staging` |
 | E2E (three panels, browser) | Playwright + fresh database | Local; CI job added, not yet run | `cd e2e && npm run test:e2e` |
-| Load | k6 against staging | Pending | issue |
+| Load | k6 (`tests/load/pilot.js`), seeded by `tests/load/seed-load.mjs` | Laptop smoke only; staging pending | see `tests/load/README.md` |
 
 ## Behaviours to prove
 
@@ -49,7 +49,7 @@ The prod headers carry Bearer, school and role. Covered by api tests (#91).
 The pilot is 100 schools, about 2,000 buses, and 1 fix or position every 10 s per bus, which
 is about 200 writes/s. Add guardian reads at peak (20k parents polling every 15 s), about
 1,300 reads/s. Pass criteria: p95 under 300 ms, no errors, and the pool stays below
-saturation. The k6 scripts live in `tests/load/` (issue).
+saturation. The k6 scripts live in `tests/load/` (#103).
 
 ## E2E (Playwright)
 
