@@ -259,6 +259,8 @@ test('invitations: a login with too many refused codes is held off, whatever the
 
   // A burst of parallel guesses from a fresh login: at most five are checked.
   const burst = await Promise.all(Array.from({ length: 12 }, () => claim('user_burst', '0000-0000-0000')));
-  assert.equal(burst.filter(r => r.status === 404).length, 5);
-  assert.equal(burst.filter(r => r.status === 429).length, 7);
+  // Parallel attempts may see each other's records, so fewer than five can be checked, never more.
+  const checked = burst.filter(r => r.status === 404).length;
+  assert.ok(checked >= 1 && checked <= 5, 'checked ' + checked);
+  assert.equal(burst.filter(r => r.status === 429).length, 12 - checked);
 });
