@@ -29,8 +29,8 @@ export type Plan = {
   tripId: string; serviceDate: string; crewId: string; studentIds: string[];
   locationSource?: LocationSource; vehicleId?: string; routeId?: string; plannedStart?: string;
 };
-export type RepeatResult = { fromDate: string | null; created: number;
-  skipped: { tripId: string; reason: 'crewUnavailable' | 'routeArchived' | 'alreadyRepeated' }[] };
+export type RepeatResult = { fromDate: string | null; created: number; existing: number;
+  skipped: { tripId: string; reason: 'crewUnavailable' | 'routeArchived' | 'noActiveDevice' | 'alreadyRepeated' }[] };
 export type PublishResult = { status: number; body: { tripId?: string; status?: TripStatus; error?: string } };
 export type LatestFix = {
   sequence?: number; latitude: number; longitude: number; capturedAt: number;
@@ -141,7 +141,7 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       const response = await call(s, '/v1/trips', 'POST', plan);
       return { status: response.status, body: await response.json().catch(() => ({})) };
     },
-    repeatTrips: (s: Session, serviceDate: string) => json<RepeatResult>(s, '/v1/trips/repeat', 'POST', { serviceDate }),
+    repeatTrips: (s: Session, serviceDate: string, preview = false) => json<RepeatResult>(s, '/v1/trips/repeat', 'POST', { serviceDate, preview }),
     startTrip: (s: Session, tripId: string) => json<StartResult>(s, `${trip(tripId)}/start`, 'POST'),
     recordFix: (s: Session, tripId: string, captureSession: string, fix: Fix) =>
       json<FixResult>(s, `${trip(tripId)}/fixes`, 'POST', { captureSession, ...fix }),

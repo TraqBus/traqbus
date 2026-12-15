@@ -99,9 +99,9 @@ export function tripHttp(store: TripStore, authenticate: Authenticate, reportErr
 
       if (path === '/v1/trips/repeat' && request.method === 'POST') {
         needRole(actor, 'dispatcher');
-        const { serviceDate, fromDate = null } = await readBody(request);
-        if (!isServiceDate(serviceDate) || (fromDate !== null && !isServiceDate(fromDate))) throw new TripProblem(400, 'Invalid service date');
-        return respond(200, await store.repeat(actor, serviceDate, fromDate as string | null));
+        const { serviceDate, fromDate = null, preview = false } = await readBody(request);
+        if (!isServiceDate(serviceDate) || (fromDate !== null && !isServiceDate(fromDate)) || typeof preview !== 'boolean') throw new TripProblem(400, 'Invalid service date');
+        return respond(200, await store.repeat(actor, serviceDate, fromDate as string | null, preview));
       }
 
       const route = path.match(/^\/v1\/trips\/([^/]+)\/(start|end|fixes|students\/([^/]+))$/);

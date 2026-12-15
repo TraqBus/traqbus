@@ -6,8 +6,10 @@ import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 import { runtimeSchema } from '../helpers/runtime-schema.mjs';
 
-const MON = '2026-12-14';
-const TUE = '2026-12-15';
+// Copies go onto today or later (India), so the days are relative to today.
+const india = ms => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const TUE = india(Date.now());
+const MON = india(Date.now() - 86_400_000);
 
 async function world(t) {
   const { setup, pool } = await runtimeSchema(t);
@@ -16,7 +18,8 @@ async function world(t) {
       ('s1','disp','dispatcher'), ('s1','crew','crew'), ('s1','crew2','crew'), ('s1','gA','guardian'), ('s2','disp2','dispatcher');
     INSERT INTO students (school_id, id, roster_number) VALUES ('s1','kidA','1'), ('s1','kidB','2');
     INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','kidA','gA');
-    INSERT INTO vehicles (school_id, id, registration) VALUES ('s1','bus1','RJ14PB0001');
+    INSERT INTO vehicles (school_id, id, registration) VALUES ('s1','bus1','RJ14PB0001'), ('s1','bus2','RJ14PB0002');
+    INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256, activated_at) VALUES ('dev2','s1','bus2','vendor_feed','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', now());
     INSERT INTO routes (school_id, id, name) VALUES ('s1','r1','North'), ('s1','r2','South')`);
   const trips = tripHttp(postgresTrips(pool), fixtureAuthenticate(pool), error => { throw error; });
   const call = async (user, role, method, path, body, school = 's1') => {
@@ -55,19 +58,28 @@ test('planned start: validated, kept on replay, and orders the day', async t => 
 
 test('repeat: copies the last day once, skips cancelled, removed crew and archived routes', async t => {
   const w = await world(t);
-  assert.deepEqual((await w.disp('POST', '/v1/trips/repeat', { serviceDate: TUE })).body, { fromDate: null, created: 0, skipped: [] });
+  assert.deepEqual((await w.disp('POST', '/v1/trips/repeat', { serviceDate: TUE })).body, { fromDate: null, created: 0, existing: 0, skipped: [] });
   const am = await w.publish({ routeId: 'r1', vehicleId: 'bus1', plannedStart: '07:00', studentIds: ['kidA', 'kidB'] });
   const pm = await w.publish({ routeId: 'r1', plannedStart: '14:00' });
   const gone = await w.publish({ crewId: 'crew2' });
   const old = await w.publish({ routeId: 'r2' });
   const cancelled = await w.publish();
+  const unplugged = await w.publish({ locationSource: 'device', vehicleId: 'bus2' });
+  await w.setup.query("UPDATE tracking_devices SET revoked_at = now() WHERE id = 'dev2'");
   await w.setup.query(`UPDATE trips SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'disp', cancel_reason = 'x' WHERE id = $1`, [cancelled]);
   await w.setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'crew2'");
   await w.setup.query("UPDATE routes SET archived_at = now() WHERE id = 'r2'");
 
   assert.equal((await w.call('crew', 'crew', 'POST', '/v1/trips/repeat', { serviceDate: TUE })).status, 403);
   assert.equal((await w.disp('POST', '/v1/trips/repeat', { serviceDate: 'tuesday' })).status, 400);
-  assert.equal((await w.disp('POST', '/v1/trips/repeat', { serviceDate: MON, fromDate: MON })).status, 400);
+  assert.equal((await w.disp('POST', '/v1/trips/repeat', { serviceDate: TUE, fromDate: TUE })).status, 400);
+  assert.equal((await w.disp('POST', '/v1/trips/repeat', { serviceDate: MON })).status, 409, 'never onto a past day');
+  assert.equal((await w.disp('POST', '/v1/trips/repeat', { serviceDate: TUE, preview: 'yes' })).status, 400);
+
+  // A preview says what would happen and changes nothing.
+  const preview = (await w.disp('POST', '/v1/trips/repeat', { serviceDate: TUE, preview: true })).body;
+  assert.deepEqual([preview.fromDate, preview.created, preview.existing, preview.skipped.length], [MON, 2, 0, 3]);
+  assert.equal((await w.disp('GET', '/v1/trips?serviceDate=' + TUE)).body.trips.length, 0);
   assert.deepEqual((await w.call('disp2', 'dispatcher', 'POST', '/v1/trips/repeat', { serviceDate: TUE }, 's2')).body.created, 0, 'other school copies nothing');
 
   // Two clerks press at once: each trip is copied once.
@@ -76,10 +88,10 @@ test('repeat: copies the last day once, skips cancelled, removed crew and archiv
   assert.equal(a.body.created + b.body.created, 2);
   assert.equal(a.body.fromDate, MON);
   const reasons = Object.fromEntries(a.body.skipped.filter(s => s.reason !== 'alreadyRepeated').map(s => [s.tripId, s.reason]));
-  assert.deepEqual(reasons, { [gone]: 'crewUnavailable', [old]: 'routeArchived' });
+  assert.deepEqual(reasons, { [gone]: 'crewUnavailable', [old]: 'routeArchived', [unplugged]: 'noActiveDevice' });
 
   const again = (await w.disp('POST', '/v1/trips/repeat', { serviceDate: TUE })).body;
-  assert.equal(again.created, 0);
+  assert.deepEqual([again.created, again.existing], [0, 2]);
   assert.deepEqual(again.skipped.filter(s => s.reason === 'alreadyRepeated').map(s => s.tripId).sort(), [am, pm].sort());
 
   const tue = (await w.disp('GET', '/v1/trips?serviceDate=' + TUE)).body.trips;

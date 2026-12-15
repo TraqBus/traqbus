@@ -263,7 +263,7 @@ paths:
     post:
       operationId: repeatTrips
       summary: Copy an earlier day's trips onto a date
-      description: Copies every trip that was not cancelled, with its route, crew, bus, source, planned
+      description: Copies onto today or a later day (India) every trip that was not cancelled, with its route, crew, bus, source, planned
         start and students. Each source trip is copied at most once per date, so repeating again
         creates nothing new. Trips whose crew was removed or whose route was archived are skipped.
       parameters:
@@ -281,7 +281,8 @@ paths:
               required: [serviceDate]
               properties:
                 serviceDate: { type: string, format: date }
-                fromDate: { type: string, format: date, description: Day to copy; defaults to the latest earlier day with trips. }
+                fromDate: { type: string, format: date, description: Day to copy; must be before serviceDate. Defaults to the latest earlier day with trips. }
+                preview: { type: boolean, default: false, description: Run the checks and report the counts without copying. }
       responses:
         '200':
           description: Copies made, and trips skipped with the reason.
@@ -289,10 +290,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [fromDate, created, skipped]
+                required: [fromDate, created, existing, skipped]
                 properties:
                   fromDate: { type: string, format: date, nullable: true, description: Null when there is no earlier day. }
-                  created: { type: integer }
+                  created: { type: integer, description: Copies made (or that would be made, for a preview). }
+                  existing: { type: integer, description: Trips not cancelled already on serviceDate before this copy. }
                   skipped:
                     type: array
                     items:
@@ -300,13 +302,15 @@ paths:
                       required: [tripId, reason]
                       properties:
                         tripId: { $ref: '#/components/schemas/Uuid' }
-                        reason: { type: string, enum: [crewUnavailable, routeArchived, alreadyRepeated] }
+                        reason: { type: string, enum: [crewUnavailable, routeArchived, noActiveDevice, alreadyRepeated] }
         '400':
           $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
         '403':
           $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
         '500':
           $ref: '#/components/responses/Error500'
   /v1/trips/{tripId}/cancel:
