@@ -43,3 +43,10 @@ test('ageText in Hindi', () => {
   const snap = { status: 'active', freshness: 'fresh', latest: { latitude: 1, longitude: 1, capturedAt: 0, receiveAgeMs: 4000, source: 'phone' } };
   assert.equal(ageText(snap, 1000, 4000, 'hi'), '7 सेकंड पहले अपडेट हुआ');
 });
+
+test('a cancelled trip is not polled and is still picked when it is the only one', () => {
+  const cancelled = { status: 'cancelled', freshness: 'unavailable', latest: null, delay: null };
+  assert.equal(pollInterval(cancelled), 0);
+  assert.equal(pickTrip([{ tripId: 'c', status: 'cancelled', studentIds: ['s'] }], 's').tripId, 'c');
+  assert.equal(pickTrip([{ tripId: 'c', status: 'cancelled', studentIds: ['s'] }, { tripId: 'n', status: 'scheduled', studentIds: ['s'] }], 's').tripId, 'n');
+});

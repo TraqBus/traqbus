@@ -4,11 +4,13 @@ import { endTrip, listTrips, recordFix, startTrip, type Identity, type TripRow }
 import { Capture, type Point } from './capture.ts';
 import { Boarding } from './Boarding.tsx';
 import { PanicBanner } from './PanicBanner.tsx';
+import { DelayReport } from './DelayReport.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
 import { useLang } from './lang.tsx';
+import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
 // Errors are kept as a key (translated when shown) or as the browser's own location message.
@@ -35,7 +37,7 @@ export function App() {
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
   const activeSchool = useActiveSchool();
   const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '' } : { school: 'school-a', user: 'crew-a1' });
-  const [serviceDate, setServiceDate] = useState(localToday);
+  const [serviceDate, setServiceDate] = useState(schoolToday);
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [tripsLoading, setTripsLoading] = useState(true);
   const [selected, setSelected] = useState('');
@@ -48,24 +50,33 @@ export function App() {
   const { lang, t, setLang } = useLang();
 
   const capture = useRef<Capture | null>(null);
+  // The chosen trip. A cancelled one cannot be started (ADR 0015); the server refuses it too.
+  const chosen = trips?.find(trip => trip.tripId === (session?.tripId ?? selected));
+  const cancelled = chosen?.status === 'cancelled';
+  const canDelay = serviceDate === schoolToday() && (!!session || chosen?.status === 'scheduled' || chosen?.status === 'active');
   const watchId = useRef<number | null>(null);
   const wakeLock = useRef<WakeLockSentinel | null>(null);
 
+  const loadVersion = useRef(0);
   async function loadTrips() {
+    const version = ++loadVersion.current;
+    setTrips(null);
+    setSelected('');
     setError(null);
     setTripsLoading(true);
     try {
       const rows = await listTrips(identity, serviceDate);
+      if (version !== loadVersion.current) return;
       setTrips(rows);
       setSelected(rows[0]?.tripId ?? '');
     } catch (loadError) {
-      setError(problem(loadError));
+      if (version === loadVersion.current) setError(problem(loadError));
     } finally {
-      setTripsLoading(false);
+      if (version === loadVersion.current) setTripsLoading(false);
     }
   }
 
-  useEffect(() => { void loadTrips(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void loadTrips(); }, [serviceDate, identity.school, identity.user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => stopWatch(), []); // clear the geolocation watch on unmount
 
@@ -134,15 +145,15 @@ export function App() {
   }
 
   // The date the page last showed as today, so a trip that runs past midnight can still move on once it ends.
-  const shownToday = useRef(localToday());
+  const shownToday = useRef(schoolToday());
   function followToday() {
     if (sessionRef.current) return;
-    const today = localToday();
+    const today = schoolToday();
     if (today === shownToday.current) return;
     setServiceDate(d => (d === shownToday.current ? today : d));
     shownToday.current = today;
   }
-  useEffect(() => watchNewDay(followToday), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => watchNewDay(followToday, schoolToday), []); // eslint-disable-line react-hooks/exhaustive-deps
   // A trip that ran past midnight: move on once it ends.
   useEffect(() => { if (!session) followToday(); }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
   const onBus = useRef<string[]>([]);
@@ -198,8 +209,9 @@ export function App() {
 
       <section aria-label={t('capture.sharing')} aria-live="polite">
         {!session && !done && (
-          <button type="button" className="primary big" onClick={start} disabled={!selected}>{t('trip.startShare')}</button>
+          <button type="button" className="primary big" onClick={start} disabled={!selected || cancelled}>{t('trip.startShare')}</button>
         )}
+        {!session && cancelled && <p role="status" style={{ color: '#991b1b', fontWeight: 600 }}>{t('trip.cancelledNote')}</p>}
         {session && <PanicBanner identity={identity} />}
         {session && (
           <div className="hero fresh">
@@ -211,6 +223,7 @@ export function App() {
             <button type="button" className="danger big" onClick={end} style={{ marginTop: 12 }}>{t('trip.end')}</button>
           </div>
         )}
+        {canDelay && !done && (session?.tripId ?? selected) && <DelayReport key={session?.tripId ?? selected} identity={identity} tripId={session?.tripId ?? selected} reported={chosen?.delay?.minutes ?? null} />}
         {session && <Boarding identity={identity} tripId={session.tripId} onBusRolls={rolls => { onBus.current = rolls; }} />}
         {done && <p style={{ fontWeight: 600, color: '#374151' }}>{t('trip.ended')}</p>}
       </section>

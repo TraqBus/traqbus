@@ -46,7 +46,8 @@ test('dated-trip discovery: role scoping, aggregation, and revocation', async t 
     const body = await response.json();
     return { status: response.status, trips: body.trips };
   }
-  const found = async (user, role, day) => { const r = await get(user, role, day); assert.equal(r.status, 200); return r.trips; };
+  const found = async (user, role, day) => { const r = await get(user, role, day); assert.equal(r.status, 200); return r.trips.map(({ tripId, status, studentIds, studentCount, routeName, crewName, vehicleRegistration }) => ({ tripId, status, studentIds, studentCount, routeName, crewName, vehicleRegistration })); };
+  // Exception fields (delay, crew, bus) are covered in trip-exceptions.test.mjs.
 
   assert.deepEqual(await found('disp', 'dispatcher'), [
     { tripId: T1, status: 'scheduled', studentIds: [], studentCount: 2, routeName: null, crewName: null, vehicleRegistration: null },

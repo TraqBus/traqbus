@@ -3,9 +3,9 @@ import type { Pool, PoolClient } from 'pg';
 import { takeIngestSlot } from '../ingest-limits.ts';
 import { sameFix, type Fix, type SchoolActor } from './trip.ts';
 
-type Status = 'scheduled' | 'active' | 'completed';
+type Status = 'scheduled' | 'active' | 'completed' | 'cancelled';
 export type LocationSource = 'phone' | 'device';
-type TripRow = { status: Status; capture_session: string | null; final_sequence: string | null };
+type TripRow = { vehicle_id: string | null; status: Status; capture_session: string | null; final_sequence: string | null };
 type FixRow = {
   sequence: string;
   latitude: number;
@@ -40,6 +40,15 @@ export class TripProblem extends Error {
     super(message);
     this.status = status;
   }
+}
+
+// Starts and swaps lock the destination vehicle before reading its occupancy.
+export async function requireAvailableBus(client: PoolClient, schoolId: string, tripId: string, vehicleId: string) {
+  await client.query('SELECT id FROM vehicles WHERE school_id = $1 AND id = $2 FOR NO KEY UPDATE', [schoolId, vehicleId]);
+  const busy = await client.query(
+    "SELECT 1 FROM trips WHERE school_id = $1 AND vehicle_id = $2 AND id <> $3 AND status = 'active' LIMIT 1",
+    [schoolId, vehicleId, tripId]);
+  if (busy.rowCount) throw new TripProblem(409, 'Bus is already on another running trip');
 }
 
 export function postgresTrips(pool: Pool) {
@@ -80,7 +89,7 @@ export function postgresTrips(pool: Pool) {
   async function assignedTrip(client: PoolClient, actor: SchoolActor, tripId: string) {
     requireRole(actor, 'crew');
     const { rows } = await client.query<TripRow>(
-      `SELECT t.status, t.capture_session, t.final_sequence
+      `SELECT t.status, t.capture_session, t.final_sequence, t.vehicle_id
        FROM trips t JOIN school_members member
          ON (member.school_id, member.user_id, member.role) = (t.school_id, t.crew_id, t.crew_role)
        WHERE t.school_id = $1 AND t.id = $2 AND t.crew_id = $3
@@ -99,18 +108,24 @@ export function postgresTrips(pool: Pool) {
     // Role-scoped discovery of trips on a date: one row per trip. A dispatcher
     // sees the school's trips, a crew member the ones assigned to them, a guardian
     // the trips carrying a student they are linked to, with those students
-    // aggregated into studentIds (empty for dispatcher and crew).
+    // aggregated into studentIds (empty for dispatcher and crew). Every role sees a reported delay
+    // while the trip is scheduled or running (ADR 0015); dispatchers and crew also see who and which
+    // bus is assigned, and dispatchers the cancel reason.
     async listForDate(actor: SchoolActor, serviceDate: string) {
-      const { rows } = await pool.query<{ tripId: string; status: Status; studentIds: string[]; studentCount: number | null; routeName: string | null; crewName: string | null; vehicleRegistration: string | null }>(
-        `SELECT t.id AS "tripId", t.status,
+      const { rows } = await pool.query<{ tripId: string; status: Status; studentIds: string[]; crewId: string; vehicleId: string | null;
+        registration: string | null; locationSource: LocationSource; delayMinutes: number | null; delayNote: string | null;
+        delayReportedAt: Date | null; cancelReason: string | null; studentCount: number | null; routeName: string | null; crewName: string | null }>(
+        `SELECT t.id AS "tripId", t.status, t.crew_id AS "crewId", t.vehicle_id AS "vehicleId",
+                v.registration AS registration,
+                t.location_source AS "locationSource", t.delay_minutes AS "delayMinutes", t.delay_note AS "delayNote",
+                t.delay_reported_at AS "delayReportedAt", t.cancel_reason AS "cancelReason",
                 coalesce(array_agg(linked.student_id ORDER BY linked.student_id)
                            FILTER (WHERE linked.student_id IS NOT NULL), ARRAY[]::text[]) AS "studentIds",
                 -- Staff see how many students ride; a guardian sees only their own children.
                 CASE WHEN member.role = 'guardian' THEN NULL ELSE
                   (SELECT count(*)::int FROM trip_students c WHERE (c.school_id, c.trip_id) = (t.school_id, t.id)) END AS "studentCount",
                 r.name AS "routeName",
-                CASE WHEN member.role = 'guardian' THEN NULL ELSE crew.display_name END AS "crewName",
-                v.registration AS "vehicleRegistration"
+                CASE WHEN member.role = 'guardian' THEN NULL ELSE crew.display_name END AS "crewName"
          FROM school_members member
          JOIN trips t ON t.school_id = member.school_id
          LEFT JOIN LATERAL (
@@ -132,7 +147,16 @@ export function postgresTrips(pool: Pool) {
          ORDER BY t.id`,
         [actor.schoolId, actor.userId, actor.role, serviceDate],
       );
-      return rows;
+      return rows.map(r => {
+        const delay = r.delayMinutes !== null && r.delayReportedAt && (r.status === 'scheduled' || r.status === 'active')
+          ? { minutes: r.delayMinutes, reportedAt: r.delayReportedAt.toISOString(), ...(actor.role === 'guardian' ? {} : { note: r.delayNote }) }
+          : null;
+        const base = { tripId: r.tripId, status: r.status, studentIds: r.studentIds, delay,
+          studentCount: r.studentCount, routeName: r.routeName, crewName: r.crewName, vehicleRegistration: r.registration };
+        if (actor.role === 'guardian') return base;
+        const assigned = { ...base, crewId: r.crewId, vehicleId: r.vehicleId, registration: r.registration, locationSource: r.locationSource };
+        return actor.role === 'dispatcher' ? { ...assigned, cancelReason: r.cancelReason } : assigned;
+      });
     },
 
     // Crew the office can put on a trip: active crew members with the name the school gave them.
@@ -230,8 +254,11 @@ export function postgresTrips(pool: Pool) {
         const trip = await assignedTrip(client, actor, tripId);
         if (action === 'start') {
           if (trip.status === 'completed') throw new TripProblem(409, 'Trip already completed');
+          // A cancelled trip is never started (ADR 0015); the crew app says so.
+          if (trip.status === 'cancelled') throw new TripProblem(409, 'Trip was cancelled');
           const captureSession = trip.capture_session ?? randomUUID();
           if (trip.status === 'scheduled') {
+            if (trip.vehicle_id) await requireAvailableBus(client, actor.schoolId, tripId, trip.vehicle_id);
             await client.query(
               "UPDATE trips SET status = 'active', started_at = now(), capture_session = $3 WHERE school_id = $1 AND id = $2",
               [actor.schoolId, tripId, captureSession],
@@ -240,6 +267,7 @@ export function postgresTrips(pool: Pool) {
           }
           return { status: 'active', captureSession };
         }
+        if (trip.status === 'cancelled') throw new TripProblem(409, 'Trip was cancelled');
         if (trip.status === 'scheduled') throw new TripProblem(409, 'Trip has not started');
         if (trip.capture_session !== command.captureSession) throw new TripProblem(409, 'Capture session mismatch');
         if (trip.status === 'completed') {
@@ -295,8 +323,8 @@ export function postgresTrips(pool: Pool) {
       // device never compete silently for the bus position.
       const { rows } = await pool.query<{ status: Status; sequence: string | null; age_ms: string | null; source: LocationSource | null;
         stop_id: string | null; stop_name: string | null; stop_eta: { etaSeconds: number; basis: 'route' | 'direct' } | null; eval_age_ms: string | null;
-        mark_kind: string | null; mark_at: string | null } & Omit<FixRow, 'sequence'>>(
-        `SELECT t.status, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms, latest.source,
+        mark_kind: string | null; mark_at: string | null; delay_minutes: number | null; delay_reported_at: Date | null } & Omit<FixRow, 'sequence'>>(
+        `SELECT t.status, t.delay_minutes, t.delay_reported_at, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms, latest.source,
                 ss.stop_id, rs.name AS stop_name, tp.etas -> ss.stop_id AS stop_eta,
                 (extract(epoch FROM (now() - tp.evaluated_at)) * 1000)::bigint AS eval_age_ms,
                 mark.kind AS mark_kind, mark.recorded_at AS mark_at
@@ -356,7 +384,12 @@ export function postgresTrips(pool: Pool) {
         : null;
       const attendance = row.mark_kind === null || row.mark_kind === 'cleared' ? null
         : { state: row.mark_kind as 'boarded' | 'dropped' | 'absent', at: Number(row.mark_at) };
-      return { status: row.status, freshness, latest, stop, eta, attendance };
+      // A reported delay (ADR 0015) while the trip is still to run or running. The free-text note
+      // stays with the school.
+      const delay = row.delay_minutes !== null && row.delay_reported_at && (row.status === 'scheduled' || row.status === 'active')
+        ? { minutes: row.delay_minutes, reportedAt: row.delay_reported_at.toISOString() }
+        : null;
+      return { status: row.status, freshness, latest, stop, eta, attendance, delay };
     },
   };
 }

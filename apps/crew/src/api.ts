@@ -35,3 +35,5 @@ export const loadMemberships = async () =>
 export const claimInvite = (code: string) => client.claimInvitation({ school: '', user: '', role: 'crew' }, code);
 export { ApiError } from '../../../packages/api-client/src/index.ts';
 export type { ClaimRefusal, ClaimResult } from '../../../packages/api-client/src/index.ts';
+// Report that the trip is running late (ADR 0015). Advisory: parents are told, the trip runs as planned.
+export const reportDelay = (id: Identity, tripId: string, minutes: number, note?: string) => client.reportDelay(as(id), tripId, minutes, note);

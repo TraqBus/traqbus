@@ -71,6 +71,42 @@ describe('Parent viewer', () => {
     expect(screen.queryByText(/received/)).toBeNull();
   });
 
+  it('shows a cancelled trip instead of waiting for the bus, in English and Hindi', async () => {
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'cancelled', studentIds: ['student-a'], delay: null }] },
+      '/v1/trips/trip-1': { status: 'cancelled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null },
+    });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('option', { name: /student-a/ });
+    await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
+
+    expect(await screen.findByText('Trip cancelled')).toBeTruthy();
+    expect(screen.getByText('The school has cancelled this trip. Please call the school office if you need help.')).toBeTruthy();
+    expect(screen.queryByText('Waiting for the bus to start')).toBeNull();
+    await userEvent.selectOptions(screen.getByLabelText('Language'), 'hi');
+    expect(await screen.findByText('यात्रा रद्द')).toBeTruthy();
+    localStorage.removeItem('traqbus.lang');
+  });
+
+  it('shows a running-late notice beside the live status', async () => {
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'scheduled', studentIds: ['student-a'] }] },
+      '/v1/trips/trip-1': { status: 'scheduled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null,
+        delay: { minutes: 20, reportedAt: new Date().toISOString() } },
+    });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('option', { name: /student-a/ });
+    await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
+
+    expect(await screen.findByText('Running about 20 min late')).toBeTruthy();
+    expect(screen.getByText(/^Reported at .*The bus may make up time.$/)).toBeTruthy();
+    expect(screen.getByText('Waiting for the bus to start')).toBeTruthy();
+  });
+
   it('shows "no trip" when the child has none that day', async () => {
     api({ '/v1/students': students, '/v1/alert-preferences': prefs, '/v1/trips?': { trips: [] } });
     render(<LangProvider><App /></LangProvider>);

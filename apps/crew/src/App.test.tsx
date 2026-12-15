@@ -4,7 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
 import { LangProvider } from './lang.tsx';
 
-const trips = { ok: true, json: async () => ({ trips: [{ tripId: 'trip-1', status: 'scheduled', studentIds: ['student-a'] }] }) };
+const defaultTrips = [{ tripId: 'trip-1', status: 'scheduled', studentIds: ['student-a'] }];
+let tripRows: unknown[] = defaultTrips;
+const trips = { ok: true, json: async () => ({ trips: tripRows }) };
+let delays: unknown[] = [];
 
 // Route fetch by URL + method so the geolocation-driven recordFix call (fired from a
 // callback, not in order) resolves correctly.
@@ -12,6 +15,11 @@ let panic: unknown[] = [];
 let marks: (init: { method?: string; body?: string }) => Promise<unknown> | unknown = () => ({ ok: true, json: async () => ({ state: 'boarded', at: 1 }) });
 function routedFetch() {
   return vi.fn(async (url: string, init?: { method?: string }) => {
+    if (url.includes('/delay')) {
+      const { minutes } = JSON.parse((init as { body?: string }).body ?? '{}');
+      delays.push({ url, minutes });
+      return { ok: true, json: async () => ({ tripId: 'trip-1', status: 'scheduled', delay: minutes ? { minutes, note: null, reportedAt: 'x' } : null }) };
+    }
     if (url.includes('/start')) return { ok: true, json: async () => ({ status: 'active', captureSession: 'sess-1' }) };
     if (url.includes('/fixes')) return { ok: true, json: async () => ({ outcome: 'recorded' }) };
     if (url.includes('/end')) return { ok: true, json: async () => ({ status: 'completed' }) };
@@ -28,6 +36,8 @@ let geoSuccess: ((position: { coords: { latitude: number; longitude: number }; t
 beforeEach(() => {
   vi.restoreAllMocks();
   panic = [];
+  tripRows = defaultTrips;
+  delays = [];
   geoSuccess = null;
   Object.defineProperty(globalThis.navigator, 'geolocation', {
     configurable: true,
@@ -118,5 +128,30 @@ describe('Crew console', () => {
     await screen.findByRole('option', { name: /trip-1/ });
     await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
     expect(await screen.findByText(/409/)).toBeTruthy();
+  });
+
+  it('does not start a cancelled trip and says why', async () => {
+    tripRows = [{ tripId: 'trip-1', status: 'cancelled', studentIds: [] }];
+    vi.stubGlobal('fetch', routedFetch());
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('option', { name: /trip-1 \(Cancelled/ });
+    expect((screen.getByRole('button', { name: /Start trip/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('The school cancelled this trip. It cannot be started.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Report delay' })).toBeNull();
+  });
+
+  it('reports a delay from the trip screen', async () => {
+    tripRows = [{ tripId: 'trip-1', status: 'scheduled', studentIds: [], delay: { minutes: 10, reportedAt: 'x' } }];
+    vi.stubGlobal('fetch', routedFetch());
+    render(<LangProvider><App /></LangProvider>);
+    expect(await screen.findByText('Reported late: about 10 min')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Report delay' }));
+    await userEvent.selectOptions(screen.getByLabelText('Minutes late'), '20');
+    await userEvent.click(screen.getByRole('button', { name: 'Send delay' }));
+    expect(await screen.findByText('Delay of about 20 min sent. Parents will be told.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Back on time' }));
+    expect(await screen.findByText('Delay cleared.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Back on time' })).toBeNull();
+    expect(delays).toEqual([{ url: '/v1/trips/trip-1/delay', minutes: 20 }, { url: '/v1/trips/trip-1/delay', minutes: 0 }]);
   });
 });

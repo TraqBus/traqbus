@@ -66,6 +66,7 @@ export function attendanceStore(pool: Pool) {
         }
         if (t.status === 'scheduled' && kind !== 'absent' && kind !== 'cleared') throw new TripProblem(409, 'Start the trip before marking boarding');
         if (t.status === 'completed' && !t.recent) throw new TripProblem(409, 'This trip is closed');
+        if (t.status === 'cancelled') throw new TripProblem(409, 'Trip was cancelled');
         const onRoster = await client.query('SELECT 1 FROM trip_students WHERE school_id = $1 AND trip_id = $2 AND student_id = $3',
           [actor.schoolId, tripId, studentId]);
         if (!onRoster.rowCount) throw new TripProblem(404, 'Student is not on this trip');

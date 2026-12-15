@@ -9,7 +9,10 @@ export interface Notifier {
   // message, in order.
   send(messages: PushMessage[]): Promise<PushResult[]>;
 }
-export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped';
+export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped'
+  | 'trip_cancelled' | 'trip_delayed' | 'trip_changed';
+// Trip exceptions (ADR 0015): sent to every guardian on the trip, with these payload fields added.
+const EXCEPTION_KINDS = new Set<OutboxKind>(['trip_cancelled', 'trip_delayed', 'trip_changed']);
 
 // School buses run in India; show times in IST. (Per-school time zones when a school needs it.)
 const clock = (ms: number, lang: Lang) => new Date(ms).toLocaleTimeString(locale(lang), { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
@@ -24,6 +27,18 @@ export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs =
   const t = translator(lang);
   if (kind === 'trip_started') return { title: t('push.started'), body: t('push.followLive') };
   if (kind === 'trip_ended') return { title: t('push.ended'), body: t('push.endedBody') };
+  if (kind === 'trip_cancelled') return { title: t('push.cancelled'), body: t('push.cancelledBody') };
+  if (kind === 'trip_delayed') {
+    const n = typeof data.minutes === 'number' ? data.minutes : null;
+    if (n === 0) return { title: t('push.onTime'), body: t('push.tapLive') };
+    return n === null ? { title: t('push.late'), body: t('push.tapLive') } : { title: t('push.lateBy', { n }), body: t('push.lateBody') };
+  }
+  if (kind === 'trip_changed') {
+    const bus = typeof data.registration === 'string' && data.registration ? data.registration : null;
+    if (bus) return { title: t('push.busChanged', { bus }), body: t(data.crewChanged === true ? 'push.crewChangedToo' : 'push.changedBody') };
+    if (data.registration === null) return { title: t('push.busRemoved'), body: t(data.crewChanged === true ? 'push.crewChangedToo' : 'push.changedBody') };
+    return { title: t('push.crewChanged'), body: t('push.changedBody') };
+  }
   if (kind === 'student_boarded' || kind === 'student_dropped') {
     const at = typeof data.at === 'number' ? t('push.at', { time: clock(data.at, lang) }) + ' ' : '';
     return kind === 'student_boarded'
@@ -57,7 +72,7 @@ async function fanOut(pool: Pool): Promise<number> {
     await client.query('BEGIN');
     const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; payload: Record<string, unknown> }>(
       `SELECT id, school_id, trip_id, kind, payload FROM notification_outbox
-       WHERE fanned_out_at IS NULL
+       WHERE fanned_out_at IS NULL AND (not_before IS NULL OR not_before <= now())
          AND (kind NOT IN ('student_boarded', 'student_dropped') OR created_at <= now() - make_interval(secs => $1))
        ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
       [ATTENDANCE_HOLD_SECONDS],
@@ -112,20 +127,25 @@ async function fanOut(pool: Pool): Promise<number> {
         await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
         continue;
       }
-      // Trip events go to active guardians linked to students on the trip.
+      // Trip events go to active guardians linked to students on the trip. A delay or bus change
+      // queued before the trip was cancelled or finished is dropped (the row is still marked done).
+      const extra = EXCEPTION_KINDS.has(row.kind) ? row.payload : {};
       await client.query(
         `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
          SELECT $1, p.token, p.user_id, jsonb_build_object('kind', $4::text, 'schoolId', $2::text, 'tripId', $5::text,
-                  'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id)))
+                  'studentIds', to_jsonb(array_agg(DISTINCT ts.student_id ORDER BY ts.student_id))) || $6::jsonb
          FROM trip_students ts
          JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
          JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
            AND m.role = 'guardian' AND m.revoked_at IS NULL
          JOIN push_tokens p ON p.user_id = g.guardian_id
          WHERE ts.school_id = $2 AND ts.trip_id = $3
+           AND ($4 NOT IN ('trip_delayed', 'trip_changed') OR EXISTS (SELECT 1 FROM trips t
+             WHERE t.school_id = ts.school_id AND t.id = ts.trip_id AND t.status IN ('scheduled', 'active')
+               AND ($4 <> 'trip_delayed' OR t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date)))
          GROUP BY p.token, p.user_id
          ON CONFLICT (outbox_id, token) DO NOTHING`,
-        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id)],
+        [row.id, row.school_id, row.trip_id, row.kind, String(row.trip_id), JSON.stringify(extra)],
       );
       await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
     }
@@ -146,7 +166,7 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
   const expired = await pool.query(
     `UPDATE notification_deliveries d SET status = 'expired' FROM notification_outbox o
      WHERE d.outbox_id = o.id AND d.status = 'pending'
-       AND o.created_at < now() - make_interval(secs => CASE WHEN o.kind = 'bus_near' THEN $2::double precision ELSE $1::double precision END)`,
+       AND coalesce(o.not_before, o.created_at) < now() - make_interval(secs => CASE WHEN o.kind = 'bus_near' THEN $2::double precision ELSE $1::double precision END)`,
     [EXPIRE_AFTER_MS / 1000, BUS_NEAR_EXPIRE_AFTER_MS / 1000],
   );
   // A token that moved to another user (or was removed) must not get the old owner's alert.
