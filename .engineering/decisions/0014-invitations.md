@@ -27,7 +27,7 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
   - If the login has no `identities` row yet, it creates one with a new opaque user id.
   - It grants the school membership. If the school had removed this person, the new invitation
     restores their access for the invited child only: links to other children are dropped, and each
-    needs its own invite.
+    needs its own invite. Their old push tokens are dropped too (a lost phone gets no pushes).
   - For a parent, it links the account to that one student.
   - It marks the invitation used.
 - The same login claiming more codes stays one user. For example, a parent with two children uses two codes.
@@ -65,7 +65,7 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 
 ## Not done yet (#134)
 
-- The admin detach/disable screen. For now, use the runbook.
+- Detaching a login everywhere (identities.disabled_at) from the school office. Removing a person from one school is in the People tab ([remove-access.md](../releases/remove-access.md)); detaching stays an operator step.
 - Accepting two issuers side by side during a provider switch.
 - The screens: the school office "Invite" panel, and "Enter your invite code" in the parent and crew apps.
 

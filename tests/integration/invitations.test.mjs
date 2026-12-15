@@ -172,7 +172,7 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
   const links = async () => (await setup.query('SELECT student_id FROM guardian_links WHERE guardian_id = $1 ORDER BY student_id', [ids[0].user_id])).rows.map(r => r.student_id);
   assert.deepEqual(await links(), ['stu1', 'stu2']);
   const back = await make({ role: 'guardian', studentId: 'stu2', phone: MUM });
-  await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = $1 AND role = 'guardian'", [ids[0].user_id]);
+  await setup.query("UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE user_id = $1 AND role = 'guardian'", [ids[0].user_id]);
   assert.equal(await actingAs('user_new', 's1', 'guardian'), undefined);
   assert.equal((await claim('user_new', back.code)).status, 200);
   assert.equal((await actingAs('user_new', 's1', 'guardian'))?.role, 'guardian');
@@ -180,7 +180,7 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
 
   // The API role cannot add or restore school office staff, even directly.
   await assert.rejects(pool.query("INSERT INTO school_members (school_id, user_id, role) VALUES ('s1', 'sneaky', 'dispatcher')"), /operator/);
-  await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'disp'");
+  await setup.query("UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE user_id = 'disp'");
   await assert.rejects(pool.query("UPDATE school_members SET revoked_at = NULL WHERE user_id = 'disp'"), /operator/);
   await setup.query("UPDATE school_members SET revoked_at = NULL WHERE user_id = 'disp'");
   // Nor re-enable a detached login, nor drop an active guardian's links.
@@ -199,7 +199,7 @@ test('invitations: resend, revoke, expiry, roster change, disabled logins, re-in
   // Codes made by a dispatcher who is then removed stop working.
   await setup.query("INSERT INTO school_members (school_id, user_id, role) VALUES ('s1', 'temp', 'dispatcher')");
   const byTemp = (await as('temp', 's1', 'dispatcher')('POST', '/v1/invitations', { role: 'crew', name: 'Mahesh' })).body;
-  await setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'temp'");
+  await setup.query("UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE user_id = 'temp'");
   assert.equal((await claim('user_mahesh', byTemp.code)).body.reason, 'cancelled');
   assert.equal((await disp('GET', '/v1/invitations')).body.invitations.find(i => i.id === byTemp.invitation.id).status, 'revoked', 'the office sees it as cancelled too');
 });

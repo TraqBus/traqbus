@@ -25,7 +25,7 @@ test('dated-trip discovery: role scoping, aggregation, and revocation', async t 
     INSERT INTO school_members (school_id, user_id, role) VALUES
       ('s1','disp','dispatcher'), ('s1','c1','crew'), ('s1','c2','crew'),
       ('s1','cr','crew'), ('s1','g1','guardian'), ('s1','g2','guardian'), ('s1','gnolink','guardian');
-    UPDATE school_members SET revoked_at = now() WHERE user_id = 'cr';
+    UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE user_id = 'cr';
     -- g2 is also linked to stuoff, who is on no trip's roster, so it must not surface a trip.
     INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','stu1','g1'), ('s1','stu2','g1'), ('s1','stu3','g2'), ('s1','stuoff','g2');
     INSERT INTO trips (school_id, id, service_date, crew_id) VALUES ('s1','${T1}','${date}','c1'), ('s1','${T2}','${date}','c2');

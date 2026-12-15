@@ -67,7 +67,7 @@ test('repeat: copies the last day once, skips cancelled, removed crew and archiv
   const unplugged = await w.publish({ locationSource: 'device', vehicleId: 'bus2' });
   await w.setup.query("UPDATE tracking_devices SET revoked_at = now() WHERE id = 'dev2'");
   await w.setup.query(`UPDATE trips SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'disp', cancel_reason = 'x' WHERE id = $1`, [cancelled]);
-  await w.setup.query("UPDATE school_members SET revoked_at = now() WHERE user_id = 'crew2'");
+  await w.setup.query("UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE user_id = 'crew2'");
   await w.setup.query("UPDATE routes SET archived_at = now() WHERE id = 'r2'");
 
   assert.equal((await w.call('crew', 'crew', 'POST', '/v1/trips/repeat', { serviceDate: TUE })).status, 403);

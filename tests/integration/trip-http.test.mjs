@@ -189,7 +189,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   // An active trip with no fix yet is unavailable, not stale.
   const pending = await call('guardian-a2', active + '/students/student-a', 200, undefined, 'GET');
   assert.deepEqual(pending, { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
-  await setup.query("UPDATE school_members SET revoked_at = now() WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
+  await setup.query("UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
   await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
   await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });
   assert.deepEqual((await call('crew-a', '?serviceDate=2026-11-28', 200, undefined, 'GET')).trips, [], 'revoked crew discovers no trips');

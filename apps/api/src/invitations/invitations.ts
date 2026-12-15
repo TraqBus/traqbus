@@ -272,6 +272,10 @@ export function invitationStore(pool: Pool, codeKey: string) {
         // old links to other children are dropped; each needs its own invite again.
         if (inv.role === 'guardian') {
           await client.query('DELETE FROM guardian_links WHERE school_id = $1 AND guardian_id = $2', [inv.school_id, userId]);
+          // A re-invite is how a lost phone is replaced: devices registered before the removal stop
+          // getting pushes. The apps register the device in use again when they start.
+          // All schools: a token is per device, and the lost device must not get any school's pushes.
+          await client.query('DELETE FROM push_tokens WHERE user_id = $1', [userId]);
         }
         await client.query(
           'UPDATE school_members SET revoked_at = NULL, display_name = coalesce(display_name, $4) WHERE school_id = $1 AND user_id = $2 AND role = $3',

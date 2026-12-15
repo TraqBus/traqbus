@@ -9,6 +9,7 @@ import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
 import { InvitePanel } from './InvitePanel.tsx';
+import { PeoplePanel } from './PeoplePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
 import { TripActions } from './TripActions.tsx';
 import { CompliancePanel } from './CompliancePanel.tsx';
@@ -47,10 +48,10 @@ function LangPicker() {
 
 export { localToday };
 
-export const TABS = ['today', 'routes', 'buses', 'students', 'invites', 'compliance'] as const;
+export const TABS = ['today', 'routes', 'buses', 'students', 'invites', 'people', 'compliance'] as const;
 export type Tab = typeof TABS[number];
 const TAB_LABEL: Record<Tab, AdminKey> = {
-  today: 'tab.today', routes: 'tab.routes', buses: 'tab.buses', students: 'tab.students', invites: 'tab.invites', compliance: 'tab.compliance',
+  today: 'tab.today', routes: 'tab.routes', buses: 'tab.buses', students: 'tab.students', invites: 'tab.invites', people: 'tab.people', compliance: 'tab.compliance',
 };
 
 function tabFromHash(): Tab {
@@ -349,6 +350,9 @@ export function App() {
       </div>
       <div role="tabpanel" id="panel-invites" aria-labelledby="tab-invites" className="panel" hidden={tab !== 'invites'}>
       <InvitePanel identity={identity} />
+      </div>
+      <div role="tabpanel" id="panel-people" aria-labelledby="tab-people" className="panel" hidden={tab !== 'people'}>
+      {tab === 'people' && <PeoplePanel identity={identity} />}
       </div>
       <div role="tabpanel" id="panel-compliance" aria-labelledby="tab-compliance" className="panel" hidden={tab !== 'compliance'}>
       {identity.role === 'dispatcher' && <CompliancePanel identity={identity} />}

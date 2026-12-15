@@ -15,9 +15,9 @@ const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: '
 async function world(t) {
   const { setup, pool } = await runtimeSchema(t);
   await setup.query(`INSERT INTO schools VALUES ('s1'), ('s2');
-    INSERT INTO school_members (school_id, user_id, role, revoked_at) VALUES
-      ('s1','disp','dispatcher',NULL), ('s1','crew','crew',NULL), ('s1','crew2','crew',NULL), ('s1','gone','crew',now()),
-      ('s1','gA','guardian',NULL), ('s1','gB','guardian',NULL), ('s2','disp2','dispatcher',NULL), ('s2','crewX','crew',NULL);
+    INSERT INTO school_members (school_id, user_id, role, revoked_at, revoked_by, revoke_reason) VALUES
+      ('s1','disp','dispatcher',NULL,NULL,NULL), ('s1','crew','crew',NULL,NULL,NULL), ('s1','crew2','crew',NULL,NULL,NULL), ('s1','gone','crew',now(),'operator:test','test'),
+      ('s1','gA','guardian',NULL,NULL,NULL), ('s1','gB','guardian',NULL,NULL,NULL), ('s2','disp2','dispatcher',NULL,NULL,NULL), ('s2','crewX','crew',NULL,NULL,NULL);
     INSERT INTO students (school_id, id, roster_number) VALUES ('s1','kidA','1'), ('s1','kidB','2');
     INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','kidA','gA'), ('s1','kidB','gB');
     INSERT INTO push_tokens (token, user_id, platform) VALUES ('tok-a','gA','android'), ('tok-b','gB','android');
