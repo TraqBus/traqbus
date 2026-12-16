@@ -151,7 +151,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       const response = await call(s, '/v1/trips', 'POST', plan);
       return { status: response.status, body: await response.json().catch(() => ({})) };
     },
-    repeatTrips: (s: Session, serviceDate: string, preview = false) => json<RepeatResult>(s, '/v1/trips/repeat', 'POST', { serviceDate, preview }),
+    repeatTrips: (s: Session, serviceDate: string, preview = false, fromDate?: string) =>
+      json<RepeatResult>(s, '/v1/trips/repeat', 'POST', { serviceDate, preview, ...(fromDate ? { fromDate } : {}) }),
     startTrip: (s: Session, tripId: string) => json<StartResult>(s, `${trip(tripId)}/start`, 'POST'),
     recordFix: (s: Session, tripId: string, captureSession: string, fix: Fix) =>
       json<FixResult>(s, `${trip(tripId)}/fixes`, 'POST', { captureSession, ...fix }),

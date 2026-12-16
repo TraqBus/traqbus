@@ -19,7 +19,7 @@ export type Identity = Session;
 
 export const publishTrip = (id: Identity, plan: Plan) => client.publishTrip(id, plan);
 export const listTrips = (id: Identity, serviceDate: string) => client.listTrips(id, serviceDate);
-export const repeatTrips = (id: Identity, serviceDate: string, preview = false) => client.repeatTrips(id, serviceDate, preview);
+export const repeatTrips = (id: Identity, serviceDate: string, preview = false, fromDate?: string) => client.repeatTrips(id, serviceDate, preview, fromDate);
 export type { RepeatResult } from '../../../packages/api-client/src/index.ts';
 export const listVehicles = (id: Identity) => client.listVehicles(id);
 export const putVehicle = (id: Identity, vehicleId: string, registration: string) => client.putVehicle(id, vehicleId, registration);

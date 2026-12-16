@@ -84,6 +84,11 @@ describe('Admin app', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Copy trips' }));
     expect(await screen.findByText(/2 trips copied from .*1 not copied/)).toBeTruthy();
     expect(copied).toBe(true);
+    // A chosen source day is sent with the preview.
+    await userEvent.type(screen.getByLabelText('Copy from (optional)'), '2026-12-11');
+    await userEvent.click(screen.getByRole('button', { name: 'Copy trips from that day' }));
+    await screen.findByRole('button', { name: 'Copy trips' });
+    expect(calls.filter(c => c.url.endsWith('/v1/trips/repeat')).at(-1)?.body).toMatchObject({ preview: true, fromDate: '2026-12-11' });
     expect(await screen.findByRole('cell', { name: '07:10' })).toBeTruthy();
   });
 

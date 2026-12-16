@@ -9,7 +9,6 @@ below saturation. Issue #103.
 | `seed-load.mjs` | Seeds N schools, each with buses (vehicle, vendor_feed device with a secret, crew, active device trip) and guardians (one student each). Writes `fixture.local.json` with device secrets and guardian targets. |
 | `pilot.js` | k6 script. Two `constant-arrival-rate` scenarios: device ingest and guardian snapshot reads. Fails on p95 >= 300 ms, any non-2xx (429 included), failed checks or dropped iterations. |
 | `pool-sample.mjs` | Samples `pg_stat_activity` once a second during a run and prints peak active connections against `PG_POOL_MAX`. |
-| `pilot-load.mjs` | Older dependency-free load script (#108). It uses one guardian, so it now trips the per-guardian budget; prefer `pilot.js`. |
 
 ## Rate limits
 
