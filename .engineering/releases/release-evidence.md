@@ -7,7 +7,7 @@ The gate for the [sellable pilot](sellable-pilot.md) (#75 ledger, #76 go/no-go).
 - **not run**: nothing has been run yet.
 - **blocked**: cannot be run until the named dependency exists.
 
-Update a row only with a link to the evidence. Last updated 2026-12-15.
+Update a row only with a link to the evidence. Last updated 2026-12-16.
 
 ## Ledger
 
@@ -17,17 +17,17 @@ Update a row only with a link to the evidence. Last updated 2026-12-15.
 | 2 | Integration tests on a real Postgres: tenant isolation, retry, revocation | local only | `npm run test:integration` 90/90 on #199 head (local); last CI pass: [run](https://github.com/TraqBus/traqbus/actions/runs/49567129041) on 6362c56 | GitHub Actions billing |
 | 3 | Web app tests (office, crew, parent) | local only | vitest admin 74, crew 27, parent 33 and vite builds (local); last CI pass: [run](https://github.com/TraqBus/traqbus/actions/runs/49567129041) on 6362c56 | GitHub Actions billing |
 | 4 | Native apps typecheck | verified | [run](https://github.com/TraqBus/traqbus/actions/runs/49567129041) on 6362c56; also local on 190080f | |
-| 5 | E2E across the three web apps (#102) | not run | in progress | |
+| 5 | E2E across the three web apps (#102) | local only | `e2e/` Playwright journey office to crew to parent passes locally (#203); CI job added, never run | GitHub Actions billing |
 | 6 | Parent app on Android and iOS devices; signing and distribution (#77) | not run | | Expo, Play and Apple accounts |
 | 7 | Crew phone: screen lock, network loss and recovery, process restart, permission loss, tracking shutdown (#65) | not run | | real Android phone, Expo build |
 | 8 | Push delivery and panic lock-screen alert | not run | | Expo push credentials, real phones |
 | 9 | Native sign-in against real Clerk | not run | | Clerk production instance with India SMS |
-| 10 | k6 at bell-time load and reconnect bursts (#103) | not run | | staging |
+| 10 | k6 at bell-time load and reconnect bursts (#103) | not run | script merged (#205); laptop smoke at 200 writes/s and 1,300 reads/s had 0 errors, not capacity evidence | staging; how load guardians sign in (HoE) |
 | 11 | Deploy to staging (#40) | not run | | Fly and Neon accounts |
 | 12 | Restore and rollback rehearsal with RPO and RTO (#73) | not run | | Neon |
-| 13 | Health, metrics and alerts (#74) | not run | | staging |
+| 13 | Health, metrics and alerts (#74) | partial | per-request log line (route with ids hidden, status, ms) and pool use in /readyz; dashboards and the alert need hosting | staging |
 | 14 | Location purge scheduled (#107) | not run | script and tests merged (#196) | Fly; retention period is an HoE decision |
-| 15 | Privacy and revocation end to end (#70) | partial | integration tests cover read revocation; live subscription not covered | |
+| 15 | Privacy and revocation end to end (#70) | local only | onboarding and privacy integration tests (#204); office removal and restore with history (#206); no live subscription exists (polling) | GitHub Actions billing |
 | 16 | Security alerts on GitHub | partial | [Dependabot alerts](https://github.com/TraqBus/traqbus/security/dependabot): 0 open; update PRs 187-190 not merged | |
 | 17 | Hindi copy reviewed by a native speaker | not run | | reviewer |
 | 18 | State bus rules checked for Delhi, Haryana, Odisha (#105) | not run | | |

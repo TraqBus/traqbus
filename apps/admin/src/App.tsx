@@ -71,6 +71,7 @@ export function App() {
   const [repeatNote, setRepeatNote] = useState<Msg[]>([]);
   const [repeating, setRepeating] = useState(false);
   const [pendingCopy, setPendingCopy] = useState<RepeatResult | null>(null);
+  const [copyFrom, setCopyFrom] = useState(''); // empty: the last school day with trips
   const repeatSeq = useRef(0);
   const [crewId, setCrewId] = useState(import.meta.env.DEV ? 'crew-a' : '');
   const [studentIds, setStudentIds] = useState(import.meta.env.DEV ? 'student-a' : '');
@@ -182,7 +183,7 @@ export function App() {
     setRepeatNote([]);
     setError(null);
     try {
-      const r = await repeatTrips(identity, serviceDate, !confirm);
+      const r = await repeatTrips(identity, serviceDate, !confirm, copyFrom || undefined);
       if (mine !== repeatSeq.current) return;
       const skipped = r.skipped.filter(s => s.reason !== 'alreadyRepeated').length;
       const skippedNote = skipped ? [msg('board.repeatSkipped', { n: skipped })] : [];
@@ -299,7 +300,10 @@ export function App() {
       <section aria-label={t('board.region')}>
         <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}{' '}
           <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>{' '}
-          {!pendingCopy && <button type="button" onClick={() => onRepeat(false)} disabled={repeating}>{t(repeating ? 'board.repeating' : 'board.repeat')}</button>}
+          {!pendingCopy && <>
+            <label>{t('board.copyFrom')} <input type="date" value={copyFrom} max={serviceDate} onChange={e => setCopyFrom(e.target.value)} /></label>{' '}
+            <button type="button" onClick={() => onRepeat(false)} disabled={repeating}>{t(repeating ? 'board.repeating' : copyFrom ? 'board.repeatFrom' : 'board.repeat')}</button>
+          </>}
         </h2>
         {pendingCopy && pendingCopy.fromDate && (
           <div role="group" aria-label={t('board.repeat')} className="field-row">

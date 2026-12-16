@@ -33,6 +33,14 @@ function log(level: string, fields: Record<string, unknown>): void {
   console.log(JSON.stringify({ level, ...fields }));
 }
 
+// Path words that are part of the API, not data. Any other segment (ids, codes) is logged as ':id',
+// so a request log never carries a student, trip, user or device id.
+const PATH_WORDS = new Set(['v1', 'trips', 'students', 'start', 'end', 'fixes', 'attendance', 'cancel', 'delay', 'reassign',
+  'repeat', 'routes', 'assignments', 'vehicles', 'devices', 'revoke', 'positions', 'push-tokens', 'alert-preferences', 'roster',
+  'import', 'incidents', 'acknowledge', 'resolve', 'invitations', 'claim', 'members', 'remove', 'restore', 'compliance',
+  'settings', 'report', 'vahan', 'audit', 'export', 'me', 'crew', 'guardian', 'dispatcher']);
+export const routeOf = (path: string) => path.split('/').map(p => (p === '' || PATH_WORDS.has(p) ? p : ':id')).join('/');
+
 function num(env: Env, name: string, fallback: number): number {
   const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
@@ -105,7 +113,8 @@ export function buildServer(env: Env) {
     if (request.method === 'GET' && path === '/readyz') {
       try {
         await pool.query('SELECT 1');
-        return Response.json({ status: 'ready' });
+        // Pool use, for the saturation check (#74): waiting > 0 means requests queue for a connection.
+        return Response.json({ status: 'ready', pool: { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount } });
       } catch {
         return Response.json({ status: 'unready' }, { status: 503 });
       }
@@ -137,7 +146,23 @@ export function buildServer(env: Env) {
     return trips(request);
   };
 
-  return { server: createHttpServer(handler), pool };
+  // One line per request for p95 and error rate from the logs (#74). Probes are not logged.
+  const logged = async (request: Request): Promise<Response> => {
+    const started = performance.now();
+    const path = new URL(request.url).pathname;
+    let status = 500;
+    try {
+      const response = await handler(request);
+      status = response.status;
+      return response;
+    } finally {
+      if (path !== '/healthz' && path !== '/readyz') {
+        log('info', { msg: 'request', method: request.method, route: routeOf(path), status, ms: Math.round(performance.now() - started) });
+      }
+    }
+  };
+
+  return { server: createHttpServer(logged), pool };
 }
 
 export async function main(env: Env = process.env): Promise<void> {

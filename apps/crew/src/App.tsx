@@ -36,7 +36,7 @@ export function App() {
   // is gated on import.meta.env.DEV so it never ships to production.
   // Production: the school comes from the signed-in user's memberships; the user id from the token.
   const activeSchool = useActiveSchool();
-  const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '' } : { school: 'school-a', user: 'crew-a1' });
+  const [identity, setIdentity] = useState<Identity>(activeSchool ? { school: activeSchool, user: '' } : { school: 'school-a', user: 'crew-a' });
   const [serviceDate, setServiceDate] = useState(schoolToday);
   const [trips, setTrips] = useState<TripRow[] | null>(null);
   const [tripsLoading, setTripsLoading] = useState(true);
