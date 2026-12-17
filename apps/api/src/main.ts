@@ -186,7 +186,8 @@ export async function main(env: Env = process.env): Promise<void> {
     ? expoNotifier({ accessToken: env.EXPO_ACCESS_TOKEN })
     : logNotifier(entry => log('info', entry));
   const stopDispatcher = startDispatcher(pool, notifier,
-    result => log('info', { msg: 'notifications dispatched', ...result }),
+    // warn when a push was given up on, so the exhausted deliveries show up in log alerts (#136).
+    result => log(result.failed ? 'warn' : 'info', { msg: 'checked' in result ? 'push receipts checked' : 'notifications dispatched', ...result }),
     error => log('error', { msg: 'notification dispatch failed', error: String(error) }));
 
   // Stop ETAs and bus-near alerts for active trips with a route (ADR 0010).

@@ -7,7 +7,7 @@ import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
 import { fixtureAuthenticate } from '../../apps/api/src/auth.ts';
 import { pushTokenHttp } from '../../apps/api/src/notifications/http.ts';
-import { dispatchDue, MAX_ATTEMPTS } from '../../apps/api/src/notifications/outbox.ts';
+import { checkReceipts, dispatchDue, MAX_ATTEMPTS } from '../../apps/api/src/notifications/outbox.ts';
 import { expoNotifier } from '../../apps/api/src/notifications/expo.ts';
 import { setupSchema, schemaUrl } from '../helpers/db.mjs';
 
@@ -149,16 +149,62 @@ test('push notifications: token registration, transactional outbox, delivery and
     await setup.query(`UPDATE "${schema}".notification_deliveries SET locked_until = now() - interval '1 second'`);
     assert(((await dispatchDue(pool, ok)).sent) > 0, 'expired lease is re-claimed');
   });
+
+  await t.test('receipts: unregistered devices are removed, refused pushes fail, missing receipts give up after a day', async () => {
+    await register('g1', 'tok-r1');
+    await register('g3', 'tok-r2');
+    await register('g3', 'tok-r3');
+    await setup.query(`DELETE FROM "${schema}".notification_deliveries; UPDATE "${schema}".notification_outbox SET fanned_out_at = NULL, created_at = now()`);
+    let n = 0;
+    await dispatchDue(pool, { async send(m) { return m.map(() => ({ ok: true, ticketId: 'tk' + n++ })); } });
+    const sent = (await setup.query(`SELECT id, token, ticket_id FROM "${schema}".notification_deliveries WHERE status = 'sent' ORDER BY id`)).rows;
+    assert(sent.length >= 3 && sent.every(d => d.ticket_id), 'ticket ids are kept');
+    const pending = sent.find(d => !['tok-r1', 'tok-r2', 'tok-r3'].includes(d.token));
+    const asked = [];
+    const notifier = { async send() { throw new Error('not used'); }, async receipts(ids) {
+      asked.push(...ids);
+      return Object.fromEntries(sent.filter(d => ids.includes(d.ticket_id) && d !== pending).map(d => [d.ticket_id,
+        d.token === 'tok-r1' || d.token === 'tok-r3' ? { ok: false, unregistered: true, error: 'DeviceNotRegistered' }
+          : d.token === 'tok-r2' ? { ok: false, unregistered: false, error: 'MessageTooBig' } : { ok: true }]));
+    } };
+    assert.deepEqual(await checkReceipts(pool, notifier), { checked: 0, failed: 0 });
+    assert.equal(asked.length, 0, 'not asked before receipts are ready');
+    await setup.query(`UPDATE "${schema}".notification_deliveries SET sent_at = now() - interval '20 minutes'; UPDATE "${schema}".push_tokens SET updated_at = now() - interval '1 hour'`);
+    await register('g3', 'tok-r3'); // the app registered the same token again after the send
+    const failing = sent.filter(d => ['tok-r1', 'tok-r2', 'tok-r3'].includes(d.token)).length;
+    assert.deepEqual(await checkReceipts(pool, notifier), { checked: sent.length - 1, failed: failing });
+    const after = async () => Object.fromEntries((await setup.query(`SELECT id, status, receipt FROM "${schema}".notification_deliveries`)).rows.map(r => [r.id, [r.status, r.receipt]]));
+    const rows = await after();
+    for (const d of sent) {
+      const want = d === pending ? ['sent', null] : d.token === 'tok-r1' || d.token === 'tok-r3' ? ['failed', 'DeviceNotRegistered'] : d.token === 'tok-r2' ? ['failed', 'MessageTooBig'] : ['sent', 'ok'];
+      assert.deepEqual(rows[d.id], want, d.token);
+    }
+    const tokens = (await setup.query(`SELECT token FROM "${schema}".push_tokens WHERE token IN ('tok-r1', 'tok-r2', 'tok-r3') ORDER BY token`)).rows.map(r => r.token);
+    assert.deepEqual(tokens, ['tok-r2', 'tok-r3'], 'only the unregistered token is removed, not one registered again since');
+    const askedAt = async () => (await setup.query(`SELECT receipt_asked_at IS NOT NULL AS a FROM "${schema}".notification_deliveries WHERE id = $1`, [pending.id])).rows[0].a;
+    assert.equal(await askedAt(), true, 'an unanswered row goes to the back of the queue');
+    assert.deepEqual(await checkReceipts(pool, notifier), { checked: 0, failed: 0 }, 'an unanswered receipt waits');
+    await setup.query(`UPDATE "${schema}".notification_deliveries SET sent_at = now() - interval '25 hours' WHERE id = $1`, [pending.id]);
+    assert.deepEqual(await checkReceipts(pool, notifier), { checked: 1, failed: 0 });
+    assert.deepEqual((await after())[pending.id], ['sent', 'unavailable']);
+    assert.deepEqual(await checkReceipts(pool, {}), { checked: 0, failed: 0 }, 'a notifier without receipts is skipped');
+  });
 });
 
 test('expo notifier maps tickets and fails on transport errors', async () => {
   const calls = [];
   const ok = expoNotifier({ accessToken: 'at', fetchImpl: async (url, init) => {
     calls.push({ url, init });
-    return Response.json({ data: [{ status: 'ok' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }] });
+    return url.endsWith('/getReceipts')
+      ? Response.json({ data: { r1: { status: 'ok' }, r2: { status: 'error', message: 'too big', details: { error: 'MessageTooBig' } } } })
+      : Response.json({ data: [{ status: 'ok', id: 'r1' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }] });
   } });
   const results = await ok.send([{ to: 'a', title: 't', body: 'b', data: {} }, { to: 'b', title: 't', body: 'b', data: {} }]);
-  assert.deepEqual(results, [{ ok: true }, { ok: false, unregistered: true, error: 'DeviceNotRegistered' }]);
+  assert.deepEqual(results, [{ ok: true, ticketId: 'r1' }, { ok: false, unregistered: true, error: 'DeviceNotRegistered' }]);
+  assert.deepEqual(await ok.receipts(['r1', 'r2', 'r3']), { r1: { ok: true }, r2: { ok: false, unregistered: false, error: 'MessageTooBig' } });
+  assert.deepEqual(JSON.parse(calls[1].init.body), { ids: ['r1', 'r2', 'r3'] });
+  assert.equal(calls[1].init.headers.authorization, 'Bearer at');
+  await assert.rejects(expoNotifier({ fetchImpl: async () => Response.json({ data: [] }) }).receipts(['x']), /unexpected/);
   assert.equal(calls[0].url, 'https://exp.host/--/api/v2/push/send');
   assert.equal(calls[0].init.headers.authorization, 'Bearer at');
   const down = expoNotifier({ fetchImpl: async () => new Response('', { status: 503 }) });
