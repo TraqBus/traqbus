@@ -153,32 +153,36 @@ test('push notifications: token registration, transactional outbox, delivery and
   await t.test('receipts: unregistered devices are removed, refused pushes fail, missing receipts give up after a day', async () => {
     await register('g1', 'tok-r1');
     await register('g3', 'tok-r2');
+    await register('g3', 'tok-r3');
     await setup.query(`DELETE FROM "${schema}".notification_deliveries; UPDATE "${schema}".notification_outbox SET fanned_out_at = NULL, created_at = now()`);
     let n = 0;
     await dispatchDue(pool, { async send(m) { return m.map(() => ({ ok: true, ticketId: 'tk' + n++ })); } });
     const sent = (await setup.query(`SELECT id, token, ticket_id FROM "${schema}".notification_deliveries WHERE status = 'sent' ORDER BY id`)).rows;
     assert(sent.length >= 3 && sent.every(d => d.ticket_id), 'ticket ids are kept');
-    const pending = sent.find(d => d.token !== 'tok-r1' && d.token !== 'tok-r2');
+    const pending = sent.find(d => !['tok-r1', 'tok-r2', 'tok-r3'].includes(d.token));
     const asked = [];
     const notifier = { async send() { throw new Error('not used'); }, async receipts(ids) {
       asked.push(...ids);
       return Object.fromEntries(sent.filter(d => ids.includes(d.ticket_id) && d !== pending).map(d => [d.ticket_id,
-        d.token === 'tok-r1' ? { ok: false, unregistered: true, error: 'DeviceNotRegistered' }
+        d.token === 'tok-r1' || d.token === 'tok-r3' ? { ok: false, unregistered: true, error: 'DeviceNotRegistered' }
           : d.token === 'tok-r2' ? { ok: false, unregistered: false, error: 'MessageTooBig' } : { ok: true }]));
     } };
     assert.deepEqual(await checkReceipts(pool, notifier), { checked: 0, failed: 0 });
     assert.equal(asked.length, 0, 'not asked before receipts are ready');
-    await setup.query(`UPDATE "${schema}".notification_deliveries SET sent_at = now() - interval '20 minutes'`);
-    const failing = sent.filter(d => d.token === 'tok-r1' || d.token === 'tok-r2').length;
+    await setup.query(`UPDATE "${schema}".notification_deliveries SET sent_at = now() - interval '20 minutes'; UPDATE "${schema}".push_tokens SET updated_at = now() - interval '1 hour'`);
+    await register('g3', 'tok-r3'); // the app registered the same token again after the send
+    const failing = sent.filter(d => ['tok-r1', 'tok-r2', 'tok-r3'].includes(d.token)).length;
     assert.deepEqual(await checkReceipts(pool, notifier), { checked: sent.length - 1, failed: failing });
     const after = async () => Object.fromEntries((await setup.query(`SELECT id, status, receipt FROM "${schema}".notification_deliveries`)).rows.map(r => [r.id, [r.status, r.receipt]]));
     const rows = await after();
     for (const d of sent) {
-      const want = d === pending ? ['sent', null] : d.token === 'tok-r1' ? ['failed', 'DeviceNotRegistered'] : d.token === 'tok-r2' ? ['failed', 'MessageTooBig'] : ['sent', 'ok'];
+      const want = d === pending ? ['sent', null] : d.token === 'tok-r1' || d.token === 'tok-r3' ? ['failed', 'DeviceNotRegistered'] : d.token === 'tok-r2' ? ['failed', 'MessageTooBig'] : ['sent', 'ok'];
       assert.deepEqual(rows[d.id], want, d.token);
     }
-    const tokens = (await setup.query(`SELECT token FROM "${schema}".push_tokens WHERE token IN ('tok-r1', 'tok-r2') ORDER BY token`)).rows.map(r => r.token);
-    assert.deepEqual(tokens, ['tok-r2'], 'only the unregistered token is removed');
+    const tokens = (await setup.query(`SELECT token FROM "${schema}".push_tokens WHERE token IN ('tok-r1', 'tok-r2', 'tok-r3') ORDER BY token`)).rows.map(r => r.token);
+    assert.deepEqual(tokens, ['tok-r2', 'tok-r3'], 'only the unregistered token is removed, not one registered again since');
+    const askedAt = async () => (await setup.query(`SELECT receipt_asked_at IS NOT NULL AS a FROM "${schema}".notification_deliveries WHERE id = $1`, [pending.id])).rows[0].a;
+    assert.equal(await askedAt(), true, 'an unanswered row goes to the back of the queue');
     assert.deepEqual(await checkReceipts(pool, notifier), { checked: 0, failed: 0 }, 'an unanswered receipt waits');
     await setup.query(`UPDATE "${schema}".notification_deliveries SET sent_at = now() - interval '25 hours' WHERE id = $1`, [pending.id]);
     assert.deepEqual(await checkReceipts(pool, notifier), { checked: 1, failed: 0 });

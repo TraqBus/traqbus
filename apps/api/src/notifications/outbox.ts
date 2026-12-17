@@ -248,19 +248,21 @@ export type ReceiptResult = { checked: number; failed: number };
 export async function checkReceipts(pool: Pool, notifier: Notifier): Promise<ReceiptResult> {
   const result = { checked: 0, failed: 0 };
   if (!notifier.receipts) return result;
-  const { rows } = await pool.query<{ id: string; token: string; ticket_id: string; stale: boolean }>(
-    `SELECT id, token, ticket_id, sent_at < now() - make_interval(secs => $2) AS stale FROM notification_deliveries
+  // Rows Expo had no answer for go behind rows not yet asked, so a backlog cannot starve newer ones.
+  const { rows } = await pool.query<{ id: string; token: string; ticket_id: string; stale: boolean; sent_at: Date }>(
+    `SELECT id, token, ticket_id, sent_at, sent_at < now() - make_interval(secs => $2) AS stale FROM notification_deliveries
      WHERE ticket_id IS NOT NULL AND receipt IS NULL AND sent_at <= now() - make_interval(secs => $1)
-     ORDER BY sent_at LIMIT $3`, [RECEIPT_AFTER_MS / 1000, RECEIPT_KEPT_MS / 1000, RECEIPT_CHUNK]);
+     ORDER BY receipt_asked_at NULLS FIRST, sent_at LIMIT $3`, [RECEIPT_AFTER_MS / 1000, RECEIPT_KEPT_MS / 1000, RECEIPT_CHUNK]);
   if (!rows.length) return result;
   const receipts = await notifier.receipts(rows.map(r => r.ticket_id));
-  const ids: string[] = [], answers: string[] = [], gone: string[] = [];
+  const ids: string[] = [], answers: string[] = [], waiting: string[] = [];
+  const gone: { token: string; sentAt: Date }[] = [];
   for (const row of rows) {
     const receipt = receipts[row.ticket_id];
-    if (!receipt && !row.stale) continue;
+    if (!receipt && !row.stale) { waiting.push(row.id); continue; }
     ids.push(row.id);
     answers.push(!receipt ? 'unavailable' : receipt.ok ? 'ok' : receipt.error.slice(0, 500));
-    if (receipt && !receipt.ok) { result.failed++; if (receipt.unregistered) gone.push(row.token); }
+    if (receipt && !receipt.ok) { result.failed++; if (receipt.unregistered) gone.push({ token: row.token, sentAt: row.sent_at }); }
   }
   if (ids.length) {
     await pool.query(
@@ -269,7 +271,13 @@ export async function checkReceipts(pool: Pool, notifier: Notifier): Promise<Rec
          last_error = CASE WHEN s.answer IN ('ok', 'unavailable') THEN d.last_error ELSE s.answer END
        FROM unnest($1::bigint[], $2::text[]) AS s(id, answer) WHERE d.id = s.id`, [ids, answers]);
   }
-  if (gone.length) await pool.query('DELETE FROM push_tokens WHERE token = ANY($1)', [gone]);
+  if (waiting.length) await pool.query('UPDATE notification_deliveries SET receipt_asked_at = now() WHERE id = ANY($1)', [waiting]);
+  // Only a registration older than the send: the app may have registered the same token again since.
+  if (gone.length) {
+    await pool.query(
+      `DELETE FROM push_tokens p USING unnest($1::text[], $2::timestamptz[]) AS g(token, sent_at)
+       WHERE p.token = g.token AND p.updated_at <= g.sent_at`, [gone.map(g => g.token), gone.map(g => g.sentAt)]);
+  }
   result.checked = ids.length;
   return result;
 }
@@ -285,10 +293,10 @@ export function startDispatcher(pool: Pool, notifier: Notifier, onResult: (r: Di
     // Receipts about once a minute: a receipt is not ready for 15 minutes anyway.
     const receipts = passes++ % 30 === 0;
     dispatchDue(pool, notifier)
-      .then(async r => {
-        if (r.fannedOut || r.sent || r.retrying || r.failed || r.expired) onResult(r);
-        if (receipts) { const c = await checkReceipts(pool, notifier); if (c.checked) onResult(c); }
-      })
+      .then(r => { if (r.fannedOut || r.sent || r.retrying || r.failed || r.expired) onResult(r); })
+      .catch(onError)
+      .then(() => receipts ? checkReceipts(pool, notifier) : null)
+      .then(c => { if (c?.checked) onResult(c); })
       .catch(onError)
       .finally(() => { running = false; });
   }, intervalMs);
