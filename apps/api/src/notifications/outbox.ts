@@ -3,11 +3,13 @@ import { isLang, locale, translator, type Lang } from '../../../../packages/i18n
 
 // Delivery is behind an interface: Expo push today, direct FCM/APNs or SMS later.
 export type PushMessage = { to: string; title: string; body: string; data: Record<string, unknown> };
-export type PushResult = { ok: true } | { ok: false; unregistered: boolean; error: string };
+export type PushResult = { ok: true; ticketId?: string } | { ok: false; unregistered: boolean; error: string };
 export interface Notifier {
   // At most CHUNK messages per call. Throws on transport failure; otherwise one result per
   // message, in order.
   send(messages: PushMessage[]): Promise<PushResult[]>;
+  // At most RECEIPT_CHUNK ids. Answer per ticket id; ids without a receipt yet are left out.
+  receipts?(ticketIds: string[]): Promise<Record<string, PushResult>>;
 }
 export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped'
   | 'trip_cancelled' | 'trip_delayed' | 'trip_changed';
@@ -210,15 +212,18 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
     return result;
   }
   const sent: string[] = [];
+  const ticketIds: (string | null)[] = [];
   const gone: { id: string; token: string }[] = [];
   for (const [i, d] of claimed.entries()) {
     const ticket = tickets[i];
-    if (ticket?.ok) sent.push(d.id);
+    if (ticket?.ok) { sent.push(d.id); ticketIds.push(ticket.ticketId ?? null); }
     else if (ticket && ticket.unregistered) gone.push(d);
     else await retry([d.id], [d.attempts], ticket ? ticket.error : 'missing ticket');
   }
   if (sent.length) {
-    await pool.query("UPDATE notification_deliveries SET status = 'sent', locked_until = NULL WHERE id = ANY($1) AND status = 'pending'", [sent]);
+    await pool.query(
+      `UPDATE notification_deliveries d SET status = 'sent', locked_until = NULL, sent_at = now(), ticket_id = s.ticket
+       FROM unnest($1::bigint[], $2::text[]) AS s(id, ticket) WHERE d.id = s.id AND d.status = 'pending'`, [sent, ticketIds]);
     result.sent = sent.length;
   }
   if (gone.length) {
@@ -229,15 +234,61 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
   return result;
 }
 
+// Expo: receipts are ready about 15 minutes after a send and kept for a day.
+export const RECEIPT_AFTER_MS = 15 * 60_000;
+export const RECEIPT_KEPT_MS = 24 * 3600_000;
+export const RECEIPT_CHUNK = 300;
+export type ReceiptResult = { checked: number; failed: number };
+
+// Step 3: read receipts for sent pushes. A refused message is marked failed with Expo's error,
+// and a token Expo says is unregistered is removed. Two instances checking the same rows write
+// the same answer, so no lock is taken.
+// shortcut: a receipt error is final (no resend, even for MessageRateExceeded); resend if pilot
+// receipts show rate errors.
+export async function checkReceipts(pool: Pool, notifier: Notifier): Promise<ReceiptResult> {
+  const result = { checked: 0, failed: 0 };
+  if (!notifier.receipts) return result;
+  const { rows } = await pool.query<{ id: string; token: string; ticket_id: string; stale: boolean }>(
+    `SELECT id, token, ticket_id, sent_at < now() - make_interval(secs => $2) AS stale FROM notification_deliveries
+     WHERE ticket_id IS NOT NULL AND receipt IS NULL AND sent_at <= now() - make_interval(secs => $1)
+     ORDER BY sent_at LIMIT $3`, [RECEIPT_AFTER_MS / 1000, RECEIPT_KEPT_MS / 1000, RECEIPT_CHUNK]);
+  if (!rows.length) return result;
+  const receipts = await notifier.receipts(rows.map(r => r.ticket_id));
+  const ids: string[] = [], answers: string[] = [], gone: string[] = [];
+  for (const row of rows) {
+    const receipt = receipts[row.ticket_id];
+    if (!receipt && !row.stale) continue;
+    ids.push(row.id);
+    answers.push(!receipt ? 'unavailable' : receipt.ok ? 'ok' : receipt.error.slice(0, 500));
+    if (receipt && !receipt.ok) { result.failed++; if (receipt.unregistered) gone.push(row.token); }
+  }
+  if (ids.length) {
+    await pool.query(
+      `UPDATE notification_deliveries d SET receipt = s.answer,
+         status = CASE WHEN s.answer IN ('ok', 'unavailable') THEN d.status ELSE 'failed' END,
+         last_error = CASE WHEN s.answer IN ('ok', 'unavailable') THEN d.last_error ELSE s.answer END
+       FROM unnest($1::bigint[], $2::text[]) AS s(id, answer) WHERE d.id = s.id`, [ids, answers]);
+  }
+  if (gone.length) await pool.query('DELETE FROM push_tokens WHERE token = ANY($1)', [gone]);
+  result.checked = ids.length;
+  return result;
+}
+
 // Polls the outbox; one pass at a time. Returns a stop function for shutdown.
-export function startDispatcher(pool: Pool, notifier: Notifier, onResult: (r: DispatchResult) => void,
+export function startDispatcher(pool: Pool, notifier: Notifier, onResult: (r: DispatchResult | ReceiptResult) => void,
   onError: (error: unknown) => void, intervalMs = 2000): () => void {
   let running = false;
+  let passes = 0;
   const timer = setInterval(() => {
     if (running) return;
     running = true;
+    // Receipts about once a minute: a receipt is not ready for 15 minutes anyway.
+    const receipts = passes++ % 30 === 0;
     dispatchDue(pool, notifier)
-      .then(r => { if (r.fannedOut || r.sent || r.retrying || r.failed || r.expired) onResult(r); })
+      .then(async r => {
+        if (r.fannedOut || r.sent || r.retrying || r.failed || r.expired) onResult(r);
+        if (receipts) { const c = await checkReceipts(pool, notifier); if (c.checked) onResult(c); }
+      })
       .catch(onError)
       .finally(() => { running = false; });
   }, intervalMs);
