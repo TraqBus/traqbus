@@ -10,6 +10,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@clerk/expo": "^4.18.8",
     "@maplibre/maplibre-react-native": "11.5.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.1",
@@ -17,6 +18,7 @@
     "expo-device": "~58.0.5",
     "expo-localization": "~58.0.5",
     "expo-notifications": "~58.1.11",
+    "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.1",
     "react-native": "0.88.2"
