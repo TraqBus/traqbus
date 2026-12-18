@@ -62,6 +62,11 @@ export const sqliteFixStore: FixStore = {
   },
 };
 
+// The trip is over on the server, so its queued fixes can never be accepted.
+export async function dropFixes(session: string): Promise<void> {
+  await (await db()).runAsync('DELETE FROM fixes WHERE session = ?', [session]);
+}
+
 export async function loadActiveTrip(): Promise<ActiveTrip | null> {
   const row = await (await db()).getFirstAsync<{ body: string }>('SELECT body FROM active_trip WHERE id = 1');
   return row ? (JSON.parse(row.body) as ActiveTrip) : null;

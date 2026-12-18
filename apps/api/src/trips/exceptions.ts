@@ -1,5 +1,6 @@
 // Trip exceptions (#67, #120, ADR 0015). A dispatcher cancels a scheduled trip, swaps its bus or
-// crew before it starts or replaces the bus during phone tracking, and the dispatcher or the trip's crew reports a delay. Each change locks
+// crew before it starts or replaces the bus during phone tracking, ends a running trip (for example
+// the crew phone died), and the dispatcher or the trip's crew reports a delay. Each change locks
 // the trip row, writes an append-only audit row and queues a guardian push in the same
 // transaction. Absence stays a manual crew mark (ADR 0012); nothing here, and nothing driven by
 // GPS, marks a child absent.
@@ -11,11 +12,14 @@ import { TripProblem, requireAvailableBus, type LocationSource } from './postgre
 import { readBody, respond } from './http.ts';
 import { isId, isUuid } from './validation.ts';
 
-export const EXCEPTIONS_PATH = /^\/v1\/trips\/([^/]+)\/(cancel|delay|reassign)$/;
+export const EXCEPTIONS_PATH = /^\/v1\/trips\/([^/]+)\/(cancel|delay|reassign|office-end)$/;
 export const DELAY_MIN = 5;
 export const DELAY_MAX = 120;
 export const DELAY_NOTE_MAX = 140;
 export const CANCEL_REASON_MAX = 200;
+// Parents see only a reason picked from this list (ADR 0017); the free text stays with the school.
+export const CANCEL_REASON_CODES = ['weather', 'breakdown', 'school_closed', 'other'] as const;
+export type CancelReasonCode = typeof CANCEL_REASON_CODES[number];
 // At most one delay push per trip in this window; a newer report replaces a held one.
 export const EXCEPTION_PUSH_GAP_MS = 10 * 60_000;
 
@@ -23,7 +27,8 @@ type Status = 'scheduled' | 'active' | 'completed' | 'cancelled';
 type Locked = {
   today: boolean; status: Status; crew_id: string; vehicle_id: string | null; location_source: LocationSource;
   delay_minutes: number | null; delay_note: string | null; delay_reported_at: Date | null;
-  cancel_reason: string | null; cancelled_at: Date | null;
+  cancel_reason: string | null; cancel_reason_code: CancelReasonCode | null; cancelled_at: Date | null;
+  end_reason: string | null; ended_at: Date | null; final_sequence: string | null;
 };
 export type Delay = { minutes: number; note: string | null; reportedAt: string };
 export type Assignment = { crewId: string; vehicleId: string | null; locationSource: LocationSource };
@@ -52,7 +57,7 @@ export function tripExceptions(pool: Pool) {
   async function lockTrip(client: PoolClient, actor: SchoolActor, tripId: string): Promise<Locked> {
     const { rows } = await client.query<Locked>(
       `SELECT t.status, t.crew_id, t.vehicle_id, t.location_source, t.delay_minutes, t.delay_note, t.delay_reported_at,
-              t.cancel_reason, t.cancelled_at, t.service_date = (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AS today
+              t.cancel_reason, t.cancel_reason_code, t.cancelled_at, t.end_reason, t.ended_at, t.final_sequence, t.service_date = (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date AS today
        FROM trips t
        JOIN school_members m ON m.school_id = t.school_id AND m.user_id = $3 AND m.role = $4 AND m.revoked_at IS NULL
        WHERE t.school_id = $1 AND t.id = $2 AND ($4 = 'dispatcher' OR ($4 = 'crew' AND t.crew_id = $3))
@@ -62,7 +67,7 @@ export function tripExceptions(pool: Pool) {
     return rows[0];
   }
 
-  async function audit(client: PoolClient, actor: SchoolActor, tripId: string, kind: 'cancelled' | 'delayed' | 'reassigned',
+  async function audit(client: PoolClient, actor: SchoolActor, tripId: string, kind: 'cancelled' | 'delayed' | 'reassigned' | 'ended',
     before: unknown, after: unknown) {
     await client.query(
       `INSERT INTO trip_exception_events (school_id, trip_id, kind, actor_id, actor_role, before, after)
@@ -99,23 +104,55 @@ export function tripExceptions(pool: Pool) {
   return {
     // Only a scheduled trip is cancelled. Cancelling again returns the same result and changes
     // nothing; a running or finished trip is refused.
-    async cancel(actor: SchoolActor, tripId: string, reason: string) {
+    async cancel(actor: SchoolActor, tripId: string, reason: string, reasonCode: CancelReasonCode | null = null) {
       requireDispatcher(actor);
       return transaction(async client => {
         const trip = await lockTrip(client, actor, tripId);
-        if (trip.status === 'cancelled') return { tripId, status: 'cancelled' as const, reason: trip.cancel_reason, cancelledAt: iso(trip.cancelled_at) };
+        if (trip.status === 'cancelled') {
+          return { tripId, status: 'cancelled' as const, reason: trip.cancel_reason, reasonCode: trip.cancel_reason_code, cancelledAt: iso(trip.cancelled_at) };
+        }
         if (trip.status === 'active') throw new TripProblem(409, 'Trip has started and cannot be cancelled. End it from the crew app.');
         if (trip.status === 'completed') throw new TripProblem(409, 'Trip already completed');
         const { rows: [row] } = await client.query<{ cancelled_at: Date }>(
-          `UPDATE trips SET status = 'cancelled', cancelled_at = now(), cancelled_by = $3, cancel_reason = $4
+          `UPDATE trips SET status = 'cancelled', cancelled_at = now(), cancelled_by = $3, cancel_reason = $4, cancel_reason_code = $5
            WHERE school_id = $1 AND id = $2 RETURNING cancelled_at`,
-          [actor.schoolId, tripId, actor.userId, reason]);
-        await audit(client, actor, tripId, 'cancelled', { status: trip.status }, { status: 'cancelled', reason });
+          [actor.schoolId, tripId, actor.userId, reason, reasonCode]);
+        await audit(client, actor, tripId, 'cancelled', { status: trip.status },
+          { status: 'cancelled', reason, ...(reasonCode ? { reasonCode } : {}) });
         await client.query(
-          `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key) VALUES ($1, $2, 'trip_cancelled', $3)
+          `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload) VALUES ($1, $2, 'trip_cancelled', $3, $4)
            ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
-          [actor.schoolId, tripId, `trip_cancelled:${tripId}`]);
-        return { tripId, status: 'cancelled' as const, reason, cancelledAt: iso(row.cancelled_at) };
+          [actor.schoolId, tripId, `trip_cancelled:${tripId}`, reasonCode ? { reasonCode } : {}]);
+        return { tripId, status: 'cancelled' as const, reason, reasonCode, cancelledAt: iso(row.cancelled_at) };
+      });
+    },
+
+    // The office ends a running trip, for example when the crew phone died. It completes with the
+    // fixes already committed as its final sequence; a later end from the crew phone is accepted
+    // as is (transition in postgres.ts). Ending again returns the first result.
+    async officeEnd(actor: SchoolActor, tripId: string, reason: string) {
+      requireDispatcher(actor);
+      return transaction(async client => {
+        const trip = await lockTrip(client, actor, tripId);
+        if (trip.status === 'completed' && trip.end_reason !== null) {
+          return { tripId, status: 'completed' as const, reason: trip.end_reason, endedAt: iso(trip.ended_at), finalSequence: Number(trip.final_sequence) };
+        }
+        if (trip.status === 'completed') throw new TripProblem(409, 'Trip already completed');
+        if (trip.status === 'cancelled') throw new TripProblem(409, 'Trip was cancelled');
+        if (trip.status === 'scheduled') throw new TripProblem(409, 'Trip has not started. Cancel it instead.');
+        const { rows: [row] } = await client.query<{ ended_at: Date; final_sequence: string }>(
+          `UPDATE trips SET status = 'completed', ended_at = now(), ended_by = $3, end_reason = $4, signal_lost_at = NULL,
+             final_sequence = (SELECT coalesce(max(sequence), 0) FROM location_fixes WHERE school_id = $1 AND trip_id = $2)
+           WHERE school_id = $1 AND id = $2 RETURNING ended_at, final_sequence`,
+          [actor.schoolId, tripId, actor.userId, reason]);
+        const finalSequence = Number(row.final_sequence);
+        await audit(client, actor, tripId, 'ended', { status: 'active' }, { status: 'completed', reason, finalSequence });
+        // Same key as a crew end, so parents hear "trip completed" once whoever ends it.
+        await client.query(
+          `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key) VALUES ($1, $2, 'trip_ended', $3)
+           ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
+          [actor.schoolId, tripId, `trip_ended:${tripId}`]);
+        return { tripId, status: 'completed' as const, reason, endedAt: iso(row.ended_at), finalSequence };
       });
     },
 
@@ -221,10 +258,15 @@ export function tripExceptionHttp(store: TripExceptions, authenticate: Authentic
       }
       if (actor.role !== 'dispatcher') return respond(403, { error: 'Action not allowed' });
       const body = await readBody(request);
-      if (action === 'cancel') {
+      if (action === 'cancel' || action === 'office-end') {
         const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
         if (!reason || reason.length > CANCEL_REASON_MAX) throw new TripProblem(400, `Reason is required, at most ${CANCEL_REASON_MAX} characters`);
-        return respond(200, await store.cancel(actor, tripId, reason));
+        if (action === 'office-end') return respond(200, await store.officeEnd(actor, tripId, reason));
+        const code = body.reasonCode ?? null;
+        if (code !== null && !CANCEL_REASON_CODES.includes(code as CancelReasonCode)) {
+          throw new TripProblem(400, `reasonCode must be one of ${CANCEL_REASON_CODES.join(', ')}`);
+        }
+        return respond(200, await store.cancel(actor, tripId, reason, code as CancelReasonCode | null));
       }
       const { crewId, vehicleId, locationSource } = body;
       if ((crewId !== undefined && !isId(crewId)) || (vehicleId !== undefined && vehicleId !== null && !isId(vehicleId)) ||

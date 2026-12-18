@@ -5,6 +5,7 @@ import { createClient, type AuthAdapter, type Session } from '../../../packages/
 import { bearerAuth } from '../../../packages/api-client/src/bearer.ts';
 import { fixtureAuth } from '../../../packages/api-client/src/fixture.ts';
 import type { NewInvite } from '../../../packages/api-client/src/index.ts';
+import type { ReasonCode } from '../../../packages/i18n/src/index.ts';
 
 type TokenSource = () => Promise<string | null>;
 let getToken: TokenSource = async () => null;
@@ -62,7 +63,8 @@ import type { Resolution } from '../../../packages/api-client/src/index.ts';
 export const loadMemberships = async () =>
   (await client.memberships({ school: '', user: '', role: 'dispatcher' })).filter(m => m.role === 'dispatcher');
 // Trip exceptions (ADR 0015): cancel and change bus or crew before a trip starts; report a delay.
-export const cancelTrip = (id: Identity, tripId: string, reason: string) => client.cancelTrip(id, tripId, reason);
+export const cancelTrip = (id: Identity, tripId: string, reason: string, reasonCode?: ReasonCode) => client.cancelTrip(id, tripId, reason, reasonCode);
+export const endTripByOffice = (id: Identity, tripId: string, reason: string) => client.endTripByOffice(id, tripId, reason);
 export const reportDelay = (id: Identity, tripId: string, minutes: number, note?: string) => client.reportDelay(id, tripId, minutes, note);
 export const reassignTrip = (id: Identity, tripId: string, change: Reassignment) => client.reassignTrip(id, tripId, change);
 export type { Reassignment } from '../../../packages/api-client/src/index.ts';

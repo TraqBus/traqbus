@@ -50,7 +50,7 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   // Stale positions (received 2 minutes ago) produce no alert even though the bus is at the park.
   await fix(100, 140_000, 120); await fix(300, 130_000, 120); await fix(500, 120_000, 120);
   assert.deepEqual(await evaluateTrips(pool), { trips: 1, alerts: 0, skipped: 0, failed: 0 }, 'no alert from a stale position');
-  assert.equal((await snapshot('kidPark')).eta, null, 'no ETA shown while stale');
+  assert.equal((await snapshot('kidPark')).eta?.basis, 'route', 'while stale the last estimate is kept (ADR 0015), the apps label it');
 
   // The lake guardian wants a 5 minute heads-up; the park guardian keeps the 10 minute default.
   await setup.query("INSERT INTO guardian_alert_preferences (school_id, guardian_id, lead_minutes) VALUES ('s1','gLake',5)");

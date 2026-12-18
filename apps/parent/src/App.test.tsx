@@ -41,7 +41,7 @@ describe('Parent viewer', () => {
 
     expect(await screen.findByText('Live')).toBeTruthy();
     expect(await screen.findByText('Trip in progress.')).toBeTruthy();
-    expect(await screen.findByText(/received 5s ago/)).toBeTruthy();
+    expect(await screen.findByText(/Last updated 5s ago/)).toBeTruthy();
     expect(await screen.findByText('About 8 min to Park Gate')).toBeTruthy();
     expect(await screen.findByText(/^On the bus\. Boarded at/)).toBeTruthy();
 
@@ -128,6 +128,22 @@ describe('Parent viewer', () => {
     await screen.findByRole('option', { name: /student-a/ });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
     expect(await screen.findByText("Your child's stop: Park Gate. ETA paused until the bus location updates.")).toBeTruthy();
+  });
+
+  it('a silent bus keeps the last position and estimate, marked with how old they are', async () => {
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'active', studentIds: ['student-a'] }] },
+      '/v1/trips/trip-1': { status: 'active', freshness: 'stale', stop: { id: 'p', name: 'Park Gate' }, eta: { etaSeconds: 420, basis: 'route' },
+        latest: { sequence: 9, latitude: 26.9, longitude: 75.8, capturedAt: 1, receiveAgeMs: 7 * 60_000, source: 'phone' } },
+    });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('option', { name: /student-a/ });
+    await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
+    expect(await screen.findByText('Last estimate: about 7 min to Park Gate. It may be out of date.')).toBeTruthy();
+    expect(screen.getByText('Last updated 7 min ago')).toBeTruthy();
+    expect(screen.getByText(/has not sent its location recently/)).toBeTruthy();
   });
 
   it('lets the parent choose how early the alert comes, and saves it', async () => {

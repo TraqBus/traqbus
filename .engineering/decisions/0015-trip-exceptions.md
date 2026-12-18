@@ -29,10 +29,19 @@ A school day does not always run to plan. A trip is called off, a bus runs late,
 
 Migration: `020_trip_exceptions.sql`. Grants: `runtime-grants.sql`. Tests: `tests/integration/trip-exceptions.test.mjs`.
 
+## Second pass (built 2026-12-18, answers in ADR 0017)
+
+- **Cancel reason to parents** (question 2): `POST /v1/trips/{id}/cancel` takes an optional `reasonCode` (`weather`, `breakdown`, `school_closed`, `other`), stored as `trips.cancel_reason_code`. The `trip_cancelled` push body and the guardian snapshot (`cancelReason`) give the picked reason in English or Hindi. No code, or `other`: the general message, as before. The free-text reason still stays with the school. The admin cancel form has a "Reason parents see" picker.
+- **Office ends a running trip** (question 4): `POST /v1/trips/{id}/office-end {reason}`, dispatcher, `active` trips only (a scheduled trip is cancelled instead). The trip becomes `completed`, not a new status: parents, reports and the audit chain already understand completed, and the capture-session and final-sequence checks hold because `final_sequence` is set to the highest committed fix (0 with none). `ended_by` and `end_reason` record who and why. Parents get the usual `trip_ended` push, once whoever ends the trip (same dedupe key). Audited as `ended` in `trip_exception_events`; the hash chain logs `trip.end`. If the crew phone comes back, its end call is accepted unchanged and new fixes are refused (409 "Trip is not active"). On that refusal, or when the trip list shows the trip completed, the crew apps stop tracking, drop the queued fixes for the trip, clear it and say "The office ended this trip". Admin: "End trip" on a running row, with a reason and a confirm step.
+- **Silent crew phone**: the ETA evaluator tick (single instance through its advisory lock) flags each `active` phone trip whose bus has no active tracker, once it has run 5 minutes (`SILENT_PHONE_MINUTES`) and its newest fix was received over 5 minutes ago (`trips.last_fix_at`, written by each fix under the trip row lock and checked in the flagging UPDATE, which Postgres rechecks after waiting on that lock, so a fix committed meanwhile is never missed). It sets `trips.signal_lost_at` and queues one `trip_signal_lost` push to the trip's guardians (dedupe key carries `signal_lost_at`), at most one per trip per 20 minutes. A fix captured in the last 2 minutes clears the flag (an old backlog replayed late does not), so a later loss alerts again after the cool-down; ending the trip clears it too. No "restored" push to parents. The admin trip board shows "Bus location not updating" (`signalLost`, dispatchers only). Parents keep the last position, and now also the last ETA while the position is stale; both apps say "Last estimate ... It may be out of date" and "Last updated N min ago". A push queued before the trip ended is dropped at fan-out.
+- Not built: crew push notifications, vehicle retirement, takeover of a running trip by another phone or a tracker (ADR 0017, provisional).
+
+Migration: `025_trip_reasons_silent.sql`. Tests: `tests/integration/dead-phone.test.mjs`.
+
 ## Open questions for the Head of Engineering
 
 1. **Mid-trip capture handover.** Should a future version let crew or a hardware tracker take over the capture session?
-2. **Cancel reason and delay note to parents.** Both stay with the school now, because they are free text and may name people. Should parents see a reason chosen from a fixed list (weather, breakdown, school closed)?
+2. **Cancel reason and delay note to parents.** Answered (ADR 0017): parents see a reason picked from a fixed list; free text stays with the school. Built, see second pass.
 3. **Vehicle retirement.** Should vehicles get a retired state in addition to the running-trip check?
-4. **Cancel a running trip.** Refused now; the crew ends it. Should a dispatcher be able to abort an active trip (for example the crew phone died), and what do parents hear?
+4. **Cancel a running trip.** Answered (ADR 0017): the dispatcher can end it; parents hear "trip completed". Built, see second pass.
 5. **Crew notice.** The old and new crew are not pushed when a swap or cancel happens (crew have no push yet). They see it on the next trip list refresh.

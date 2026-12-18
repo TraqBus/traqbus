@@ -1,6 +1,7 @@
 // Pure presentation logic (no React Native imports) so it runs under node:test.
 import type { Freshness, Snapshot, TripRow } from '../../../packages/api-client/src/index.ts';
-import { translator, type Key, type Lang } from '../../../packages/i18n/src/index.ts';
+import type { Key } from '../../../packages/i18n/src/index.ts';
+export { ageText } from '../../../packages/api-client/src/present.ts';
 
 export const FRESHNESS: Record<Freshness, { label: Key; tone: 'live' | 'warn' | 'idle' }> = {
   fresh: { label: 'fresh.fresh', tone: 'live' },
@@ -13,14 +14,6 @@ export const FRESHNESS: Record<Freshness, { label: Key; tone: 'live' | 'warn' | 
 export function pickTrip(trips: TripRow[], studentId: string): TripRow | null {
   const mine = trips.filter(t => t.studentIds.includes(studentId));
   return mine.find(t => t.status === 'active') ?? mine.find(t => t.status === 'scheduled') ?? mine.at(-1) ?? null;
-}
-
-// Never present an old point as live: age comes from the server's receive age at fetch time.
-export function ageText(snapshot: Snapshot, fetchedAt: number, now: number, lang: Lang = 'en'): string | null {
-  if (!snapshot.latest || snapshot.freshness === 'completed') return null;
-  const t = translator(lang);
-  const seconds = Math.max(0, Math.round((snapshot.latest.receiveAgeMs + (now - fetchedAt)) / 1000));
-  return seconds < 60 ? t('age.seconds', { n: seconds }) : t('age.minutes', { n: Math.floor(seconds / 60) });
 }
 
 // Poll fast while the bus is moving, slowly otherwise, never in the background.

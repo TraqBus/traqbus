@@ -1,6 +1,7 @@
 // Background evaluator (ADR 0010): for each active trip with a route, compute stop ETAs from the
 // trip's declared location source, store them for the guardian snapshot, and enqueue one
-// bus_near alert per (trip, stop). The pure maths lives in eta.ts; this file is only I/O.
+// bus_near alert per (trip, stop). It also flags crew phones that went silent (ADR 0015). The pure
+// maths lives in eta.ts; this file is only I/O.
 import type { Pool, PoolClient } from 'pg';
 import { alertCandidates, DEFAULT_LEAD_MIN, FOLLOW_UP_FROM_MIN, FOLLOW_UP_LEAD_MIN, isDue, recentSpeed, stopEtas, type AlertCandidate, type Sample, type Stop } from './eta.ts';
 
@@ -18,6 +19,34 @@ const SAMPLE_LIMIT = 30;
 const ALERT_MAX_CAPTURE_AGE_MS = 120_000;
 // One evaluator across instances; others skip the tick.
 const LOCK_KEY = 7_340_010;
+// A phone trip with no active tracker on its bus that has had no fix for this long (and has run
+// this long) is flagged for the office and its guardians are told once per loss.
+export const SILENT_PHONE_MINUTES = 5;
+// A phone that keeps dropping out alerts parents at most this often; the office flag still follows it.
+export const SIGNAL_LOST_PUSH_GAP_MINUTES = 20;
+
+// Flags each newly silent phone trip and queues one trip_signal_lost push for it. A recent fix
+// clears the flag (recordFix), so a later loss gets a new key and may alert again. last_fix_at is
+// in the WHERE so the check is redone if a fix commits while this waits on the trip row.
+async function flagSilentPhones(client: PoolClient): Promise<number> {
+  const { rowCount } = await client.query(
+    `WITH lost AS (
+       UPDATE trips t SET signal_lost_at = now()
+       WHERE t.status = 'active' AND t.location_source = 'phone' AND t.signal_lost_at IS NULL
+         AND coalesce(t.started_at, '-infinity') < now() - make_interval(mins => $1)
+         AND NOT EXISTS (SELECT 1 FROM tracking_devices d WHERE d.school_id = t.school_id AND d.vehicle_id = t.vehicle_id
+           AND d.revoked_at IS NULL AND d.activated_at IS NOT NULL)
+         AND coalesce(t.last_fix_at, '-infinity') < now() - make_interval(mins => $1)
+       RETURNING t.school_id, t.id, t.signal_lost_at)
+     INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key)
+     SELECT school_id, id, 'trip_signal_lost', 'trip_signal_lost:' || id || ':' || (extract(epoch FROM signal_lost_at) * 1000000)::bigint
+     FROM lost
+     WHERE NOT EXISTS (SELECT 1 FROM notification_outbox o WHERE o.school_id = lost.school_id AND o.trip_id = lost.id
+       AND o.kind = 'trip_signal_lost' AND o.created_at > now() - make_interval(mins => $2))
+     ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
+    [SILENT_PHONE_MINUTES, SIGNAL_LOST_PUSH_GAP_MINUTES]);
+  return rowCount ?? 0;
+}
 
 type TripRow = {
   school_id: string; id: string; route_id: string; location_source: 'phone' | 'device'; vehicle_id: string | null;
@@ -74,6 +103,12 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
           await client.query('ROLLBACK').catch(() => {});
           onTripError(error);
         }
+      }
+      try {
+        result.alerts += await flagSilentPhones(client);
+      } catch (error) {
+        result.failed++;
+        onTripError(error);
       }
       return result;
 

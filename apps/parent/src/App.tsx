@@ -2,7 +2,7 @@ import { SchoolPicker, useActiveSchool, useReloadSchools } from './auth-gate.tsx
 import { ClaimForm } from './claim.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
-import { attendanceLine, CLIENT_STALE_MS, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
+import { ageText, attendanceLine, CLIENT_STALE_MS, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
@@ -229,11 +229,10 @@ export function App() {
             </>}
             <StopLine text={attendanceLine(view.snapshot, lang)} />
             <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt), lang)} />
-            {view.snapshot.latest && view.snapshot.freshness !== 'completed' && (
-              <p style={{ margin: '6px 0 0', color: '#6b7280' }}>
-                {t('trip.lastPosition', { n: Math.round(view.snapshot.latest.receiveAgeMs / 1000) })}
-              </p>
+            {ageText(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt), lang) && (
+              <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{ageText(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt), lang)}</p>
             )}
+            {shownFreshness(view.snapshot, view.fetchedAt, now) === 'stale' && <p style={{ margin: '6px 0 0', color: '#92400e' }}>{t('trip.stale')}</p>}
           </div>
         )}
       </section>

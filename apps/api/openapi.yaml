@@ -114,6 +114,8 @@ paths:
                         registration: { type: [string, 'null'], description: Dispatcher and crew only. }
                         locationSource: { type: string, enum: [phone, device], description: Dispatcher and crew only. }
                         cancelReason: { type: [string, 'null'], description: Dispatcher only. }
+                        cancelReasonCode: { type: [string, 'null'], enum: [weather, breakdown, school_closed, other, null], description: Dispatcher only. The reason parents see. }
+                        signalLost: { type: boolean, description: Dispatcher only. True while a running phone trip with no tracker has sent no location for 5 minutes or more. }
                         studentIds:
                           type: array
                           items:
@@ -315,8 +317,62 @@ paths:
       operationId: cancelTrip
       summary: Cancel a scheduled trip (dispatcher, ADR 0015)
       description: Only a scheduled trip can be cancelled; a running or finished one is refused with 409. Cancelling
-        again returns the first result unchanged. Guardians of the trip's students get a trip_cancelled push. The crew
-        can no longer start it. Writes an audit row.
+        again returns the first result unchanged. Guardians of the trip's students get a trip_cancelled push, which
+        names reasonCode when one is picked. The crew can no longer start it. Writes an audit row.
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema: { type: string, enum: [dispatcher] }
+        description: Selects the acting role. The server confirms the account currently holds it in the active school.
+      - $ref: '#/components/parameters/Trip'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 200, description: Kept for the school; not sent to parents. }
+                reasonCode: { type: [string, 'null'], enum: [weather, breakdown, school_closed, other, null], description: Optional. Shown to parents in their language. }
+      responses:
+        '200':
+          description: Trip is cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tripId, status, reason, reasonCode, cancelledAt]
+                properties:
+                  tripId: { $ref: '#/components/schemas/Uuid' }
+                  status: { type: string, enum: [cancelled] }
+                  reason: { type: string }
+                  reasonCode: { type: [string, 'null'], enum: [weather, breakdown, school_closed, other, null] }
+                  cancelledAt: { type: string, format: date-time }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/trips/{tripId}/office-end:
+    post:
+      operationId: endTripByOffice
+      summary: End a running trip from the office (dispatcher, ADR 0015)
+      description: For example when the crew phone died. Only an active trip; a scheduled one is cancelled instead
+        (409). The trip completes with the location fixes already committed as its final sequence. Guardians get the
+        usual trip_ended push (once, whoever ends the trip). A later end from the crew phone is accepted and changes
+        nothing. Ending again returns the first result. Writes an audit row.
       parameters:
       - $ref: '#/components/parameters/School'
       - name: traqbus-role
@@ -336,17 +392,18 @@ paths:
                 reason: { type: string, minLength: 1, maxLength: 200, description: Kept for the school; not sent to parents. }
       responses:
         '200':
-          description: Trip is cancelled.
+          description: Trip is completed.
           content:
             application/json:
               schema:
                 type: object
-                required: [tripId, status, reason, cancelledAt]
+                required: [tripId, status, reason, endedAt, finalSequence]
                 properties:
                   tripId: { $ref: '#/components/schemas/Uuid' }
-                  status: { type: string, enum: [cancelled] }
+                  status: { type: string, enum: [completed] }
                   reason: { type: string }
-                  cancelledAt: { type: string, format: date-time }
+                  endedAt: { type: string, format: date-time }
+                  finalSequence: { type: integer, minimum: 0 }
         '400':
           $ref: '#/components/responses/Error400'
         '401':
@@ -2245,8 +2302,12 @@ components:
       allOf:
       - $ref: '#/components/schemas/GuardianTripState'
       - type: object
-        required: [stop, eta, attendance, delay]
+        required: [stop, eta, attendance, delay, cancelReason]
         properties:
+          cancelReason:
+            description: For a cancelled trip, the reason the school picked from the fixed list, else null (ADR 0015). The school's free text is never included.
+            type: [string, 'null']
+            enum: [weather, breakdown, school_closed, other, null]
           delay:
             description: A reported delay while the trip is scheduled or active, or null (ADR 0015). Advisory; the note stays with the school.
             oneOf: [{ type: 'null' }, { type: object, required: [minutes, reportedAt], properties: { minutes: { oneOf: [{ const: 0 }, { type: integer, minimum: 5, maximum: 120 }] }, reportedAt: { type: string, format: date-time } } }]
@@ -2257,7 +2318,7 @@ components:
             description: The child's stop on this trip's route, or null when the trip has no route or the child no stop.
             oneOf: [{ type: 'null' }, { type: object, required: [id, name], properties: { id: { $ref: '#/components/schemas/Identifier' }, name: { type: string } } }]
           eta:
-            description: Estimated time to the child's stop (ADR 0010). Null unless active, fresh, recently evaluated and the stop is not yet reached. basis is route (along the stops) or direct (bus off the stop path).
+            description: Estimated time to the child's stop (ADR 0010). Null unless active and the stop is not yet reached. With fresh freshness it is recent; with stale freshness it is the last estimate, to be shown with the position's age (ADR 0015). basis is route (along the stops) or direct (bus off the stop path).
             oneOf: [{ type: 'null' }, { type: object, required: [etaSeconds, basis], properties: { etaSeconds: { type: integer, minimum: 0 }, basis: { type: string, enum: [route, direct] } } }]
     GuardianTripState:
       oneOf:

@@ -1,5 +1,5 @@
 -- Audit log gaps (ADR 0017, compliance 9): who published a trip, its planned start, the trip it
--- was copied from, and tracker changes. Older rows keep their shorter event; the hash covers each
+-- was copied from, the dispatcher who ended a trip from the office (ended_by, 025), and tracker changes. Older rows keep their shorter event; the hash covers each
 -- row's own canonical text, so verification is unchanged.
 ALTER TABLE trips ADD COLUMN published_by text CHECK (char_length(published_by) BETWEEN 1 AND 200);
 
@@ -18,7 +18,8 @@ BEGIN
   ELSE
     INSERT INTO trip_audit_log (school_id, kind, trip_id, event) VALUES (NEW.school_id,
       CASE NEW.status WHEN 'active' THEN 'trip.start' WHEN 'completed' THEN 'trip.end' WHEN 'cancelled' THEN 'trip.cancel' ELSE 'trip.status' END,
-      NEW.id, jsonb_build_object('crewId', NEW.crew_id, 'from', OLD.status, 'to', NEW.status, 'finalSequence', NEW.final_sequence));
+      NEW.id, jsonb_build_object('crewId', NEW.crew_id, 'from', OLD.status, 'to', NEW.status, 'finalSequence', NEW.final_sequence,
+        'endedBy', NEW.ended_by));
   END IF;
   RETURN NULL;
 END $$;
