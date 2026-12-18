@@ -1,0 +1,5 @@
+# OpenAPI lint (#101, ADR 0017): Redocly's recommended rules. No licence: the code is not published.
+extends:
+  - recommended
+rules:
+  info-license: off
