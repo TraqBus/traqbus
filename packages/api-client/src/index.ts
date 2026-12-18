@@ -78,7 +78,7 @@ export type Member = {
 };
 export type Removal = { member: Member; removed: boolean; cancelledInvitations: number };
 export type Restoration = { member: Member; restored: boolean };
-export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries';
+export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries' | 'phoneRequired' | 'phoneMismatch';
 export type ClaimResult = { schoolId: string; role: 'guardian' | 'crew'; studentId: string | null };
 
 export type Incident = {
