@@ -1,6 +1,6 @@
 # 0012: Boarding and drop-off marks
 
-Status: approved 2026-12-12 by the Head of Engineering (60 second hold kept). Built in #115.
+Status: approved 2026-12-12 by the Head of Engineering (60 second hold kept). Built in #115. Student names and class: superseded by [ADR 0017](0017-hoe-answers-2026-12-18.md).
 
 Related request at approval: the bus-near alert should reach parents about 10 to 15 minutes before
 the bus reaches their stop, and parents should be able to choose it by distance from the stop as

@@ -1,6 +1,6 @@
 # ADR 0009 · Hardware location ingestion
 
-**Status** Council recommends; approval pending (Head of Engineering).
+**Status** Council recommends; approval pending (Head of Engineering). Answered in [ADR 0017](0017-hoe-answers-2026-12-18.md).
 
 ## Context
 

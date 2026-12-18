@@ -1,6 +1,6 @@
 # ADR 0014 · Invitations and first sign-in
 
-**Status** Proposed 2026-12-12. Follows the approved [ADR 0003](0003-tenant-onboarding.md) (expiring, single-use invitations, school-scoped, no account merging on phone or email) and [ADR 0005](0005-identity-provider.md) (backend maps issuer and subject to our own user id). The API is built (#134); the open questions below are for the Head of Engineering.
+**Status** Proposed 2026-12-12. Follows the approved [ADR 0003](0003-tenant-onboarding.md) (expiring, single-use invitations, school-scoped, no account merging on phone or email) and [ADR 0005](0005-identity-provider.md) (backend maps issuer and subject to our own user id). The API is built (#134); the open questions below are for the Head of Engineering. Answered in [ADR 0017](0017-hoe-answers-2026-12-18.md).
 
 ## Problem
 

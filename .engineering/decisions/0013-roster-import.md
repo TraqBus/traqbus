@@ -1,6 +1,6 @@
 # 0013: Roster CSV import
 
-Status: approved 2026-12-12 by the Head of Engineering, including keeping guardian phone numbers
+Status: approved 2026-12-12 by the Head of Engineering, including keeping guardian phone numbers Student names and class: superseded by [ADR 0017](0017-hoe-answers-2026-12-18.md).
 for invitations (DPDP notice and deletion duties apply: #104, #107). Built in #116.
 
 ## Context

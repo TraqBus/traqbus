@@ -1,6 +1,6 @@
 # ADR 0015 · Trip exceptions: cancel, delay, bus or crew swap, absence
 
-**Status** Proposed 2026-12-13. Built for issues #67 and #120 (the "ADR 0013 trip exception state machine" in discussion #30; that number went to the roster import). The open questions below are for the Head of Engineering.
+**Status** Proposed 2026-12-13. Built for issues #67 and #120 (the "ADR 0013 trip exception state machine" in discussion #30; that number went to the roster import). The open questions below are for the Head of Engineering. Answered in [ADR 0017](0017-hoe-answers-2026-12-18.md).
 
 ## Problem
 
