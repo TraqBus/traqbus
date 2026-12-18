@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FlowError, parseIdentifier, sendCode, verifyCode } from '../src/signInFlow.ts';
+import { FlowError, parseIdentifier, sendCode, verifyCode } from '../../../packages/api-client/src/signInFlow.ts';
 
 test('parseIdentifier: Indian mobiles in any common form, +country numbers, emails', () => {
   for (const input of ['98765 43210', '09876543210', '+91 98765-43210', '919876543210'])
@@ -75,7 +75,7 @@ test('a second factor is not offered: refused rather than left half signed in', 
 });
 
 test('resend sends the code again on the same attempt, without a new sign-in or sign-up', async () => {
-  const { resendCode } = await import('../src/signInFlow.ts');
+  const { resendCode } = await import('../../../packages/api-client/src/signInFlow.ts');
   const a = fakes();
   await resendCode(a.signIn, a.signUp, { kind: 'phone', value: '+919876543210', mode: 'signIn' });
   const b = fakes({ known: false });

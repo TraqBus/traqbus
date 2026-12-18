@@ -1,10 +1,10 @@
-// Phone or email, then the one-time code (signInFlow.ts does the Clerk steps). On success Clerk
+// Phone or email, then the one-time code (packages/api-client signInFlow.ts does the Clerk steps). On success Clerk
 // makes the session active and the gate moves on by itself.
 import { useSignIn, useSignUp } from '@clerk/expo';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLang } from './lang.tsx';
-import { FlowError, parseIdentifier, resendCode, sendCode, verifyCode, type FlowProblem, type Kind, type Pending } from './signInFlow.ts';
+import { FlowError, parseIdentifier, resendCode, sendCode, verifyCode, type FlowProblem, type Kind, type Pending } from '../../../packages/api-client/src/signInFlow.ts';
 import { color, radius, space, type } from './theme.ts';
 import { Button, Field, ui } from './ui.tsx';
 
