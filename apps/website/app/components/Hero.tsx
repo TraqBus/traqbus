@@ -7,11 +7,14 @@ import { Pin, Postmark, RegLabel, Stamp } from './Postal';
 const ROUTE = 'M 70 400 C 150 400 170 300 280 300 S 420 250 470 205 S 610 120 720 110';
 const STOPS = [0, 0.36, 0.62, 1];
 const GAP = [0.5, 0.78]; // the dead zone, as a share of the route length
+// Stop label offsets, each set clear of the line: above Depot, below Park Gate, right of the
+// Flyover (the route leaves it up and to the right), below School.
+const LABEL: [number, number, 'middle' | 'start'][] = [[0, -24, 'middle'], [0, 38, 'middle'], [20, 30, 'start'], [0, 40, 'middle']];
 
 // First viewport: an opened inland letter. The address panel is visible at once; the inner panel
 // unfolds (three.js on large screens, CSS elsewhere), then the example bus runs its morning and
 // the card is postmarked Live, Signal delayed, Trip completed.
-export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
+export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
   const letter = useRef<HTMLDivElement>(null);
   const trip = useRef<SVGSVGElement>(null);
   const card = useRef<HTMLDivElement>(null);
@@ -35,7 +38,9 @@ export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
     const note = (k: number) => notes.forEach((n, i) => n.classList.toggle('on', i === k));
     const gapDash = `0 ${GAP[0] * len} ${(GAP[1] - GAP[0]) * len} ${len}`;
     fill.style.strokeDasharray = gapDash;
-    svg.querySelector<SVGPathElement>('.trip-gap-band')!.style.strokeDasharray = gapDash;
+    // The dead zone: paper-coloured cuts across the route make it a crisp dashed stretch.
+    const cuts = Array.from({ length: Math.floor(((GAP[1] - GAP[0]) * len) / 16) }, () => '10 6').join(' ');
+    svg.querySelector<SVGPathElement>('.trip-gap-band')!.style.strokeDasharray = `0 ${GAP[0] * len + 6} ${cuts} 0 ${len}`;
     svg.querySelectorAll<SVGGElement>('.trip-stop').forEach((g, i) => {
       const p = path.getPointAtLength(STOPS[i] * len);
       g.setAttribute('transform', `translate(${p.x} ${p.y})`);
@@ -116,7 +121,7 @@ export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
         </div>
         <div className="panel inner">
           <div className="inner-top">
-            <RegLabel href={demoHref} text={c.hero.primary} code="RD 110001 IN" className="hero-label" />
+            {demoHref && <RegLabel href={demoHref} text={c.hero.primary} code="RD 110001 IN" className="hero-label" />}
           </div>
           <figure className="trip" role="img" aria-label={c.fresh.demoLabel}>
             <svg ref={trip} className="trip-map" viewBox="0 0 800 470" aria-hidden="true">
@@ -156,7 +161,7 @@ function TripStops({ labels }: { labels: readonly string[] }) {
       {STOPS.map((_, i) => (
         <g key={i} className="trip-stop" transform={`translate(${pts[i][0]} ${pts[i][1]})`}>
           <circle r={i === 0 || i === 3 ? 11 : 8} />
-          <text y={i % 2 ? 34 : -22} textAnchor="middle">{labels[i]}</text>
+          <text x={LABEL[i][0]} y={LABEL[i][1]} textAnchor={LABEL[i][2]}>{labels[i]}</text>
         </g>
       ))}
     </g>

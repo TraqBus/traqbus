@@ -27,7 +27,9 @@ function Head({ pin, pinLabel, title, body, id }: { pin: string; pinLabel: strin
 export function Site({ lang }: { lang: Lang }) {
   const c = CONTENT[lang];
   const other = lang === 'en' ? 'hi' : 'en';
+  // Until a contact address is configured, the label says so and points to the closing section.
   const demoHref = CONTACT ? `mailto:${CONTACT}?subject=Traqbus%20demo` : '#demo';
+  const demoText = CONTACT ? c.nav.demo : c.nav.demoSoon;
   const P = c.hero.pin;
   return (
     <>
@@ -49,23 +51,13 @@ export function Site({ lang }: { lang: Lang }) {
           </nav>
           <div className="nav-end">
             <Franking href={c.nav.otherHref} hrefLang={other} text={c.nav.other} />
-            <RegLabel href={demoHref} text={c.nav.demo} code="RD 110001 IN" className="small" />
+            <RegLabel href={demoHref} text={demoText} code="RD 110001 IN" className="small" />
           </div>
         </div>
       </header>
 
       <main id="main" tabIndex={-1}>
-        <Hero c={c} demoHref={demoHref} />
-
-        <div className="franking-run wrap" role="list">
-          {c.proof.map(p => (
-            <div className="meter" role="listitem" key={p.k}>
-              <svg className="meter-waves" viewBox="0 0 60 40" aria-hidden="true">{[0, 1, 2, 3, 4].map(k => <path key={k} d={`M 0 ${6 + k * 7} q 7.5 -4 15 0 t 15 0 t 15 0 t 15 0`} />)}</svg>
-              <span className="meter-k">{p.k}</span>
-              <p className="meter-v">{p.v}</p>
-            </div>
-          ))}
-        </div>
+        <Hero c={c} demoHref={CONTACT ? demoHref : undefined} />
 
         <div className="route-host">
           <PageMotion />
@@ -77,8 +69,7 @@ export function Site({ lang }: { lang: Lang }) {
                 {c.apps.items.slice(1).map(a => (
                   <article className="reg-row grid" key={a.tag}>
                     <div className="reg-who">
-                      <p className="reg-tag">{a.tag}</p>
-                      <h3>{a.title}</h3>
+                      <h3>{a.tag}: {a.title}</h3>
                     </div>
                     <ul className="ruled">{a.points.map(p => <li key={p}>{p}</li>)}</ul>
                   </article>
@@ -148,8 +139,7 @@ export function Site({ lang }: { lang: Lang }) {
               <div className="senders grid">
                 {c.hardware.items.map(h => (
                   <article className="sender" key={h.tag}>
-                    <p className="sender-tag">{h.tag}</p>
-                    <h3>{h.title}</h3>
+                    <h3>{h.tag}: {h.title}</h3>
                     <p>{h.body}</p>
                   </article>
                 ))}

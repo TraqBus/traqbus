@@ -16,9 +16,10 @@ test('every section and the primary call to action are present, in both language
     for (const id of ['product', 'story', 'safety', 'hardware', 'compliance', 'status', 'open', 'faq', 'demo']) assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(en.text, /Every school bus, live\./);
-  assert.match(en.text, /Book a demo/);
+  // The demo action says what is true: booking once a contact is configured, otherwise "soon".
+  assert.match(en.text, /Book a demo|Demo requests open soon/);
   assert.match(hi.text, /हर स्कूल बस, लाइव।/);
-  assert.match(hi.text, /डेमो बुक करें/);
+  assert.match(hi.text, /डेमो बुक करें|डेमो के अनुरोध जल्द खुलेंगे/);
 });
 
 test('no unverified or invented claims ship', () => {

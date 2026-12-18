@@ -40,7 +40,6 @@ export function TripStory({ story, phone }: { story: Story; phone: Phone }) {
               <button type="button" className={`story-step${k === i ? ' on' : ''}`} aria-current={k === i ? 'step' : undefined}
                 onClick={() => { setI(k); setPlaying(false); }}>
                 <span className="story-time">{step.time}</span>
-                <span className="story-who">{step.who}</span>
                 <span className="story-title">{step.title}</span>
                 <span className="story-body">{step.body}</span>
                 {k === i && playing && <span className="story-progress" aria-hidden="true" key={`p${i}`} />}
