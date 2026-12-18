@@ -169,6 +169,8 @@ export function planImport(text: string, existing: Existing): Plan {
     if (name.length > MAX_NAME) add(report, 'errors', note('nameTooLong', { max: MAX_NAME }));
     if (cls.length > MAX_CLASS) add(report, 'errors', note('classTooLong', { max: MAX_CLASS }));
     if ([name, cls].some(v => /^[=+\-@\t\r]/.test(v))) add(report, 'errors', note('formulaStartText'));
+    // Control and direction-override characters could make a name read as a different child on screen.
+    if ([roll, name, cls].some(v => /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(v))) add(report, 'errors', note('hiddenChars'));
     const before = studentId ? existing.details.get(studentId) : undefined;
     if (name && name !== before?.name) add(report, 'changes', note('name', { name }));
     if (cls && cls !== before?.class) add(report, 'changes', note('class', { class: cls }));

@@ -38,6 +38,7 @@ const en = {
   'nameTooLong': 'The name is longer than {max} characters.',
   'classTooLong': 'The class is longer than {max} characters.',
   'formulaStartText': 'The name and class cannot start with = + - or @.',
+  'hiddenChars': 'The roll number, name or class has hidden characters (line breaks or text direction marks). Retype the cell.',
   // Changes
   'newStudent': 'New student',
   'stop': '{route}: {stop}',
@@ -83,6 +84,7 @@ const hi: Record<RosterCode, string> = {
   'nameTooLong': 'नाम {max} अक्षरों से लंबा है।',
   'classTooLong': 'क्लास {max} अक्षरों से लंबी है।',
   'formulaStartText': 'नाम और क्लास = + - या @ से शुरू नहीं हो सकते।',
+  'hiddenChars': 'रोल नंबर, नाम या क्लास में छिपे अक्षर हैं (लाइन ब्रेक या दिशा के निशान)। सेल दोबारा टाइप करें।',
   'newStudent': 'नया छात्र',
   'stop': '{route}: {stop}',
   'name': 'नाम: {name}',

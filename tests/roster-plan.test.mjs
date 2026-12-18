@@ -131,6 +131,8 @@ test('plan: name and class are set from the file, a blank cell keeps them (ADR 0
   const long = planImport(`roll,name,class\n101,${'x'.repeat(101)},${'y'.repeat(21)}\n`, existing()).rows[0];
   assert.deepEqual(long.notes.errors.map(n => n.code), ['nameTooLong', 'classTooLong']);
   assert.equal(rosterText({ code: 'name', vars: { name: 'Asha' } }, 'hi'), 'नाम: Asha');
+  const hidden = planImport('roll,name\n101,Asha\u202eamreV\n', existing()).rows[0];
+  assert.deepEqual(hidden.notes.errors.map(n => n.code), ['hiddenChars'], 'a direction override cannot disguise a name');
 });
 
 test('plan: file-level errors', () => {
