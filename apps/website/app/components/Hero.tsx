@@ -123,7 +123,7 @@ export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
             <svg ref={trip} className="trip-map" viewBox="0 0 800 470" aria-hidden="true">
               <path className="trip-gap-band" d={ROUTE} style={{ strokeDasharray: '0 9999' }} />
               <path className="trip-route-base" d={ROUTE} />
-              <path className="trip-route" d={ROUTE} />
+              <path className="trip-route" d={ROUTE} pathLength={1} />
               <path className="trip-backfill" d={ROUTE} />
               <TripStops labels={c.card.stops} />
               <g className="trip-bus">
@@ -134,7 +134,7 @@ export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
             <div className="buscard" ref={card} aria-hidden="true">
               <p className="card-head"><span className="card-bus">{c.card.bus}</span><span className="card-route">{c.card.route}</span></p>
               <div className="card-notes">
-                {states.slice(0, 3).map((s, i) => <p key={s.label} className={`card-note${i === 0 ? ' on' : ''}`}>{s.note}</p>)}
+                {states.slice(0, 3).map((s, i) => <p key={s.label} className={`card-note${i === 0 ? ' on' : ''}`}><strong>{s.label}</strong><span>{s.age}</span><span>{s.note}</span></p>)}
               </div>
               {states.slice(0, 3).map((s, i) => (
                 <Postmark key={s.label} ring={s.label} mid={s.age} foot={c.card.bus} ink={s.tone as 'live'} className={`card-stamp s${i}`} />

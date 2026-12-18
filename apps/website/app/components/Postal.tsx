@@ -9,12 +9,13 @@ export type Ink = 'live' | 'warn' | 'wait' | 'idle';
 // dotted pale ring = waiting, faded half strike = completed or stale.
 export function Postmark({ ring, mid, foot, ink = 'live', waves = true, className = '' }: { ring: string; mid: string; foot?: string; ink?: Ink; waves?: boolean; className?: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const size = Math.max(7, Math.min(12.5, 190 / (ring.length * 0.66)));
+  // The ring text runs 270 degrees round the top (about 188 units), leaving the bottom for the foot.
+  const size = Math.max(6.5, Math.min(13, 172 / (ring.length * 0.7)));
   const midSize = Math.max(8, Math.min(15, 70 / (mid.length * 0.56)));
   return (
     <svg className={`postmark ink-${ink} ${className}`} viewBox={waves ? '0 0 230 120' : '0 0 120 120'} aria-hidden="true" data-stamp="">
       <defs>
-        <path id={`t${id}`} d="M 20,60 a 40,40 0 1,1 80,0" />
+        <path id={`t${id}`} d="M 31.7,88.3 A 40,40 0 1,1 88.3,88.3" />
         <path id={`b${id}`} d="M 14,60 a 46,46 0 0,0 92,0" />
         {ink === 'idle' && (
           <linearGradient id={`g${id}`} x1="0" x2="1" y1="0" y2="0.35">
@@ -111,8 +112,8 @@ export function InkDefs() {
     <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
       <filter id="ink" x="-5%" y="-5%" width="110%" height="110%">
         <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="1" seed="3" result="n" />
-        <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2" xChannelSelector="R" yChannelSelector="G" result="d" />
-        <feComponentTransfer in="n" result="speck"><feFuncA type="discrete" tableValues="1 1 1 0.15 1 1 1 1" /></feComponentTransfer>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="1.4" xChannelSelector="R" yChannelSelector="G" result="d" />
+        <feComponentTransfer in="n" result="speck"><feFuncA type="discrete" tableValues="1 1 1 1 0.35 1 1 1 1 1" /></feComponentTransfer>
         <feComposite in="d" in2="speck" operator="in" />
       </filter>
     </svg>
