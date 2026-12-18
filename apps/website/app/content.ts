@@ -18,6 +18,14 @@ const en = {
     lede: 'Parents see where the bus is, when it will reach their stop, and when their child got on and off. When we do not know something, we say so. In English and Hindi.',
     primary: 'Book a demo',
     secondary: 'Follow a school morning',
+    to: 'To, the principal and the transport head,',
+    pin: 'PIN',
+  },
+  card: {
+    bus: 'Bus 7',
+    route: 'Park Gate route',
+    stops: ['Depot', 'Park Gate', 'Flyover', 'School'],
+    example: 'Example bus. The data is made up.',
   },
   proof: [
     { k: '60 s', v: 'A wrong boarding tap can be undone for a minute before any parent is told.' },
@@ -56,6 +64,7 @@ const en = {
       { label: 'Live', tone: 'live', age: 'Updated 4s ago', note: 'About 6 min to Park Gate' },
       { label: 'Signal delayed', tone: 'warn', age: 'Updated 41s ago', note: 'The bus may be in a low-signal area' },
       { label: 'Trip completed', tone: 'idle', age: 'Dropped at school 7:52', note: 'No location is shown after the trip' },
+      { label: 'Waiting', tone: 'wait', age: 'Trip not started', note: 'No location is shown before the trip' },
     ],
     demoLabel: 'Example of the parent app showing bus freshness states',
   },
@@ -65,7 +74,7 @@ const en = {
     items: [
       { title: 'Undo before it matters', body: 'Boarding alerts wait 60 seconds. If the crew tapped the wrong child, the undo cancels the alert and no parent is wrongly told.' },
       { title: 'Nobody left on board', body: 'Ending a trip shows every child still marked on the bus. A swapped card at drop-off shows up here.' },
-      { title: 'Cards that only work on their bus', body: 'A QR card marks a child only on a trip that child is on. The attendant sees the roll number for every scan.' },
+      { title: 'Cards that only work on their bus', body: 'A QR card marks a child only on a trip that child is on. The attendant sees the child\'s name and class for every scan.' },
       { title: 'Alerts without personal details', body: 'Notifications never contain a child\'s name or the bus location. The app shows details only after sign-in.' },
       { title: 'Only the right parents', body: 'A parent sees only the children the school linked to them, and only during that child\'s trip.' },
       { title: 'Personal sign-in for everyone', body: 'Every parent and staff member signs in with their own account. When someone leaves or a phone is lost, we remove their access on the school\'s request and it stops working at once.' },
@@ -158,6 +167,14 @@ const hi: Content = {
     lede: 'माता-पिता देखते हैं कि बस कहाँ है, उनके स्टॉप पर कब पहुँचेगी, और बच्चा कब चढ़ा और कब उतरा। जब हमें कोई बात पता नहीं होती, तो हम साफ़ बताते हैं। हिन्दी और अंग्रेज़ी में।',
     primary: 'डेमो बुक करें',
     secondary: 'स्कूल की एक सुबह देखें',
+    to: 'सेवा में, प्रधानाचार्य और परिवहन प्रमुख,',
+    pin: 'पिन',
+  },
+  card: {
+    bus: 'बस 7',
+    route: 'Park Gate रूट',
+    stops: ['डिपो', 'Park Gate', 'फ़्लाईओवर', 'स्कूल'],
+    example: 'उदाहरण बस। डेटा काल्पनिक है।',
   },
   proof: [
     { k: '60 s', v: 'बस में चढ़ने का गलत निशान एक मिनट तक वापस लिया जा सकता है, उससे पहले किसी माता-पिता को खबर नहीं जाती।' },
@@ -196,6 +213,7 @@ const hi: Content = {
       { label: 'लाइव', tone: 'live', age: '4 सेकंड पहले अपडेट हुआ', note: 'Park Gate तक करीब 6 मिनट' },
       { label: 'सिग्नल में देरी', tone: 'warn', age: '41 सेकंड पहले अपडेट हुआ', note: 'बस शायद कम नेटवर्क वाली जगह पर है' },
       { label: 'यात्रा पूरी हुई', tone: 'idle', age: '7:52 पर स्कूल पहुँचे', note: 'यात्रा के बाद कोई लोकेशन नहीं दिखती' },
+      { label: 'इंतज़ार', tone: 'wait', age: 'यात्रा शुरू नहीं हुई', note: 'यात्रा से पहले कोई लोकेशन नहीं दिखती' },
     ],
     demoLabel: 'माता-पिता के ऐप का उदाहरण, बस की ताज़ा जानकारी की स्थितियाँ',
   },
@@ -205,7 +223,7 @@ const hi: Content = {
     items: [
       { title: 'असर से पहले सुधार', body: 'बस में चढ़ने के अलर्ट 60 सेकंड रुकते हैं। अगर क्रू ने गलत बच्चे पर टैप किया, तो वापस लेने से अलर्ट रद्द हो जाता है और किसी माता-पिता को गलत खबर नहीं जाती।' },
       { title: 'बस में कोई न छूटे', body: 'यात्रा खत्म करते समय हर वह बच्चा दिखता है जो अभी भी बस में दर्ज है। उतरते समय बदला हुआ कार्ड यहीं पकड़ में आता है।' },
-      { title: 'कार्ड सिर्फ़ अपनी बस पर चलते हैं', body: 'QR कार्ड से निशान सिर्फ़ उसी यात्रा में लगता है जिसमें वह बच्चा है। हर स्कैन पर अटेंडेंट रोल नंबर देखते हैं।' },
+      { title: 'कार्ड सिर्फ़ अपनी बस पर चलते हैं', body: 'QR कार्ड से निशान सिर्फ़ उसी यात्रा में लगता है जिसमें वह बच्चा है। हर स्कैन पर अटेंडेंट बच्चे का नाम और कक्षा देखते हैं।' },
       { title: 'अलर्ट में निजी जानकारी नहीं', body: 'सूचनाओं में कभी बच्चे का नाम या बस की लोकेशन नहीं होती। ऐप साइन इन के बाद ही जानकारी दिखाता है।' },
       { title: 'सिर्फ़ सही माता-पिता', body: 'माता-पिता सिर्फ़ उन्हीं बच्चों को देखते हैं जिन्हें स्कूल ने उनसे जोड़ा है, और सिर्फ़ उस बच्चे की यात्रा के दौरान।' },
       { title: 'हर किसी का अपना साइन इन', body: 'हर माता-पिता और स्टाफ़ सदस्य अपने खाते से साइन इन करते हैं। जब कोई चला जाए या फ़ोन खो जाए, तो स्कूल के कहने पर हम उनकी पहुँच हटा देते हैं और वह तुरंत बंद हो जाती है।' },
