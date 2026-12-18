@@ -67,7 +67,8 @@ export function exceptionLines(snapshot: Snapshot, lang: Lang = 'en'): { title: 
   const t = translator(lang);
   if (snapshot.status === 'cancelled') {
     const reason = snapshot.cancelReason;
-    return { title: t('trip.cancelled'), detail: reason ? t('cancel.reasonBody', { reason: t(`reason.${reason}`) }) : t('trip.cancelledBody') };
+    // 'other' says nothing useful, so no reason line.
+    return { title: t('trip.cancelled'), detail: reason && reason !== 'other' ? t('cancel.reasonBody', { reason: t(`reason.${reason}`) }) : t('trip.cancelledBody') };
   }
   const d = snapshot.delay;
   if (!d || (snapshot.status !== 'scheduled' && snapshot.status !== 'active')) return null;

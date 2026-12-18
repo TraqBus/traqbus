@@ -30,7 +30,8 @@ export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs =
   if (kind === 'trip_started') return { title: t('push.started'), body: t('push.followLive') };
   if (kind === 'trip_ended') return { title: t('push.ended'), body: t('push.endedBody') };
   if (kind === 'trip_cancelled') {
-    const code = typeof data.reasonCode === 'string' && isReasonCode(data.reasonCode) ? data.reasonCode : null;
+    // 'other' says nothing useful, so parents get the general message.
+    const code = isReasonCode(data.reasonCode) && data.reasonCode !== 'other' ? data.reasonCode : null;
     return { title: t('push.cancelled'), body: code ? t('cancel.reasonBody', { reason: t(`reason.${code}`) }) : t('push.cancelledBody') };
   }
   if (kind === 'trip_signal_lost') return { title: t('push.signalLost'), body: t('push.signalLostBody') };

@@ -6,7 +6,7 @@ import { sameFix, type Fix, type SchoolActor } from './trip.ts';
 type Status = 'scheduled' | 'active' | 'completed' | 'cancelled';
 export type LocationSource = 'phone' | 'device';
 type TripRow = { vehicle_id: string | null; status: Status; capture_session: string | null; final_sequence: string | null;
-  ended_by: string | null; signal_lost_at: Date | null };
+  ended_by: string | null };
 type FixRow = {
   sequence: string;
   latitude: number;
@@ -27,6 +27,8 @@ function toFix(row: FixRow): Fix {
 // Freshness uses the server receive time, never the device clock. The threshold
 // is ~3 missed 10-second samples; tune it once real freshness targets exist (#14).
 const STALE_AFTER_MS = 30_000;
+// A fix captured within this long clears the silent-phone flag (generous for phone clock skew).
+const RECOVERED_CAPTURE_AGE_MS = 120_000;
 type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 function freshnessOf(status: Status, ageMs: number | null): Freshness {
   if (status === 'completed') return 'completed';
@@ -90,7 +92,7 @@ export function postgresTrips(pool: Pool) {
   async function assignedTrip(client: PoolClient, actor: SchoolActor, tripId: string) {
     requireRole(actor, 'crew');
     const { rows } = await client.query<TripRow>(
-      `SELECT t.status, t.capture_session, t.final_sequence, t.vehicle_id, t.ended_by, t.signal_lost_at
+      `SELECT t.status, t.capture_session, t.final_sequence, t.vehicle_id, t.ended_by
        FROM trips t JOIN school_members member
          ON (member.school_id, member.user_id, member.role) = (t.school_id, t.crew_id, t.crew_role)
        WHERE t.school_id = $1 AND t.id = $2 AND t.crew_id = $3
@@ -392,8 +394,13 @@ export function postgresTrips(pool: Pool) {
           'INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES ($1, $2, $3, $4, $5, $6)',
           [...params, fix.latitude, fix.longitude, fix.capturedAt],
         );
-        // Fixes resumed: the next loss may alert again (evaluator.ts).
-        if (trip.signal_lost_at) await client.query('UPDATE trips SET signal_lost_at = NULL WHERE school_id = $1 AND id = $2', [actor.schoolId, tripId]);
+        // Under the row lock, so the silent-phone check in evaluator.ts sees this fix. Only a recently
+        // captured fix clears the flag; an old backlog replayed late does not mean the phone is back.
+        await client.query(
+          `UPDATE trips SET last_fix_at = now(),
+             signal_lost_at = CASE WHEN $3::bigint >= (extract(epoch FROM now()) * 1000)::bigint - $4 THEN NULL ELSE signal_lost_at END
+           WHERE school_id = $1 AND id = $2`,
+          [actor.schoolId, tripId, fix.capturedAt, RECOVERED_CAPTURE_AGE_MS]);
         return { outcome: 'recorded' };
       });
     },

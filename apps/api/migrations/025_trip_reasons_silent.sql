@@ -13,9 +13,13 @@ ALTER TABLE trips
   ADD COLUMN end_reason text CHECK (char_length(end_reason) BETWEEN 1 AND 200),
   ADD CONSTRAINT trips_office_end_check CHECK ((ended_by IS NULL) = (end_reason IS NULL) AND (ended_by IS NULL OR status = 'completed'));
 
--- Set when a phone trip with no tracker has had no fix for a while; cleared by the next fix. Each
--- loss alerts once (the outbox dedupe key carries this time).
-ALTER TABLE trips ADD COLUMN signal_lost_at timestamptz;
+-- Set when a phone trip with no tracker has had no fix for a while; cleared by the next recently
+-- captured fix. Each loss alerts at most once, and a trip at most once per 20 minutes.
+-- last_fix_at: when the server last received a fix, written under the trip row lock so the silent
+-- check (an UPDATE that Postgres rechecks after waiting on that lock) never misses one.
+ALTER TABLE trips ADD COLUMN signal_lost_at timestamptz, ADD COLUMN last_fix_at timestamptz;
+UPDATE trips t SET last_fix_at = (SELECT max(f.received_at) FROM location_fixes f WHERE f.school_id = t.school_id AND f.trip_id = t.id)
+  WHERE t.status = 'active';
 
 ALTER TABLE notification_outbox DROP CONSTRAINT notification_outbox_kind_check;
 ALTER TABLE notification_outbox ADD CONSTRAINT notification_outbox_kind_check

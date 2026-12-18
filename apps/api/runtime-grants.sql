@@ -67,4 +67,4 @@ GRANT SELECT ON report_trip_windows TO traqbus_runtime;
 GRANT SELECT ON trip_audit_log TO traqbus_runtime;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON trip_audit_log FROM traqbus_runtime;
 -- Cancel reason for parents, the office ending a running trip, and the silent crew phone flag (migration 025).
-GRANT UPDATE (cancel_reason_code, ended_by, end_reason, signal_lost_at) ON trips TO traqbus_runtime;
+GRANT UPDATE (cancel_reason_code, ended_by, end_reason, signal_lost_at, last_fix_at) ON trips TO traqbus_runtime;

@@ -42,8 +42,8 @@ async function world(t) {
     return tripId;
   };
   const start = async tripId => (await crew(`/v1/trips/${tripId}/start`)).body.captureSession;
-  const fix = (tripId, captureSession, sequence) =>
-    crew(`/v1/trips/${tripId}/fixes`, { captureSession, sequence, latitude: 26.9, longitude: 75.8, capturedAt: Date.now() });
+  const fix = (tripId, captureSession, sequence, capturedAt = Date.now()) =>
+    crew(`/v1/trips/${tripId}/fixes`, { captureSession, sequence, latitude: 26.9, longitude: 75.8, capturedAt });
   const outbox = async (tripId, kind) => (await setup.query(
     'SELECT dedupe_key, payload FROM notification_outbox WHERE trip_id = $1 AND kind = $2 ORDER BY id', [tripId, kind])).rows;
   const board = async tripId => (await disp('GET', `/v1/trips?serviceDate=${DAY}`)).body.trips.find(r => r.tripId === tripId);
@@ -81,6 +81,14 @@ test('cancel reason code: validated, stored, shown to parents in their language;
   const plain = await w.publish();
   await w.disp('POST', `/v1/trips/${plain}/cancel`, { reason: 'Rain' });
   assert.equal((await w.call('gA', 'guardian', 'GET', `/v1/trips/${plain}/students/kidA`)).body.cancelReason, null);
+  w.sent.length = 0;
+  await w.dispatch();
+  assert.equal(w.sent.find(m => m.to === 'tok-a').body, 'The school has cancelled this trip. Please call the school office if you need help.');
+
+  // 'other' gives parents no reason line, only the general message.
+  const other = await w.publish();
+  await w.disp('POST', `/v1/trips/${other}/cancel`, { reason: 'Driver unwell', reasonCode: 'other' });
+  assert.equal((await w.call('gA', 'guardian', 'GET', `/v1/trips/${other}/students/kidA`)).body.cancelReason, 'other');
   w.sent.length = 0;
   await w.dispatch();
   assert.equal(w.sent.find(m => m.to === 'tok-a').body, 'The school has cancelled this trip. Please call the school office if you need help.');
@@ -132,6 +140,7 @@ test('silent crew phone: one alert per loss, not for tracker trips, re-arms afte
   await w.start(phoneOnTrackedBus);
   const backdate = () => w.setup.query(
     `UPDATE trips SET started_at = now() - interval '20 minutes' WHERE school_id = 's1';
+     UPDATE trips SET last_fix_at = now() - interval '6 minutes' WHERE school_id = 's1' AND last_fix_at IS NOT NULL;
      UPDATE location_fixes SET received_at = now() - interval '6 minutes' WHERE school_id = 's1'`);
 
   // A trip just started, or a fix within the window, is not silent.
@@ -156,11 +165,23 @@ test('silent crew phone: one alert per loss, not for tracker trips, re-arms afte
   assert.deepEqual(w.sent.filter(m => m.data.kind === 'trip_signal_lost').map(m => [m.to, m.title]).sort(),
     [['tok-a', 'Bus location not updating'], ['tok-b', 'बस की लोकेशन अपडेट नहीं हो रही']]);
 
-  // Fixes resume: the flag clears, and only a new loss alerts again.
-  await w.fix(phone, session, 2);
+  // An old backlog fix replayed late does not clear the flag; a recently captured one does.
+  assert.equal((await w.fix(phone, session, 2, Date.now() - 10 * 60_000)).status, 200);
+  assert.equal((await w.board(phone)).signalLost, true, 'late backlog fix');
+  await w.fix(phone, session, 3);
   assert.equal((await w.board(phone)).signalLost, false);
   await evaluateTrips(w.pool);
   assert.equal((await w.outbox(phone, 'trip_signal_lost')).length, 1);
+
+  // Flapping: a second loss within 20 minutes flags the office again but sends no second push.
+  await backdate();
+  await evaluateTrips(w.pool);
+  assert.equal((await w.board(phone)).signalLost, true);
+  assert.equal((await w.outbox(phone, 'trip_signal_lost')).length, 1, 'one push per 20 minutes');
+
+  // After the cool-down, a new loss after recovery alerts again.
+  await w.setup.query("UPDATE notification_outbox SET created_at = now() - interval '21 minutes' WHERE kind = 'trip_signal_lost'");
+  await w.fix(phone, session, 4);
   await backdate();
   await evaluateTrips(w.pool);
   const alerts = await w.outbox(phone, 'trip_signal_lost');

@@ -93,7 +93,6 @@ const en = {
   'reason.weather': 'bad weather',
   'reason.breakdown': 'bus breakdown',
   'reason.school_closed': 'school closed',
-  'reason.other': 'other',
   'stop.last': 'Last estimate: about {n} min to {stop}. It may be out of date.',
   'lang.ask': 'Which language do you prefer? You can change it any time.',
 
@@ -217,7 +216,6 @@ const hi: Record<Key, string> = {
   'reason.weather': 'ख़राब मौसम',
   'reason.breakdown': 'बस ख़राब',
   'reason.school_closed': 'स्कूल बंद',
-  'reason.other': 'अन्य',
   'stop.last': 'आख़िरी अनुमान: {stop} तक करीब {n} मिनट। यह पुराना हो सकता है।',
   'lang.ask': 'आप कौन-सी भाषा पसंद करेंगे? आप इसे कभी भी बदल सकते हैं।',
 
