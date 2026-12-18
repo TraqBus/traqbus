@@ -10,6 +10,7 @@ import type { SchoolActor } from '../trips/trip.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import { readBody, respond } from '../trips/http.ts';
 import { isId } from '../trips/validation.ts';
+import { normalizePhone } from '../roster/plan.ts';
 
 export type InviteRole = 'guardian' | 'crew';
 export type InviteStatus = 'pending' | 'claimed' | 'expired' | 'revoked';
@@ -20,7 +21,9 @@ export type Invitation = {
 // Why a code was refused, as a stable key the apps translate.
 // cancelled: the school cancelled it, sent a newer one, or no longer holds that phone for the student.
 // tooManyTries: this login had too many codes refused recently (#194, CLAIM_FAILURE_LIMIT).
-export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries';
+// phoneRequired, phoneMismatch: a parent code needs the login's verified phone to be the invited one
+// (INVITE_REQUIRE_PHONE). Neither says which number was invited.
+export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'loginDisabled' | 'tooManyTries' | 'phoneRequired' | 'phoneMismatch';
 export class ClaimProblem extends Error {
   readonly status: number;
   readonly reason: ClaimRefusal;
@@ -93,7 +96,7 @@ async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promis
 
 export type CreateInvite = { role: 'guardian'; studentId: string; phone: string; name?: string } | { role: 'crew'; name: string };
 
-export function invitationStore(pool: Pool, codeKey: string) {
+export function invitationStore(pool: Pool, codeKey: string, { requirePhone = false } = {}) {
   if (codeKey.length < 32) throw new Error('INVITE_CODE_KEY must be at least 32 characters');
   const hashOf = hasher(codeKey);
   const one = async (schoolId: string, id: string) =>
@@ -235,6 +238,11 @@ export function invitationStore(pool: Pool, codeKey: string) {
                   AND m.role = 'dispatcher' AND m.revoked_at IS NULL) AS creator
          FROM invitations i WHERE i.code_hash = $1 FOR UPDATE OF i`, [hashOf(code)]);
       if (!inv) throw new ClaimProblem(404, 'invalid');
+      // Before the state checks, so someone with the wrong phone cannot learn whether a code is still live.
+      if (requirePhone && inv.role === 'guardian') {
+        if (!login.phone) throw new ClaimProblem(403, 'phoneRequired');
+        if (normalizePhone(login.phone) !== inv.phone) throw new ClaimProblem(403, 'phoneMismatch');
+      }
       if (inv.claimed) throw new ClaimProblem(410, 'used');
       if (inv.revoked) throw new ClaimProblem(410, 'cancelled');
       if (inv.expired) throw new ClaimProblem(410, 'expired');

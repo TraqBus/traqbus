@@ -49,12 +49,20 @@ function num(env: Env, name: string, fallback: number): number {
   return value;
 }
 
+function flag(env: Env, name: string, fallback: boolean): boolean {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  throw new Error(`${name} must be true or false, got ${JSON.stringify(raw)}`);
+}
+
 // Fail closed: AUTH_MODE must be set explicitly. An unset value never defaults to
 // the header-trusting shim, so a misconfigured deploy refuses to start rather than
 // silently trusting client headers.
 function buildAuth(pool: pg.Pool, env: Env): { authenticate: Authenticate; identify: Identify; claimant: Claimant } {
   if (env.AUTH_MODE === 'oidc') {
-    const { OIDC_ISSUER, OIDC_JWKS_URI, OIDC_AUDIENCE, OIDC_AUTHORIZED_PARTIES } = env;
+    const { OIDC_ISSUER, OIDC_JWKS_URI, OIDC_AUDIENCE, OIDC_AUTHORIZED_PARTIES, CLERK_PHONE_CLAIM } = env;
     if (!OIDC_ISSUER || !OIDC_JWKS_URI) throw new Error('AUTH_MODE=oidc requires OIDC_ISSUER and OIDC_JWKS_URI');
     // Fail closed: without one of these, a token is accepted on signature+issuer alone.
     if (!OIDC_AUDIENCE && !OIDC_AUTHORIZED_PARTIES) throw new Error('AUTH_MODE=oidc requires OIDC_AUDIENCE or OIDC_AUTHORIZED_PARTIES');
@@ -65,6 +73,7 @@ function buildAuth(pool: pg.Pool, env: Env): { authenticate: Authenticate; ident
       authorizedParties: OIDC_AUTHORIZED_PARTIES
         ? OIDC_AUTHORIZED_PARTIES.split(',').map(part => part.trim()).filter(Boolean)
         : undefined,
+      phoneClaim: CLERK_PHONE_CLAIM || undefined,
     };
     return { authenticate: oidcAuthenticate(pool, config), identify: oidcIdentify(pool, config), claimant: oidcClaimant(pool, config) };
   }
@@ -102,7 +111,10 @@ export function buildServer(env: Env) {
   // production) has a fixed dev key so local runs need no setup.
   const codeKey = env.INVITE_CODE_KEY || (env.AUTH_MODE === 'fixture' ? 'fixture-only-invite-code-key-not-a-secret' : '');
   if (!codeKey) throw new Error('INVITE_CODE_KEY is required (at least 32 random characters)');
-  const invitations = invitationHttp(invitationStore(pool, codeKey), authenticate, claimant, reportError);
+  // Parent claims need the verified phone to match the invited one (ADR 0014). Off by default outside
+  // production so local flows without phone sign-in keep working.
+  const requirePhone = flag(env, 'INVITE_REQUIRE_PHONE', env.NODE_ENV === 'production');
+  const invitations = invitationHttp(invitationStore(pool, codeKey, { requirePhone }), authenticate, claimant, reportError);
   const members = memberHttp(memberStore(pool), authenticate, reportError);
 
   const handler = async (request: Request): Promise<Response> => {

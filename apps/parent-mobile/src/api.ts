@@ -8,7 +8,9 @@ let getToken: TokenSource = async () => null;
 export function setTokenSource(source: TokenSource): void { getToken = source; }
 
 const bearer = bearerAuth(() => getToken());
-const auth: AuthAdapter = __DEV__
+// A dev build with a Clerk key signs in for real; without one it uses the fixture headers.
+export const usesFixture = __DEV__ && !process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
+const auth: AuthAdapter = __DEV__ && !process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY
   ? (require('../../../packages/api-client/src/fixture.ts') as typeof import('../../../packages/api-client/src/fixture.ts')).fixtureAuth
   : bearer;
 export const api = createClient({ baseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8080', auth });
