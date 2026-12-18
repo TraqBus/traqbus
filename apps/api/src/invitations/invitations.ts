@@ -238,6 +238,11 @@ export function invitationStore(pool: Pool, codeKey: string, { requirePhone = fa
                   AND m.role = 'dispatcher' AND m.revoked_at IS NULL) AS creator
          FROM invitations i WHERE i.code_hash = $1 FOR UPDATE OF i`, [hashOf(code)]);
       if (!inv) throw new ClaimProblem(404, 'invalid');
+      // Before the state checks, so someone with the wrong phone cannot learn whether a code is still live.
+      if (requirePhone && inv.role === 'guardian') {
+        if (!login.phone) throw new ClaimProblem(403, 'phoneRequired');
+        if (normalizePhone(login.phone) !== inv.phone) throw new ClaimProblem(403, 'phoneMismatch');
+      }
       if (inv.claimed) throw new ClaimProblem(410, 'used');
       if (inv.revoked) throw new ClaimProblem(410, 'cancelled');
       if (inv.expired) throw new ClaimProblem(410, 'expired');
@@ -246,10 +251,6 @@ export function invitationStore(pool: Pool, codeKey: string, { requirePhone = fa
       if (!inv.contact) throw new ClaimProblem(410, 'cancelled');
       // Codes made by a dispatcher the school has since removed stop working with them.
       if (!inv.creator) throw new ClaimProblem(410, 'cancelled');
-      if (requirePhone && inv.role === 'guardian') {
-        if (!login.phone) throw new ClaimProblem(403, 'phoneRequired');
-        if (normalizePhone(login.phone) !== inv.phone) throw new ClaimProblem(403, 'phoneMismatch');
-      }
 
       let userId = login.userId;
       if (login.issuer !== 'fixture') {

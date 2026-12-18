@@ -44,6 +44,7 @@ function Signed({ render }: { render: Render }) {
   const [school, setSchool] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [prefer, setPrefer] = useState<string | undefined>(undefined);
+  const [outFailed, setOutFailed] = useState(false);
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
@@ -63,8 +64,15 @@ function Signed({ render }: { render: Render }) {
   if (!isLoaded) return <Waiting />;
   if (!isSignedIn || !userId) return <SignInScreen />;
   // Remove this phone's push token while the session can still authenticate the call.
-  const out = () => { setSchools(null); setSchool(''); setAdding(false); void unregisterPush().finally(() => signOut()); };
-  const outButton = <View style={{ marginTop: space(4) }}><Button tone="quiet" label={t('signin.out')} onPress={out} /></View>;
+  const out = () => {
+    setOutFailed(false);
+    void unregisterPush().then(ok => {
+      if (!ok) { setOutFailed(true); return; }
+      setSchools(null); setSchool(''); setAdding(false); void signOut();
+    });
+  };
+  const outButton = <View style={{ marginTop: space(4) }}><Button tone="quiet" label={t('signin.out')} onPress={out} />
+    {outFailed && <Text accessibilityRole="alert" style={ui.error}>{t('signin.outFailed')}</Text>}</View>;
   if (schools === null) return <Waiting />;
   if (schools === 'failed') {
     return (
@@ -93,6 +101,7 @@ function Signed({ render }: { render: Render }) {
   // Keyed by claim count too, so a child added in the same school shows up.
   return (
     <View style={{ flex: 1 }}>
+      {outFailed && <Text accessibilityRole="alert" style={[ui.error, { paddingHorizontal: space(3) }]}>{t('signin.outFailed')}</Text>}
       {chips}
       <View key={`${school}:${attempt}`} style={{ flex: 1 }}>{render({ school, user: userId }, { onSignOut: out, onAddChild: () => setAdding(true) })}</View>
     </View>

@@ -140,6 +140,7 @@ const en = {
   'signin.notAllowed': 'This number cannot be used to sign in here. Contact your school office.',
   'signin.failed': 'Could not sign in. Check your connection and try again.',
   'signin.out': 'Sign out',
+  'signin.outFailed': 'Could not sign out. Check your internet and try again, so this phone stops getting bus alerts.',
 } as const;
 
 export type Key = keyof typeof en;
@@ -278,6 +279,7 @@ const hi: Record<Key, string> = {
   'signin.notAllowed': 'इस नंबर से यहाँ साइन इन नहीं हो सकता। स्कूल ऑफ़िस से संपर्क करें।',
   'signin.failed': 'साइन इन नहीं हो सका। अपना इंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।',
   'signin.out': 'साइन आउट',
+  'signin.outFailed': 'साइन आउट नहीं हो सका। इंटरनेट जाँचें और फिर कोशिश करें, ताकि इस फ़ोन पर बस अलर्ट आना बंद हो।',
 };
 
 
