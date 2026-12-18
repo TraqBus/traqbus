@@ -10,7 +10,7 @@ const en = {
     title: 'Traqbus: live school bus tracking parents can trust',
     description: 'Live school bus tracking for Indian schools, in English and Hindi. Boarding marks, bus-near alerts, a phone or your AIS-140 tracker. Honest about what it knows.',
   },
-  nav: { skip: 'Skip to content', product: 'Product', story: 'A school morning', safety: 'Safety', hardware: 'Hardware', status: 'What is built', open: 'How we build', faq: 'FAQ', demo: 'Book a demo', other: 'हिन्दी', otherHref: '/hi/', home: 'Traqbus home' },
+  nav: { skip: 'Skip to content', product: 'Product', story: 'A school morning', safety: 'Safety', hardware: 'Hardware', status: 'What is built', open: 'How we build', faq: 'FAQ', parents: 'For parents', demo: 'Book a demo', other: 'हिन्दी', otherHref: '/hi/', home: 'Traqbus home' },
   hero: {
     eyebrow: 'School bus tracking for India',
     h1a: 'Every school bus, live.',
@@ -77,8 +77,12 @@ const en = {
       { title: 'Cards that only work on their bus', body: 'A QR card marks a child only on a trip that child is on. The attendant sees the child\'s name and class for every scan.' },
       { title: 'Alerts without personal details', body: 'Notifications never contain a child\'s name or the bus location. The app shows details only after sign-in.' },
       { title: 'Only the right parents', body: 'A parent sees only the children the school linked to them, and only during that child\'s trip.' },
-      { title: 'Personal sign-in for everyone', body: 'Every parent and staff member signs in with their own account. When someone leaves or a phone is lost, we remove their access on the school\'s request and it stops working at once.' },
+      { title: 'Personal sign-in for everyone', body: 'Every parent and staff member signs in with their own account. When a parent or crew member leaves or a phone is lost, the school office removes their access and it stops working at once. Office staff access is removed by us on the school\'s request.' },
     ],
+  },
+  parents: {
+    title: 'For parents: the app comes with the school\'s invite.',
+    body: 'When your school invites you, you get the Traqbus app on Android and sign in with the phone number the school invited. You follow your own child\'s bus during the trip and nobody else\'s. An iPhone app comes later.',
   },
   languages: {
     eyebrow: 'English and Hindi',
@@ -105,8 +109,8 @@ const en = {
     title: 'An honest status board.',
     body: 'What works today, what we are building now, and what comes next. We update this as things ship.',
     cols: [
-      { tone: 'live', label: 'Working today', items: ['Live tracking with honest freshness', 'Parent alerts: trip started, bus near, boarded, dropped off', 'Arrival estimate for each child\'s stop', 'Boarding marks with undo and QR cards', 'Crew app that works offline', 'Routes, stops, vehicles and trackers', 'Roster import from a spreadsheet', 'GPS vendor feeds, and AIS-140 units (tested on a simulator so far)', 'Every app in English and Hindi'] },
-      { tone: 'warn', label: 'Building now', items: ['AIS-140 checks on real units with pilot vendors', 'Removing staff access from the school office app', 'Parent invitations by SMS, with a privacy notice', 'Panic button alerts to the school office and crew', 'Alert by distance from the stop, as well as by time'] },
+      { tone: 'live', label: 'Working today', items: ['Live tracking with honest freshness', 'Parent alerts: trip started, bus near, boarded, dropped off', 'Arrival estimate for each child\'s stop', 'Boarding marks with undo and QR cards', 'Crew app that works offline', 'Routes, stops, vehicles and trackers', 'Roster import from a spreadsheet', 'GPS vendor feeds, and AIS-140 units (tested on a simulator so far)', 'Every app in English and Hindi', 'The school office removes and restores parent and crew access, with a 24 hour undo'] },
+      { tone: 'warn', label: 'Building now', items: ['AIS-140 checks on real units with pilot vendors', 'Parent invitations by SMS, with a privacy notice', 'Panic button alerts to the school office and crew', 'Alert by distance from the stop, as well as by time'] },
       { tone: 'idle', label: 'Next', items: ['Revocable QR card codes', 'A default language per school', 'Trip incident timeline', 'State transport reports', 'More Indian languages'] },
     ],
   },
@@ -139,7 +143,7 @@ const en = {
       { q: 'Who can see my child\'s bus?', a: 'Only the guardians the school links to your child, and only during your child\'s trip. Before a trip starts and after it ends, no location is shown.' },
       { q: 'What do you do with parents\' phone numbers?', a: 'The school gives us parents\' numbers only to invite them to the app, and we use them for nothing else. A privacy notice and a way to have your number deleted will be in place before invitations go out.' },
       { q: 'What happens when the panic button is pressed?', a: 'We are building this now. The alert will go to the school office and that bus\'s crew, not to parents, and the crew decides whether to escalate. Traqbus does not replace 112: in an emergency, call 112.' },
-      { q: 'What if a phone is lost or a staff member leaves?', a: 'Tell us and we remove their access; their login stops working at once. Schools will soon be able to do this themselves in the school office app.' },
+      { q: 'What if a phone is lost or a staff member leaves?', a: 'For a parent or crew member, the school office removes their access itself and can undo it within 24 hours; their login stops working at once. For office staff, tell us and we remove their access.' },
     ],
   },
   demo: {
@@ -159,7 +163,7 @@ const hi: Content = {
     title: 'Traqbus: स्कूल बस की लाइव ट्रैकिंग, जिस पर माता-पिता भरोसा कर सकें',
     description: 'भारतीय स्कूलों के लिए स्कूल बस की लाइव ट्रैकिंग, हिन्दी और अंग्रेज़ी में। बस में चढ़ने और उतरने की जानकारी, बस पास आने का अलर्ट, फ़ोन या आपका AIS-140 ट्रैकर।',
   },
-  nav: { skip: 'मुख्य सामग्री पर जाएँ', product: 'प्रोडक्ट', story: 'स्कूल की एक सुबह', safety: 'सुरक्षा', hardware: 'हार्डवेयर', status: 'क्या बन चुका है', open: 'हम कैसे बनाते हैं', faq: 'सवाल', demo: 'डेमो बुक करें', other: 'English', otherHref: '/', home: 'Traqbus होम' },
+  nav: { skip: 'मुख्य सामग्री पर जाएँ', product: 'प्रोडक्ट', story: 'स्कूल की एक सुबह', safety: 'सुरक्षा', hardware: 'हार्डवेयर', status: 'क्या बन चुका है', open: 'हम कैसे बनाते हैं', faq: 'सवाल', parents: 'माता-पिता के लिए', demo: 'डेमो बुक करें', other: 'English', otherHref: '/', home: 'Traqbus होम' },
   hero: {
     eyebrow: 'भारत के लिए स्कूल बस ट्रैकिंग',
     h1a: 'हर स्कूल बस, लाइव।',
@@ -226,8 +230,12 @@ const hi: Content = {
       { title: 'कार्ड सिर्फ़ अपनी बस पर चलते हैं', body: 'QR कार्ड से निशान सिर्फ़ उसी यात्रा में लगता है जिसमें वह बच्चा है। हर स्कैन पर अटेंडेंट बच्चे का नाम और कक्षा देखते हैं।' },
       { title: 'अलर्ट में निजी जानकारी नहीं', body: 'सूचनाओं में कभी बच्चे का नाम या बस की लोकेशन नहीं होती। ऐप साइन इन के बाद ही जानकारी दिखाता है।' },
       { title: 'सिर्फ़ सही माता-पिता', body: 'माता-पिता सिर्फ़ उन्हीं बच्चों को देखते हैं जिन्हें स्कूल ने उनसे जोड़ा है, और सिर्फ़ उस बच्चे की यात्रा के दौरान।' },
-      { title: 'हर किसी का अपना साइन इन', body: 'हर माता-पिता और स्टाफ़ सदस्य अपने खाते से साइन इन करते हैं। जब कोई चला जाए या फ़ोन खो जाए, तो स्कूल के कहने पर हम उनकी पहुँच हटा देते हैं और वह तुरंत बंद हो जाती है।' },
+      { title: 'हर किसी का अपना साइन इन', body: 'हर माता-पिता और स्टाफ़ सदस्य अपने खाते से साइन इन करते हैं। जब कोई माता-पिता या क्रू सदस्य चला जाए या फ़ोन खो जाए, तो स्कूल ऑफ़िस उनकी पहुँच हटा देता है और वह तुरंत बंद हो जाती है। ऑफ़िस स्टाफ़ की पहुँच स्कूल के कहने पर हम हटाते हैं।' },
     ],
+  },
+  parents: {
+    title: 'माता-पिता के लिए: ऐप स्कूल के निमंत्रण के साथ आता है।',
+    body: 'जब आपका स्कूल आपको निमंत्रण भेजता है, तो आप Android पर Traqbus ऐप पाते हैं और उसी फ़ोन नंबर से साइन इन करते हैं जिस पर स्कूल ने निमंत्रण भेजा। यात्रा के दौरान आप सिर्फ़ अपने बच्चे की बस देखते हैं, किसी और की नहीं। iPhone ऐप बाद में आएगा।',
   },
   languages: {
     eyebrow: 'हिन्दी और अंग्रेज़ी',
@@ -254,8 +262,8 @@ const hi: Content = {
     title: 'स्थिति का ईमानदार बोर्ड।',
     body: 'आज क्या काम करता है, अभी क्या बना रहे हैं, और आगे क्या आएगा। जैसे-जैसे चीज़ें तैयार होती हैं, हम इसे अपडेट करते हैं।',
     cols: [
-      { tone: 'live', label: 'आज काम करता है', items: ['ताज़ा जानकारी के साथ लाइव ट्रैकिंग', 'माता-पिता के अलर्ट: बस चली, बस पास है, चढ़ा, उतरा', 'हर बच्चे के स्टॉप पर पहुँचने का अनुमान', 'वापस लेने की सुविधा और QR कार्ड के साथ चढ़ने के निशान', 'बिना नेटवर्क के भी चलने वाला क्रू ऐप', 'रूट, स्टॉप, गाड़ियाँ और ट्रैकर', 'स्प्रेडशीट से बच्चों की सूची इम्पोर्ट', 'GPS कंपनियों का डेटा, और AIS-140 यूनिट (अभी तक सिम्युलेटर पर जाँचे)', 'हर ऐप हिन्दी और अंग्रेज़ी में'] },
-      { tone: 'warn', label: 'अभी बन रहा है', items: ['पायलट कंपनियों के असली यूनिट पर AIS-140 की जाँच', 'स्कूल ऑफ़िस ऐप से स्टाफ़ की पहुँच हटाना', 'निजता सूचना के साथ SMS से माता-पिता को निमंत्रण', 'पैनिक बटन के अलर्ट स्कूल ऑफ़िस और क्रू को', 'समय के साथ स्टॉप से दूरी के हिसाब से भी अलर्ट'] },
+      { tone: 'live', label: 'आज काम करता है', items: ['ताज़ा जानकारी के साथ लाइव ट्रैकिंग', 'माता-पिता के अलर्ट: बस चली, बस पास है, चढ़ा, उतरा', 'हर बच्चे के स्टॉप पर पहुँचने का अनुमान', 'वापस लेने की सुविधा और QR कार्ड के साथ चढ़ने के निशान', 'बिना नेटवर्क के भी चलने वाला क्रू ऐप', 'रूट, स्टॉप, गाड़ियाँ और ट्रैकर', 'स्प्रेडशीट से बच्चों की सूची इम्पोर्ट', 'GPS कंपनियों का डेटा, और AIS-140 यूनिट (अभी तक सिम्युलेटर पर जाँचे)', 'हर ऐप हिन्दी और अंग्रेज़ी में', 'स्कूल ऑफ़िस खुद माता-पिता और क्रू की पहुँच हटाता और लौटाता है, 24 घंटे तक वापस लेने की सुविधा के साथ'] },
+      { tone: 'warn', label: 'अभी बन रहा है', items: ['पायलट कंपनियों के असली यूनिट पर AIS-140 की जाँच', 'निजता सूचना के साथ SMS से माता-पिता को निमंत्रण', 'पैनिक बटन के अलर्ट स्कूल ऑफ़िस और क्रू को', 'समय के साथ स्टॉप से दूरी के हिसाब से भी अलर्ट'] },
       { tone: 'idle', label: 'आगे', items: ['रद्द किए जा सकने वाले QR कार्ड कोड', 'हर स्कूल की अपनी डिफ़ॉल्ट भाषा', 'यात्रा की घटनाओं की समय-रेखा', 'राज्य परिवहन रिपोर्ट', 'और भारतीय भाषाएँ'] },
     ],
   },
@@ -288,7 +296,7 @@ const hi: Content = {
       { q: 'मेरे बच्चे की बस कौन देख सकता है?', a: 'सिर्फ़ वे अभिभावक जिन्हें स्कूल ने आपके बच्चे से जोड़ा है, और सिर्फ़ बच्चे की यात्रा के दौरान। यात्रा शुरू होने से पहले और खत्म होने के बाद कोई लोकेशन नहीं दिखती।' },
       { q: 'माता-पिता के फ़ोन नंबरों का आप क्या करते हैं?', a: 'स्कूल हमें माता-पिता के नंबर सिर्फ़ ऐप में बुलाने के लिए देता है, और हम उनका और कोई इस्तेमाल नहीं करते। निमंत्रण भेजने से पहले निजता की सूचना और अपना नंबर हटवाने का तरीका तैयार होगा।' },
       { q: 'पैनिक बटन दबाने पर क्या होता है?', a: 'यह हम अभी बना रहे हैं। अलर्ट स्कूल ऑफ़िस और उस बस के क्रू को जाएगा, माता-पिता को नहीं, और आगे बढ़ाना है या नहीं, यह क्रू तय करेगा। Traqbus 112 की जगह नहीं लेता: आपात स्थिति में 112 पर कॉल करें।' },
-      { q: 'फ़ोन खो जाए या कोई स्टाफ़ सदस्य चला जाए तो?', a: 'हमें बताएँ, हम उनकी पहुँच हटा देंगे; उनका लॉगिन तुरंत बंद हो जाता है। जल्द ही स्कूल यह खुद स्कूल ऑफ़िस ऐप में कर सकेंगे।' },
+      { q: 'फ़ोन खो जाए या कोई स्टाफ़ सदस्य चला जाए तो?', a: 'माता-पिता या क्रू सदस्य की पहुँच स्कूल ऑफ़िस खुद हटाता है और 24 घंटे के भीतर इसे वापस ले सकता है; उनका लॉगिन तुरंत बंद हो जाता है। ऑफ़िस स्टाफ़ के लिए हमें बताएँ, हम उनकी पहुँच हटा देंगे।' },
     ],
   },
   demo: {

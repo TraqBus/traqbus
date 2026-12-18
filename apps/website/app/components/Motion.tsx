@@ -76,16 +76,18 @@ export function PageMotion() {
       const [{ gsap }, { ScrollTrigger }, { default: Lenis }] = await Promise.all([import('gsap'), import('gsap/ScrollTrigger'), import('lenis')]);
       if (!alive) return;
       gsap.registerPlugin(ScrollTrigger);
-      const lenis = new Lenis({ lerp: 0.11 });
-      lenis.on('scroll', ScrollTrigger.update);
-      const tick = (t: number) => lenis.raf(t * 1000);
+      // Smooth scrolling for mouse and trackpad only: phones keep their native touch scrolling,
+      // which is smoother and cheaper on low-end Android.
+      const lenis = window.matchMedia('(pointer: fine)').matches ? new Lenis({ lerp: 0.11 }) : null;
+      lenis?.on('scroll', ScrollTrigger.update);
+      const tick = (t: number) => lenis?.raf(t * 1000);
       gsap.ticker.add(tick);
       gsap.ticker.lagSmoothing(0);
 
       // In-page links glide with Lenis and still move focus, so keyboard users land in place.
       const onClick = (e: MouseEvent) => {
         const a = (e.target as Element).closest?.('a[href^="#"]') as HTMLAnchorElement | null;
-        if (!a || a.classList.contains('skip')) return;
+        if (!lenis || !a || a.classList.contains('skip')) return;
         const target = document.getElementById(a.hash.slice(1));
         if (!target) return;
         e.preventDefault();
@@ -108,7 +110,8 @@ export function PageMotion() {
         const y = window.scrollY + window.innerHeight * 0.62 - (host.getBoundingClientRect().top + window.scrollY);
         setDraw(lengthAt(y));
       };
-      lenis.on('scroll', follow);
+      if (lenis) lenis.on('scroll', follow);
+      else window.addEventListener('scroll', follow, { passive: true });
       follow();
 
       const ro = new ResizeObserver(() => { build(); follow(); ScrollTrigger.refresh(); });
@@ -127,7 +130,8 @@ export function PageMotion() {
         ro.disconnect();
         ScrollTrigger.getAll().forEach(t => t.kill());
         gsap.ticker.remove(tick);
-        lenis.destroy();
+        lenis?.destroy();
+        window.removeEventListener('scroll', follow);
       };
     })();
     return () => { alive = false; cleanup(); };

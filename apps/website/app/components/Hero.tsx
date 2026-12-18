@@ -55,12 +55,11 @@ export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
       if (!alive) return;
       const state = { t: 0, fill: 0 };
       const stampIn = (s: SVGElement) => gsap.timeline()
-        .fromTo(s, { opacity: 0, scale: 1.9, rotate: '-=6' }, { opacity: 1, scale: 0.94, rotate: '+=6', duration: 0.16, ease: 'power3.in' })
+        .fromTo(s, { opacity: 0, scale: 1.9 }, { opacity: 1, scale: 0.94, duration: 0.16, ease: 'power3.in', immediateRender: false })
         .to(s, { scale: 1, duration: 0.35, ease: 'back.out(3)' })
         .fromTo(cardEl, { y: 0 }, { y: 3, duration: 0.06, yoyo: true, repeat: 1, ease: 'none' }, 0.14);
       const tl = gsap.timeline({ repeat: -1, repeatDelay: 0.8 });
       tl.call(() => { note(0); bus.classList.remove('ghost'); fill.style.strokeDashoffset = '0'; fill.style.opacity = '0'; })
-        .set(stamps, { opacity: 0 })
         .set(state, { t: 0 })
         .to(state, { t: GAP[0], duration: 3.4, ease: 'sine.inOut', onUpdate: () => place(state.t) })
         .add(stampIn(stamps[0]), 0.7)
@@ -80,21 +79,21 @@ export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
       kill = () => { io.disconnect(); tl.kill(); };
 
       const begin = () => { el.classList.add('open'); io.observe(el); };
-      // Three.js only where it pays: wide screens with WebGL. Everyone else gets the CSS unfold.
+      // The letter is already open and readable. On wide screens with WebGL, at the top of the page,
+      // three.js plays the flaps' shadows over it; nothing is ever hidden.
       const address = el.querySelector<HTMLElement>('.address')!;
       const wide = window.matchMedia('(min-width: 1000px)').matches;
-      const gl = wide && !!document.createElement('canvas').getContext('webgl2');
-      if (!gl) { el.classList.add('css-unfold'); begin(); return; }
-      const timeout = new Promise<'late'>(r => setTimeout(() => r('late'), 1800));
-      const loaded = import('./fold3d');
-      const first = await Promise.race([loaded, timeout]);
+      const gl = wide && window.scrollY < 40 && !!document.createElement('canvas').getContext('webgl2');
+      if (!gl) { begin(); return; }
+      const timeout = new Promise<'late'>(r => setTimeout(() => r('late'), 1200));
+      const first = await Promise.race([import('./fold3d'), timeout]);
       if (!alive) return;
-      if (first === 'late') { el.classList.add('css-unfold'); begin(); return; }
-      await first.unfold(el, address.offsetWidth).catch(() => el.classList.add('css-unfold'));
+      if (first === 'late') { begin(); return; }
+      await first.unfold(el, address.offsetWidth).catch(() => undefined);
       if (alive) begin();
     };
-    place(0);
-    run().catch(() => el.classList.add('open', 'css-unfold'));
+    place(0.36);
+    run().catch(() => el.classList.add('open'));
     return () => { alive = false; kill(); };
   }, []);
 
@@ -126,7 +125,7 @@ export function Hero({ c, demoHref }: { c: Content; demoHref: string }) {
               <path className="trip-route" d={ROUTE} pathLength={1} />
               <path className="trip-backfill" d={ROUTE} />
               <TripStops labels={c.card.stops} />
-              <g className="trip-bus">
+              <g className="trip-bus" transform="translate(302 296)">
                 <rect x="-17" y="-9" width="34" height="18" rx="4" />
                 <path d="M -9 -9 v 18 M 3 -9 v 18" />
               </g>

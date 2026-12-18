@@ -1,16 +1,17 @@
 // The hero letter unfolding along its two creases, in three.js. Loaded on demand (desktop, motion
-// allowed) after first paint. Draws two paper panels that swing out from behind the address panel,
-// then resolves to exactly the flat paper the DOM shows, so the hand-over is seamless.
-import type { Texture } from 'three';
+// allowed) after first paint, over a letter that is already open and readable: the two flaps are
+// drawn as translucent ink-blue shadows swinging out from the crease and settling flat, where they
+// vanish. Nothing on the page is ever hidden by it.
 
-const PAPER = '#f3f6f9';
-const BACK = '#86aed8';
+// Read from the page's tokens so a palette swap reaches the 3D paper too.
+const token = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
-export async function unfold(letter: HTMLElement, hingeX: number): Promise<void> {
+export async function unfold(letter: HTMLElement, hingeX: number, onStart: () => void = () => undefined): Promise<void> {
   const THREE = await import('three');
+  const INK = token('--ground', '#1d3f94');
   const W = letter.clientWidth;
   const H = letter.clientHeight;
   const pw = (W - hingeX) / 2;
@@ -31,62 +32,42 @@ export async function unfold(letter: HTMLElement, hingeX: number): Promise<void>
   camera.position.set(W / 2, -H / 2, dist);
   camera.lookAt(W / 2, -H / 2, 0);
 
-  const paperTex = (w: number, crease: boolean): Texture => {
-    const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = Math.round((256 * H) / w);
-    const g = c.getContext('2d')!;
-    g.fillStyle = PAPER;
-    g.fillRect(0, 0, c.width, c.height);
-    if (crease) {
-      const grad = g.createLinearGradient(0, 0, 6, 0);
-      grad.addColorStop(0, 'rgba(20,33,74,0.10)');
-      grad.addColorStop(1, 'rgba(20,33,74,0)');
-      g.fillStyle = grad;
-      g.fillRect(0, 0, 6, c.height);
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-
-  const panel = (crease: boolean) => {
+  const panel = () => {
     const geo = new THREE.PlaneGeometry(pw, H);
     geo.translate(pw / 2, -H / 2, 0);
-    const front = new THREE.MeshBasicMaterial({ map: paperTex(pw, crease), side: THREE.FrontSide });
-    const back = new THREE.MeshBasicMaterial({ color: BACK, side: THREE.BackSide });
+    const mat = new THREE.MeshBasicMaterial({ color: INK, side: THREE.DoubleSide, transparent: true, opacity: 0, depthWrite: false });
     const group = new THREE.Group();
-    group.add(new THREE.Mesh(geo, front), new THREE.Mesh(geo, back));
-    return { group, front, back, geo };
+    group.add(new THREE.Mesh(geo, mat));
+    return { group, mat, geo };
   };
 
   const scene = new THREE.Scene();
-  const a = panel(true);
-  const b = panel(true);
+  const a = panel();
+  const b = panel();
   a.group.position.set(hingeX, 0, 0);
   b.group.position.set(pw, 0, 0);
   a.group.add(b.group);
   scene.add(a.group);
 
-  // Light falls from the upper left: a panel turned away from it darkens, flat paper is untouched.
-  const shade = (angle: number) => 0.74 + 0.26 * Math.abs(Math.cos(angle));
+  // A flap standing up off the page casts the most shadow; folded away or lying flat, none.
+  const shadow = (angle: number) => 0.3 * Math.abs(Math.sin(angle));
 
-  const DUR = 1500;
+  const DUR = 1300;
   await new Promise<void>(resolve => {
     const start = performance.now();
+    let started = false;
     const frame = (now: number) => {
       const t = now - start;
-      const pa = ease(clamp01(t / 1000));
-      const pb = ease(clamp01((t - 420) / 1080));
+      const pa = ease(clamp01(t / 850));
+      const pb = ease(clamp01((t - 350) / 950));
       const ra = Math.PI * (1 - pa);
       const rb = Math.PI * (1 - pb);
       a.group.rotation.y = ra;
       b.group.rotation.y = rb;
-      a.front.color.setScalar(shade(ra));
-      a.back.color.set(BACK).multiplyScalar(shade(ra));
-      b.front.color.setScalar(shade(ra + rb));
-      b.back.color.set(BACK).multiplyScalar(shade(ra + rb));
+      a.mat.opacity = shadow(ra);
+      b.mat.opacity = shadow(ra + rb);
       renderer.render(scene, camera);
+      if (!started) { started = true; onStart(); }
       if (t < DUR) requestAnimationFrame(frame);
       else resolve();
     };
@@ -96,7 +77,7 @@ export async function unfold(letter: HTMLElement, hingeX: number): Promise<void>
   // Hand over to the DOM letter, then free the GPU.
   canvas.classList.add('done');
   setTimeout(() => {
-    for (const p of [a, b]) { p.geo.dispose(); p.front.map?.dispose(); p.front.dispose(); p.back.dispose(); }
+    for (const p of [a, b]) { p.geo.dispose(); p.mat.dispose(); }
     renderer.dispose();
     canvas.remove();
   }, 400);
