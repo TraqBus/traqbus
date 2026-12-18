@@ -11,7 +11,7 @@ const MUM = '+919876543210';
 const DAD = '+919812345678';
 const KEY = 'test-invite-code-key-0123456789abcdef';
 
-async function setupAll(t) {
+async function setupAll(t, options) {
   const { setup, pool } = await runtimeSchema(t);
   await setup.query(`INSERT INTO schools VALUES ('s1'), ('s2');
     INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','disp','dispatcher'), ('s2','disp2','dispatcher'), ('s1','crewx','crew');
@@ -19,10 +19,10 @@ async function setupAll(t) {
     INSERT INTO guardian_contacts (school_id, student_id, phone) VALUES ('s1','stu1','${MUM}'), ('s1','stu1','${DAD}'), ('s1','stu2','${MUM}'), ('s2','stu9','${MUM}')`);
   const key = await generateKeyPair('RS256');
   const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(key.publicKey)), kid: 'k1', alg: 'RS256' }] });
-  const config = { issuer: ISSUER, audience: 'traqbus', jwksUri: 'unused' };
-  const token = sub => new SignJWT({ sub }).setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+  const config = { issuer: ISSUER, audience: 'traqbus', jwksUri: 'unused', phoneClaim: 'phone_number' };
+  const token = (sub, claims = {}) => new SignJWT({ sub, ...claims }).setProtectedHeader({ alg: 'RS256', kid: 'k1' })
     .setIssuer(ISSUER).setAudience('traqbus').setExpirationTime('5m').sign(key.privateKey);
-  const handler = invitationHttp(invitationStore(pool, KEY), fixtureAuthenticate(pool), oidcClaimant(pool, config, jwks), e => { throw e; });
+  const handler = invitationHttp(invitationStore(pool, KEY, options), fixtureAuthenticate(pool), oidcClaimant(pool, config, jwks), e => { throw e; });
   const send = async (method, path, headers, body) => {
     const res = await handler(new Request('http://x' + path, {
       method, body: body && JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers },
@@ -31,7 +31,7 @@ async function setupAll(t) {
   };
   const as = (user, school, role) => (method, path, body) =>
     send(method, path, { 'x-test-user': user, 'x-test-school': school, 'x-test-role': role }, body);
-  const claim = async (sub, code) => send('POST', '/v1/invitations/claim', { authorization: `Bearer ${await token(sub)}` }, { code });
+  const claim = async (sub, code, claims) => send('POST', '/v1/invitations/claim', { authorization: `Bearer ${await token(sub, claims)}` }, { code });
   const school = oidcAuthenticate(pool, config, jwks);
   const actingAs = async (sub, schoolId, role) => school(new Request('http://x/', {
     headers: { authorization: `Bearer ${await token(sub)}`, 'traqbus-school': schoolId, 'traqbus-role': role } }));
@@ -263,4 +263,41 @@ test('invitations: a login with too many refused codes is held off, whatever the
   const checked = burst.filter(r => r.status === 404).length;
   assert.ok(checked >= 1 && checked <= 5, 'checked ' + checked);
   assert.equal(burst.filter(r => r.status === 429).length, 12 - checked);
+});
+
+test('invitations: with INVITE_REQUIRE_PHONE a parent code needs the invited phone, verified (ADR 0014)', async t => {
+  const { disp, claim, actingAs } = await setupAll(t, { requirePhone: true });
+  const code = (await disp('POST', '/v1/invitations', { role: 'guardian', studentId: 'stu1', phone: MUM })).body.code;
+
+  const none = await claim('user_mum', code);
+  assert.deepEqual([none.status, none.body.reason], [403, 'phoneRequired']);
+  const other = await claim('user_mum', code, { phone_number: DAD });
+  assert.deepEqual([other.status, other.body.reason], [403, 'phoneMismatch']);
+  assert.equal(JSON.stringify(other.body).includes('9876543210'), false, 'the refusal never shows the invited number');
+  assert.equal((await claim('user_mum', code, { phone: MUM })).body.reason, 'phoneRequired', 'only the configured claim is read');
+
+  // The claim is matched after normalising, the way the roster import stores phones.
+  const ok = await claim('user_mum', code, { phone_number: '+91 98765-43210' });
+  assert.deepEqual([ok.status, ok.body.studentId], [200, 'stu1']);
+  assert.equal((await actingAs('user_mum', 's1', 'guardian'))?.role, 'guardian');
+
+  // Crew codes do not need a phone.
+  const crew = (await disp('POST', '/v1/invitations', { role: 'crew', name: 'Ramesh' })).body.code;
+  assert.equal((await claim('user_driver', crew)).status, 200);
+});
+
+test('invitations: phone refusals count toward the claim throttle', async t => {
+  const { disp, claim } = await setupAll(t, { requirePhone: true });
+  const code = (await disp('POST', '/v1/invitations', { role: 'guardian', studentId: 'stu1', phone: MUM })).body.code;
+  const refused = [];
+  for (let i = 0; i < 5; i++) refused.push((await claim('user_thief', code, { phone_number: DAD })).body.reason);
+  assert.deepEqual(refused, Array(5).fill('phoneMismatch'));
+  const held = await claim('user_thief', code, { phone_number: MUM });
+  assert.deepEqual([held.status, held.body.reason], [429, 'tooManyTries'], 'even the right phone waits once held');
+});
+
+test('invitations: with the flag off a parent code works without a phone (dev)', async t => {
+  const { disp, claim } = await setupAll(t);
+  const code = (await disp('POST', '/v1/invitations', { role: 'guardian', studentId: 'stu1', phone: MUM })).body.code;
+  assert.equal((await claim('user_mum', code, { phone_number: DAD })).status, 200);
 });

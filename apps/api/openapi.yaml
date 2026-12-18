@@ -1453,7 +1453,7 @@ paths:
     post:
       operationId: claimInvitation
       summary: Claim an invite code (any signed-in person)
-      description: Needs only the identity (Bearer token), no school or role headers. Maps the login to a Traqbus user on first use, then grants the membership (and for a parent, the link to that one student) in one transaction. Spaces, dashes, lower case and O, I, L look-alikes are accepted. Nothing is linked on phone or email alone. Afterwards the app reads /v1/me.
+      description: Needs only the identity (Bearer token), no school or role headers. Maps the login to a Traqbus user on first use, then grants the membership (and for a parent, the link to that one student) in one transaction. Spaces, dashes, lower case and O, I, L look-alikes are accepted. Nothing is linked on phone or email alone. When the server runs with INVITE_REQUIRE_PHONE (on in production), a parent code also needs the token's verified phone claim (CLERK_PHONE_CLAIM, default phone) to equal the invited phone after normalising to +91XXXXXXXXXX. Crew codes do not. Afterwards the app reads /v1/me.
       requestBody:
         required: true
         content:
@@ -1477,7 +1477,7 @@ paths:
         '401':
           $ref: '#/components/responses/Error401'
         '403':
-          description: 'This login was turned off by the school. reason: loginDisabled.'
+          description: 'reason: loginDisabled (this login was turned off by the school), phoneRequired (a parent code and the token has no verified phone) or phoneMismatch (the verified phone is not the invited one). Neither phone reason says which number was invited; both count toward the 429 limit.'
           content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
         '404':
           description: 'No such code. reason: invalid.'
@@ -1916,7 +1916,7 @@ components:
       required: [error, reason]
       properties:
         error: { type: string }
-        reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled, tooManyTries] }
+        reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled, tooManyTries, phoneRequired, phoneMismatch] }
     Incident:
       type: object
       description: A panic incident (ADR 0011).
