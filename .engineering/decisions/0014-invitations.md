@@ -86,8 +86,13 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
     the name set in `CLERK_PHONE_CLAIM`). Custom claims share a 1.2 KB budget.
   - The claim is the primary phone. Clerk verifies phones added through sign-in, but a user made
     through the Backend API can skip verification, so do not create parent users that way.
-- Parent native app (`apps/parent-mobile`) has no code entry screen yet, so it has no place to
-  show `phoneRequired` or `phoneMismatch`. The parent web app shows both in English and Hindi.
+- The parent native app (`apps/parent-mobile`) now signs in with a mobile number and SMS code
+  (the crew app's Clerk flow, shared in `packages/api-client/src/signInFlow.ts`), asks for the
+  invite code when the login has no guardian membership, shows every refusal (including
+  `phoneRequired` and `phoneMismatch`) in English and Hindi, adds another child by code, and signs
+  out after removing its push token. Dev builds without `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` keep
+  the fixture school and user. Not yet run on a device or against a real Clerk instance; the
+  build needs `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` (and `EXPO_PUBLIC_CLERK_JWT_TEMPLATE` if `aud` is used).
 
 ## Evidence
 
