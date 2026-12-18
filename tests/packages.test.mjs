@@ -115,7 +115,9 @@ test('stopLine: ETA wording, local countdown, hedging, delayed and no-stop cases
   assert.equal(stopLine({ ...base, eta: { etaSeconds: 1620, basis: 'route' } }, 0, 0), 'Roughly 25 min to Park Gate');
   assert.equal(stopLine({ ...base, eta: { etaSeconds: 20, basis: 'direct' } }, 0, 0), 'About 1 min to Park Gate', 'rounds up'); assert.equal(stopLine({ ...base, eta: { etaSeconds: 20, basis: 'direct' } }, 0, 19_000), 'About 1 min to Park Gate'); assert.equal(stopLine({ ...base, eta: { etaSeconds: 10, basis: 'direct' } }, 0, 11_000), 'Arriving at Park Gate');
   assert.equal(stopLine({ ...base, freshness: 'stale', eta: null }, 0, 0), "Your child's stop: Park Gate. ETA paused until the bus location updates.");
-  assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 25_000), "Your child's stop: Park Gate. ETA paused until the bus location updates.", 'our own polling failing');
+  assert.equal(stopLine({ ...base, eta: { etaSeconds: 480, basis: 'route' } }, 0, 25_000), 'Last estimate: about 8 min to Park Gate. It may be out of date.', 'our own polling failing');
+  assert.equal(stopLine({ ...base, freshness: 'stale', eta: { etaSeconds: 1500, basis: 'route' } }, 0, 600_000), 'Last estimate: about 25 min to Park Gate. It may be out of date.', 'stale: the last estimate, not counted down');
+  assert.equal(stopLine({ ...base, freshness: 'stale', eta: { etaSeconds: 300, basis: 'route' } }, 0, 0, 'hi'), 'आख़िरी अनुमान: Park Gate तक करीब 5 मिनट। यह पुराना हो सकता है।');
   assert.equal(stopLine({ ...base, eta: null }, 0, 0), "Your child's stop: Park Gate");
   assert.equal(stopLine({ ...base, status: 'scheduled', freshness: 'unavailable' }, 0, 0), "Your child's stop: Park Gate");
   assert.equal(stopLine({ ...base, stop: null }, 0, 0), null);
@@ -202,6 +204,12 @@ test('trip exception calls: cancel, delay and reassign post to their paths', asy
   await client.cancelTrip(session, 't/1', 'Rain');
   assert.deepEqual([calls[0].url, calls[0].init.method, JSON.parse(calls[0].init.body)], ['/v1/trips/t%2F1/cancel', 'POST', { reason: 'Rain' }]);
   calls = stubFetch(200, {});
+  await client.cancelTrip(session, 't', 'Rain', 'weather');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { reason: 'Rain', reasonCode: 'weather' });
+  calls = stubFetch(200, {});
+  await client.endTripByOffice(session, 't', 'Phone died');
+  assert.deepEqual([calls[0].url, JSON.parse(calls[0].init.body)], ['/v1/trips/t/office-end', { reason: 'Phone died' }]);
+  calls = stubFetch(200, {});
   await client.reportDelay(session, 't', 15);
   assert.deepEqual(JSON.parse(calls[0].init.body), { minutes: 15 }, 'no empty note');
   calls = stubFetch(200, {});
@@ -217,6 +225,9 @@ test('guardian exception lines: cancelled, running late, nothing otherwise', asy
   const base = { freshness: 'unavailable', latest: null };
   assert.equal(exceptionLines({ ...base, status: 'cancelled' }).title, 'Trip cancelled');
   assert.equal(exceptionLines({ ...base, status: 'cancelled' }, 'hi').title, 'यात्रा रद्द');
+  assert.match(exceptionLines({ ...base, status: 'cancelled', cancelReason: null }).detail, /^The school has cancelled/, 'no code: the general message');
+  assert.equal(exceptionLines({ ...base, status: 'cancelled', cancelReason: 'weather' }).detail, 'Reason: bad weather. Please call the school office if you need help.');
+  assert.equal(exceptionLines({ ...base, status: 'cancelled', cancelReason: 'school_closed' }, 'hi').detail, 'कारण: स्कूल बंद। मदद के लिए स्कूल ऑफ़िस को फ़ोन करें।');
   const late = { ...base, status: 'active', delay: { minutes: 20, reportedAt: '2026-12-15T02:30:00Z' } };
   assert.equal(exceptionLines(late).title, 'Running about 20 min late');
   assert.match(exceptionLines(late).detail, /^Reported at /);

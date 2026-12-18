@@ -1,14 +1,17 @@
 // Trip exceptions on one trip board row (ADR 0015): cancel a scheduled trip (reason, then a
-// confirm step), report a delay, or change the bus or crew before it starts. Shows a badge for a
-// cancelled or late trip. Kept apart from App.tsx so the board itself stays small.
+// confirm step), end a running one, report a delay, or change the bus or crew before it starts.
+// Shows a badge for a cancelled or late trip, or one whose crew phone went silent. Kept apart from App.tsx so the board itself stays small.
 import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { useEffect, useState, type FormEvent } from 'react';
-import { cancelTrip, listVehicles, reassignTrip, reportDelay, type CrewMember, type Identity, type Reassignment, type TripRow, type Vehicle } from './api.ts';
+import { cancelTrip, endTripByOffice, listVehicles, reassignTrip, reportDelay, type CrewMember, type Identity, type Reassignment, type TripRow, type Vehicle } from './api.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
+import type { ReasonCode } from '../../../packages/i18n/src/index.ts';
+
+const REASON_CODES: ReasonCode[] = ['weather', 'breakdown', 'school_closed', 'other'];
 
 export const DELAY_CHOICES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
-type Mode = null | 'cancel' | 'confirm' | 'delay' | 'change';
+type Mode = null | 'cancel' | 'confirm' | 'delay' | 'change' | 'end' | 'endConfirm';
 
 const badge = (background: string, color: string) => ({ display: 'inline-block', padding: '1px 8px', borderRadius: 999, fontSize: 13, background, color, marginRight: 6 });
 
@@ -21,6 +24,8 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const [note, setNote] = useState<Msg | null>(null);
   const [error, setError] = useState<Msg | null>(null);
   const [reason, setReason] = useState('');
+  const [reasonCode, setReasonCode] = useState<ReasonCode | ''>('');
+  const [endReason, setEndReason] = useState('');
   const [minutes, setMinutes] = useState(15);
   const [delayNote, setDelayNote] = useState('');
   const [crewId, setCrewId] = useState(trip.crewId ?? '');
@@ -60,7 +65,9 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   }
 
   const onCancel = (e: FormEvent) => { e.preventDefault(); if (reason.trim()) setMode('confirm'); };
-  const confirmCancel = () => run(async () => { await cancelTrip(identity, trip.tripId, reason.trim()); return msg('actions.done.cancelled'); });
+  const confirmCancel = () => run(async () => { await cancelTrip(identity, trip.tripId, reason.trim(), reasonCode || undefined); return msg('actions.done.cancelled'); });
+  const onEnd = (e: FormEvent) => { e.preventDefault(); if (endReason.trim()) setMode('endConfirm'); };
+  const confirmEnd = () => run(async () => { await endTripByOffice(identity, trip.tripId, endReason.trim()); return msg('actions.done.ended'); });
   const onDelay = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => { await reportDelay(identity, trip.tripId, minutes, delayNote.trim() || undefined); return msg('actions.done.delayed'); });
@@ -93,10 +100,12 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   return (
     <div>
       {trip.status === 'cancelled' && <span style={badge('#fee2e2', '#991b1b')} title={trip.cancelReason ?? undefined}>{t('actions.badge.cancelled')}</span>}
+      {trip.signalLost && trip.status === 'active' && <span style={badge('#fee2e2', '#991b1b')}>{t('actions.badge.signalLost')}</span>}
       {trip.delay && running && <span style={badge('#fef3c7', '#92400e')} title={trip.delay.note ?? undefined}>{t('actions.badge.late', { n: trip.delay.minutes })}</span>}
       {running && mode === null && (
         <span>
           {scheduled && <button type="button" onClick={() => open('cancel')}>{t('actions.cancel')}</button>}{' '}
+          {trip.status === 'active' && <button type="button" onClick={() => open('end')}>{t('actions.end')}</button>}{' '}
           {canDelay && <button type="button" onClick={() => open('delay')}>{t('actions.delay')}</button>}{' '}
           {canDelay && trip.delay && <button type="button" disabled={busy} onClick={clearDelay}>{t('actions.clear')}</button>}{' '}
           {canChange && <button type="button" onClick={openChange}>{t(scheduled ? 'actions.change' : 'actions.busChange')}</button>}
@@ -105,6 +114,12 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
       {mode === 'cancel' && (
         <form onSubmit={onCancel}>
           <label>{t('actions.cancelReason')} <input value={reason} maxLength={200} onChange={e => setReason(e.target.value)} required /></label>{' '}
+          <label>{t('actions.reasonCode')}{' '}
+            <select value={reasonCode} onChange={e => setReasonCode(e.target.value as ReasonCode | '')}>
+              <option value="">{t('actions.reasonCode.none')}</option>
+              {REASON_CODES.map(code => <option key={code} value={code}>{t(`actions.reason.${code}`)}</option>)}
+            </select>
+          </label>{' '}
           <button type="submit" disabled={!reason.trim()}>{t('actions.cancelNext')}</button>{' '}
           <button type="button" onClick={() => setMode(null)}>{t('actions.back')}</button>
         </form>
@@ -114,6 +129,20 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
           <p style={{ margin: '4px 0' }}>{t('actions.cancelConfirm')}</p>
           <button type="button" onClick={confirmCancel} disabled={busy}>{t(busy ? 'actions.working' : 'actions.cancelYes')}</button>{' '}
           <button type="button" onClick={() => setMode('cancel')} disabled={busy}>{t('actions.back')}</button>
+        </div>
+      )}
+      {mode === 'end' && (
+        <form onSubmit={onEnd}>
+          <label>{t('actions.endReason')} <input value={endReason} maxLength={200} onChange={e => setEndReason(e.target.value)} required /></label>{' '}
+          <button type="submit" disabled={!endReason.trim()}>{t('actions.cancelNext')}</button>{' '}
+          <button type="button" onClick={() => setMode(null)}>{t('actions.back')}</button>
+        </form>
+      )}
+      {mode === 'endConfirm' && (
+        <div role="alertdialog" aria-label={t('actions.end')}>
+          <p style={{ margin: '4px 0' }}>{t('actions.endConfirm')}</p>
+          <button type="button" onClick={confirmEnd} disabled={busy}>{t(busy ? 'actions.working' : 'actions.endYes')}</button>{' '}
+          <button type="button" onClick={() => setMode('end')} disabled={busy}>{t('actions.back')}</button>
         </div>
       )}
       {canDelay && mode === 'delay' && (
