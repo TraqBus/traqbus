@@ -37,7 +37,7 @@ export function stopLine(snapshot: Snapshot, fetchedAt: number, now: number, lan
   return t('stop.about', { n: minutes, stop: stop.name });
 }
 
-export const leadLabel = (minutes: number, lang: Lang = 'en') => translator(lang)('alert.minutes', { n: minutes });
+export const leadLabel = (minutes: number, lang: Lang = 'en') => minutes === 0 ? translator(lang)('alert.off') : translator(lang)('alert.minutes', { n: minutes });
 
 // The child's boarding mark from the bus crew (ADR 0012), with the time in the reader's language.
 export function attendanceLine(snapshot: Snapshot, lang: Lang = 'en'): string | null {

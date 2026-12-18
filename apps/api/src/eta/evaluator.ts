@@ -111,7 +111,7 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
              JOIN guardian_links g ON g.school_id = ts.school_id AND g.student_id = ts.student_id
              JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id AND m.role = 'guardian' AND m.revoked_at IS NULL
              LEFT JOIN guardian_alert_preferences p ON p.school_id = g.school_id AND p.guardian_id = g.guardian_id
-             WHERE ts.school_id = $1 AND ts.trip_id = $2 AND ss.stop_id = ANY($5::text[])`,
+             WHERE ts.school_id = $1 AND ts.trip_id = $2 AND ss.stop_id = ANY($5::text[]) AND coalesce(p.lead_minutes, $4) <> 0`,
             [trip.school_id, trip.id, trip.route_id, DEFAULT_LEAD_MIN, candidates.map(c => c.stopId)]);
           recipients.push(...rows);
         }

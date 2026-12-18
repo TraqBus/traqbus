@@ -90,9 +90,15 @@ test('bus-near: evaluator alerts only the approached stop, once, to that stop on
   await evaluateTrips(pool);
   assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:gPark:lead`], 'no second alert after switching 10 to 5');
 
-  // A stop with no riders on this trip never alerts: unassign the lake child, drive to the lake.
-  await setup.query("DELETE FROM student_stops WHERE student_id = 'kidLake'");
+  // A guardian who turned alerts off gets none: the lake guardian switches off, the bus reaches the lake.
+  await setup.query("UPDATE guardian_alert_preferences SET lead_minutes = 0 WHERE guardian_id = 'gLake'");
   await fix(1700, -10_000); await fix(1800, -20_000); await fix(1900, -30_000);
+  await evaluateTrips(pool);
+  assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:gPark:lead`], 'no lake alert with alerts off');
+
+  // A stop with no riders on this trip never alerts: unassign the lake child, back on the default.
+  await setup.query("DELETE FROM student_stops WHERE student_id = 'kidLake'; UPDATE guardian_alert_preferences SET lead_minutes = NULL WHERE guardian_id = 'gLake'");
+  await fix(1950, -40_000);
   await evaluateTrips(pool);
   assert.deepEqual(await outbox(), [`bus_near:${tripId}:park:gPark:lead`], 'no lake alert without riders');
 
@@ -154,19 +160,19 @@ test('alert preferences: guardians choose 5 to 30 minutes, default 10; other rol
       method, body: body && JSON.stringify(body), headers: { 'x-test-user': user, 'x-test-school': 's1', 'x-test-role': role } }));
     return { status: res.status, body: await res.json() };
   };
-  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10, language: null });
+  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 10, options: [0, 5, 10, 15, 20, 30], default: 10, language: null });
   assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 15 })).status, 200);
   assert.equal((await call('g', 'guardian', 'GET')).body.leadMinutes, 15);
   assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 7 })).status, 400, 'only listed options');
   // Language (#117): saved on its own without touching the lead time, and the other way round.
   assert.equal((await call('g', 'guardian', 'PUT', { language: 'hi' })).body.leadMinutes, 15);
   assert.equal((await call('g', 'guardian', 'PUT', { leadMinutes: 20 })).body.language, 'hi');
-  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 20, options: [5, 10, 15, 20, 30], default: 10, language: 'hi' });
+  assert.deepEqual((await call('g', 'guardian', 'GET')).body, { leadMinutes: 20, options: [0, 5, 10, 15, 20, 30], default: 10, language: 'hi' });
   assert.equal((await call('g', 'guardian', 'PUT', { language: 'fr' })).status, 400);
   assert.equal((await call('g', 'guardian', 'PUT', {})).status, 400, 'nothing to save');
   // A guardian who only ever chose a language still gets the default lead time.
   await setup.query("INSERT INTO school_members (school_id, user_id, role) VALUES ('s1','g2','guardian')");
-  assert.deepEqual((await call('g2', 'guardian', 'PUT', { language: 'en' })).body, { leadMinutes: 10, options: [5, 10, 15, 20, 30], default: 10, language: 'en' });
+  assert.deepEqual((await call('g2', 'guardian', 'PUT', { language: 'en' })).body, { leadMinutes: 10, options: [0, 5, 10, 15, 20, 30], default: 10, language: 'en' });
   assert.equal((await call('crew', 'crew', 'GET')).status, 403);
 });
 

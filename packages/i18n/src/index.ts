@@ -19,6 +19,7 @@ const en = {
   'alert.unavailable': 'Alert timing is unavailable right now.',
   'alert.prompt': 'Alert me this long before the bus reaches the stop',
   'alert.minutes': '{n} min',
+  'alert.off': 'Off',
 
   'fresh.fresh': 'Live',
   'fresh.stale': 'Signal delayed',
@@ -136,6 +137,7 @@ const hi: Record<Key, string> = {
   'alert.unavailable': 'अलर्ट का समय अभी उपलब्ध नहीं है।',
   'alert.prompt': 'स्टॉप पर बस पहुँचने से इतने समय पहले मुझे अलर्ट करें',
   'alert.minutes': '{n} मिनट',
+  'alert.off': 'बंद',
 
   'fresh.fresh': 'लाइव',
   'fresh.stale': 'सिग्नल में देरी',

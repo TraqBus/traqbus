@@ -915,7 +915,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, minProperties: 1, properties: { leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] }, language: { type: string, enum: [en, hi] } } }
+            schema: { type: object, minProperties: 1, properties: { leadMinutes: { type: integer, enum: [0, 5, 10, 15, 20, 30] }, language: { type: string, enum: [en, hi] } } }
       responses:
         '200':
           description: Stored.
@@ -2122,7 +2122,7 @@ components:
       type: object
       required: [leadMinutes, options, default, language]
       properties:
-        leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] }
+        leadMinutes: { type: integer, enum: [0, 5, 10, 15, 20, 30] }
         options: { type: array, items: { type: integer } }
         default: { type: integer }
         language: { type: [string, 'null'], enum: [en, hi, null], description: 'null until the guardian chooses; pushes are English until then' }
