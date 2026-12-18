@@ -186,7 +186,7 @@ details > summary { color: var(--ink-2); }
 .badge.info { color: var(--ink-2); background: var(--sheet); --ring: repeating-conic-gradient(currentColor 0 18deg, transparent 18deg 45deg); }
 .badge:not(.ok):not(.info):not(.bad):not(.warn):not(.lost):not(.delayed) { color: var(--ink-3); background: var(--paper); border-style: dashed; }
 .badge:not(.ok):not(.info):not(.bad):not(.warn):not(.lost):not(.delayed)::before { opacity: 0.5; }
-.badge.bad { color: var(--stamp-text); background: var(--paper); opacity: 0.9; --ring: linear-gradient(currentColor, currentColor); }
+.badge.bad { color: var(--stamp-text); background: var(--paper); --ring: linear-gradient(currentColor, currentColor); }
 .badge.bad::before { -webkit-mask: none; mask: none; height: 2px; border-radius: 1px; }
 .badge.warn { color: var(--mark-text); background: var(--mark-bg); border-color: var(--mark); --ring: repeating-conic-gradient(currentColor 0 70deg, transparent 70deg 90deg); }
 /* Bus location not updating: the loudest chip on the board, solid vermilion, broken ring. */
