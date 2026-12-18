@@ -7,6 +7,7 @@ import {
   type Identity, type Route, type StopAssignment, type Student,
 } from './api.ts';
 import { emptyDraft, move, newId, reversedCopy, toDraft, toStops, type Draft } from './routes-model.ts';
+import { studentName } from '../../../packages/api-client/src/index.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, serverReason, show, type Msg } from './messages.ts';
 
@@ -26,9 +27,10 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   const [message, setMessage] = useState<Msg | null>(null);
   const [error, setError] = useState<Msg | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const byId = useMemo(() => new Map(students.map(s => [s.studentId, s])), [students]);
   const roll = useMemo(() => new Map(students.map(s => [s.studentId, s.rosterNumber])), [students]);
-  // A list of students by roll number; an id not in the roster is shown as is.
-  const who = (ids: string[]) => ids.map(id => (roll.has(id) ? t('student.roll', { roll: roll.get(id)! }) : id)).join(', ');
+  // A list of students by name, else roll number; an id not in the roster is shown as is.
+  const who = (ids: string[]) => ids.map(id => { const s = byId.get(id); return s ? studentName(s) ?? t('student.roll', { roll: s.rosterNumber }) : id; }).join(', ');
   // For stored messages: roll numbers only (data, not words), so a language switch cannot leave
   // "roll" in the old language. The message itself says they are roll numbers.
   const rolls = (ids: string[]) => ids.map(id => roll.get(id) ?? id).join(', ');
@@ -235,7 +237,7 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
 
   const sorted = useMemo(() => [...students].sort((a, b) => a.rosterNumber.localeCompare(b.rosterNumber, undefined, { numeric: true })), [students]);
   const needle = filter.trim().toLowerCase();
-  const shown = needle ? sorted.filter(s => s.rosterNumber.toLowerCase().includes(needle) || s.studentId.toLowerCase().includes(needle)) : sorted;
+  const shown = needle ? sorted.filter(s => [s.rosterNumber, s.studentId, s.name].some(v => v?.toLowerCase().includes(needle))) : sorted;
 
   async function change(studentId: string, stopId: string) {
     setSaving(studentId); setError(null);
@@ -290,13 +292,14 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
             <button type="button" onClick={() => void setAllShown()} disabled={!bulkStop || shown.length === 0 || saving !== null}>{t('action.apply')}</button>
           </p>
           <table>
-            <thead><tr><th>{t('assign.rollNo')}</th><th>{t('assign.stop')}</th></tr></thead>
+            <thead><tr><th>{t('assign.rollNo')}</th><th>{t('attendance.student')}</th><th>{t('assign.stop')}</th></tr></thead>
             <tbody>
               {shown.map(s => (
                 <tr key={s.studentId}>
                   <td>{s.rosterNumber}</td>
+                  <td>{studentName(s) ?? '-'}</td>
                   <td>
-                    <select aria-label={t('assign.stopFor', { roll: s.rosterNumber })} value={assigned[s.studentId] ?? ''} disabled={saving !== null}
+                    <select aria-label={t('assign.stopFor', { who: studentName(s) ?? t('student.roll', { roll: s.rosterNumber }) })} value={assigned[s.studentId] ?? ''} disabled={saving !== null}
                       onChange={e => void change(s.studentId, e.target.value)}>
                       <option value="">{t('assign.notOnRoute')}</option>
                       {route.stops.map(stop => <option key={stop.id} value={stop.id}>{stop.name}</option>)}

@@ -59,7 +59,25 @@ describe('Admin app', () => {
     expect(await screen.findByText(/Published trip trip-123/)).toBeTruthy();
     expect(await screen.findByText('Scheduled')).toBeTruthy();
     expect(await screen.findByText('Morning A')).toBeTruthy();
-    expect(screen.getByRole('cell', { name: '3' })).toBeTruthy();
+    expect(screen.getByRole('cell', { name: /^3 / })).toBeTruthy();
+  });
+
+  it('opens a trip on the board to see each student\'s latest mark', async () => {
+    const calls = api({
+      ...base,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1234abcd', status: 'active', studentIds: [], studentCount: 2, routeName: 'Morning A' }] },
+      '/v1/trips/trip-1234abcd/attendance': { students: [
+        { studentId: 'kid', rosterNumber: '7', name: 'Asha Verma', class: '6-A', state: 'boarded', at: Date.UTC(2026, 11, 18, 2, 5) },
+        { studentId: 'kid2', rosterNumber: '8', name: null, class: null, state: null, at: null }] },
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show attendance for Morning A' }));
+    const table = await screen.findByRole('table', { name: 'Latest mark for each student on Morning A' });
+    expect(within(table).getByRole('row', { name: /7 Asha Verma \(6-A\) On bus \d\d:\d\d/ })).toBeTruthy();
+    expect(within(table).getByRole('row', { name: '8 - Not marked -' })).toBeTruthy();
+    expect(screen.getByText('1 on the bus, 0 dropped off, 1 not marked.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hide attendance for Morning A' }).getAttribute('aria-expanded')).toBe('true');
+    expect(calls.some(c => c.url.endsWith('/v1/trips/trip-1234abcd/attendance'))).toBe(true);
   });
 
   it('sends the start time and copies the last school day onto the board', async () => {
@@ -262,7 +280,7 @@ describe('Admin app', () => {
     render(<App />);
     await openTab('Routes');
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Morning A' }));
-    await userEvent.type(await screen.findByLabelText('Find by roll number'), '1');
+    await userEvent.type(await screen.findByLabelText('Find by roll number or name'), '1');
     await userEvent.selectOptions(screen.getByRole('combobox', { name: /Set all 1 shown to/ }), 's');
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await screen.findByText(/2 assigned/);

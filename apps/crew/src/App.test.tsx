@@ -24,7 +24,7 @@ function routedFetch() {
     if (url.includes('/fixes')) return { ok: true, json: async () => ({ outcome: 'recorded' }) };
     if (url.includes('/end')) return { ok: true, json: async () => ({ status: 'completed' }) };
     if (url.includes('/attendance') && init?.method === 'POST') return marks(init);
-    if (url.includes('/attendance')) return { ok: true, json: async () => ({ students: [{ studentId: 'student-a', rosterNumber: '12', state: null, at: null }] }) };
+    if (url.includes('/attendance')) return { ok: true, json: async () => ({ students: [{ studentId: 'student-a', rosterNumber: '12', name: 'Asha Verma', class: '6-A', state: null, at: null }, { studentId: 'student-b', rosterNumber: '13', state: null, at: null }] }) };
     if (url.includes('/v1/trips?')) return trips;
     if (url.includes('/v1/incidents')) return { ok: true, json: async () => ({ incidents: panic }) };
     throw new Error(`unexpected ${init?.method} ${url}`);
@@ -62,11 +62,12 @@ describe('Crew console', () => {
     render(<LangProvider><App /></LangProvider>);
     await screen.findByRole('option', { name: /trip-1/ });
     await userEvent.click(screen.getByRole('button', { name: /Start trip/ }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Mark roll 12: Boarded' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark Asha Verma (6-A): Boarded' }));
     expect(screen.getByText('On bus')).toBeTruthy();
+    expect(screen.getByText('Roll 13')).toBeTruthy(); // no name in the roster: the roll number
     expect(await screen.findByText(/Marks waiting for signal: 1\./)).toBeTruthy();
     offline = false;
-    await userEvent.click(screen.getByRole('button', { name: 'Mark roll 12: Dropped off' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mark Asha Verma (6-A): Dropped off' }));
     await waitFor(() => expect(sent).toEqual(['boarded', 'dropped']));
     expect(screen.getByText('Dropped off')).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(/waiting for signal/)).toBeNull());

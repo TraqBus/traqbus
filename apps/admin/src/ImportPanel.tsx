@@ -4,10 +4,11 @@
 import { useState } from 'react';
 import { importRoster, type ImportReport, type Identity } from './api.ts';
 import { rosterText, type RosterNote } from '../../../packages/i18n/src/roster.ts';
+import { studentName } from '../../../packages/api-client/src/index.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
 
-const TEMPLATE = 'admission number,route,stop,route 2,stop 2,parent phone,parent phone 2\nA1024,Morning,Park Gate,Evening,Park Gate,98765 43210,\n';
+const TEMPLATE = 'admission number,student name,class,section,route,stop,route 2,stop 2,parent phone,parent phone 2\nA1024,Asha Verma,6,A,Morning,Park Gate,Evening,Park Gate,98765 43210,\n';
 const templateHref = 'data:text/csv;charset=utf-8,' + encodeURIComponent(TEMPLATE);
 const MAX_BYTES = 2_000_000;
 const readText = (file: File) => new Promise<string>((resolve, reject) => {
@@ -85,7 +86,7 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
             <>
               <h3 style={{ fontSize: 16, color: '#b91c1c' }}>{t('import.fixRows')}</h3>
               <table><thead><tr><th>{t('import.line')}</th><th>{t('import.student')}</th><th>{t('import.problem')}</th></tr></thead><tbody>
-                {problems.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll || t('import.empty')}</td><td>{say(r, 'errors').join(' ')}</td></tr>)}
+                {problems.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll || t('import.empty')} {studentName(r)}</td><td>{say(r, 'errors').join(' ')}</td></tr>)}
               </tbody></table>
               {problems.length > 200 && <p>{t('import.more', { n: problems.length - 200 })}</p>}
             </>
@@ -94,7 +95,7 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
             <>
               <h3 style={{ fontSize: 16 }}>{t('import.whatChanges')}</h3>
               <table><thead><tr><th>{t('import.line')}</th><th>{t('import.student')}</th><th>{t('import.change')}</th></tr></thead><tbody>
-                {changes.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll}</td><td>{say(r, 'changes').join(', ')}</td></tr>)}
+                {changes.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll} {studentName(r)}</td><td>{say(r, 'changes').join(', ')}</td></tr>)}
               </tbody></table>
               {changes.length > 200 && <p>{t('import.more', { n: changes.length - 200 })}</p>}
             </>

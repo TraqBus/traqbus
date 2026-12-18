@@ -2,6 +2,7 @@ import { SchoolPicker, useActiveSchool, useReloadSchools } from './auth-gate.tsx
 import { ClaimForm } from './claim.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
+import { studentName } from '../../../packages/api-client/src/index.ts';
 import { attendanceLine, CLIENT_STALE_MS, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
@@ -207,7 +208,7 @@ export function App() {
         <label className="field">{t('child.label')}{' '}
           <select value={selected} onChange={e => setSelected(e.target.value)} disabled={childrenLoading}>
             {childrenLoading && <option value="">{t('children.loading')}</option>}
-            {(children ?? []).map(child => <option key={child.studentId} value={child.studentId}>{child.studentId} (#{child.rosterNumber})</option>)}
+            {(children ?? []).map(child => <option key={child.studentId} value={child.studentId}>{studentName(child) ?? t('child.roll', { roll: child.rosterNumber })}</option>)}
           </select>
         </label>{' '}
         <label className="field">{t('date.label')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} /></label>{' '}

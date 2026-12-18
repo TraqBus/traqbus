@@ -3,7 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ApiError, type Snapshot, type Student } from '../../../packages/api-client/src/index.ts';
+import { ApiError, studentName, type Snapshot, type Student } from '../../../packages/api-client/src/index.ts';
 import { api, guardianSession, MAP_STYLE } from './api.ts';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
@@ -311,18 +311,18 @@ function Home() {
         <Text style={styles.title}>{t('children.title')}</Text>
         {students === null && loading && <ActivityIndicator color={color.accent} />}
         {students?.length === 0 && <Text style={styles.muted}>{t('children.none')}</Text>}
-        {students?.map(s => (
-          <Pressable key={s.studentId} accessibilityRole="button" accessibilityLabel={`${t('child.roll', { roll: s.rosterNumber })}. ${t('child.tap')}`}
+        {students?.map(s => { const label = studentName(s) ?? t('child.roll', { roll: s.rosterNumber }); return (
+          <Pressable key={s.studentId} accessibilityRole="button" accessibilityLabel={`${label}. ${t('child.tap')}`}
             onPress={() => setRoute({ studentId: s.studentId })}
             style={({ pressed }) => [styles.card, { transform: [{ scale: pressed ? 0.98 : 1 }], opacity: pressed ? 0.85 : 1 }]}>
-            <View style={styles.avatar}><Text style={styles.avatarText}>{s.rosterNumber.slice(0, 2)}</Text></View>
+            <View style={styles.avatar}><Text style={styles.avatarText}>{(s.name ?? s.rosterNumber).slice(0, 2)}</Text></View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>{t('child.roll', { roll: s.rosterNumber })}</Text>
+              <Text style={styles.cardTitle}>{label}</Text>
               <Text style={styles.muted}>{t('child.tap')}</Text>
             </View>
             <Text style={styles.chevron}>{'>'}</Text>
           </Pressable>
-        ))}
+        ); })}
       </ScrollView>
     </SafeAreaView>
   );
