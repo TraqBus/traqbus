@@ -120,6 +120,10 @@ export class ApiError extends Error {
   }
 }
 
+// A fix refused because the trip is over (the office ended it, ADR 0015): stop capturing, do not retry.
+export const tripOver = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 && (error.body as { error?: unknown } | null)?.error === 'Trip is not active';
+
 export type ClientOptions = { baseUrl?: string; auth: AuthAdapter };
 
 export function createClient({ baseUrl = '', auth }: ClientOptions) {

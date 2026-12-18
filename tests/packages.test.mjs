@@ -198,6 +198,14 @@ test('push copy in Hindi keeps the stop name and minutes', async () => {
   assert.match(copyFor('student_boarded', { at: Date.UTC(2026, 11, 12, 2, 5) }, 0, 'hi').body, /^समय: 7:35 .+। लाइव देखने के लिए टैप करें।$/);
 });
 
+test('tripOver: only a 409 Trip is not active ends capture', async () => {
+  const { ApiError, tripOver } = await import('../packages/api-client/src/index.ts');
+  assert.equal(tripOver(new ApiError(409, { error: 'Trip is not active' })), true);
+  assert.equal(tripOver(new ApiError(409, { error: 'Capture session mismatch' })), false);
+  assert.equal(tripOver(new ApiError(500, { error: 'Trip is not active' })), false);
+  assert.equal(tripOver(new Error('offline')), false);
+});
+
 test('trip exception calls: cancel, delay and reassign post to their paths', async () => {
   const client = createClient({ auth: fixtureAuth });
   let calls = stubFetch(200, { tripId: 't', status: 'cancelled', reason: 'Rain', cancelledAt: 'x' });
@@ -227,6 +235,7 @@ test('guardian exception lines: cancelled, running late, nothing otherwise', asy
   assert.equal(exceptionLines({ ...base, status: 'cancelled' }, 'hi').title, 'यात्रा रद्द');
   assert.match(exceptionLines({ ...base, status: 'cancelled', cancelReason: null }).detail, /^The school has cancelled/, 'no code: the general message');
   assert.equal(exceptionLines({ ...base, status: 'cancelled', cancelReason: 'weather' }).detail, 'Reason: bad weather. Please call the school office if you need help.');
+  assert.match(exceptionLines({ ...base, status: 'cancelled', cancelReason: 'other' }).detail, /^The school has cancelled/, 'other: no reason line');
   assert.equal(exceptionLines({ ...base, status: 'cancelled', cancelReason: 'school_closed' }, 'hi').detail, 'कारण: स्कूल बंद। मदद के लिए स्कूल ऑफ़िस को फ़ोन करें।');
   const late = { ...base, status: 'active', delay: { minutes: 20, reportedAt: '2026-12-15T02:30:00Z' } };
   assert.equal(exceptionLines(late).title, 'Running about 20 min late');
