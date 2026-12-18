@@ -16,7 +16,7 @@ import { LANGS } from '../../../packages/i18n/src/index.ts';
 import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
 import { LangProvider, useLang } from './lang.tsx';
 import { loadActiveTrip, saveActiveTrip, type ActiveTrip } from './store.ts';
-import { captureFor, ensurePermissions, flush, serial, startTracking, stopTracking, type PermissionState } from './tracking.ts';
+import { captureFor, endedElsewhere, ensurePermissions, flush, serial, startTracking, stopTracking, takeOfficeEndedNote, type PermissionState } from './tracking.ts';
 import { color, radius, space, type } from './theme.ts';
 import { Button } from './ui.tsx';
 
@@ -63,11 +63,16 @@ function ActiveTripView({ trip, todayRow, onEnded }: { trip: ActiveTrip; todayRo
       setNow(Date.now());
       setPending(await captureFor(trip).pending());
       const saved = await loadActiveTrip();
+      if (!saved) { onEnded(); return; } // ended in the background (the office ended it)
       setLastSentAt(saved?.lastSentAt ?? null);
       setAuthRequired(saved?.authRequired ?? false);
     }, 1000);
     return () => clearInterval(tick);
-  }, [trip]);
+  }, [trip]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The trip list says it is over (the office ended it): stop here too.
+  useEffect(() => {
+    if (todayRow?.status === 'completed') void endedElsewhere(trip).then(onEnded);
+  }, [todayRow?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onBus = useRef<string[]>([]);
   const end = () => Alert.alert(t('end.title'), stillOnBusText(onBus.current, lang) ?? t('end.parentsSee'), [
@@ -105,7 +110,7 @@ function ActiveTripView({ trip, todayRow, onEnded }: { trip: ActiveTrip; todayRo
           <Text style={[styles.statValue, pending > 0 && { color: color.warn }]}>{pending}</Text></View>
       </View>
       {pending > 0 && <Button tone="quiet" label={t('active.retryUpload')} onPress={() => void flush(trip)} />}
-      {todayRow && <DelayReport school={trip.school} user={trip.user} tripId={trip.tripId} reported={todayRow.delay?.minutes} />}
+      {todayRow?.status === 'active' && <DelayReport school={trip.school} user={trip.user} tripId={trip.tripId} reported={todayRow.delay?.minutes} />}
       <Boarding trip={trip} onBusRolls={rolls => { onBus.current = rolls; }} />
       <View style={{ height: space(2) }} />
       <Button tone="danger" label={t('trip.end')} busy={busy} onPress={end} />
@@ -151,6 +156,8 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const [permission, setPermission] = useState<PermissionState | null>(null);
+  const [officeEnded, setOfficeEnded] = useState(false);
+  const onEnded = async () => { setOfficeEnded(await takeOfficeEndedNote()); setActive(null); };
 
   const [serviceDate, setServiceDate] = useState(schoolToday);
   useEffect(() => {
@@ -177,6 +184,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
   useEffect(() => {
     void loadActiveTrip().then(async trip => {
       setActive(trip);
+      if (!trip) setOfficeEnded(await takeOfficeEndedNote());
       if (trip) await startTracking(lang).catch(() => setPermission('denied'));
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -196,6 +204,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
       await saveActiveTrip(trip);
       await startTracking(lang);
       void askNotificationPermission(lang);
+      setOfficeEnded(false);
       setActive(trip);
     } catch (e) {
       setError(problem(e));
@@ -218,8 +227,9 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
         </Pressable>
       )}
       {error && <Text accessibilityRole="alert" style={styles.error}>{shown(t, error)}</Text>}
-      {active ? <ActiveTripView trip={active} todayRow={trips?.find(row => row.tripId === active.tripId && row.status === 'active')} onEnded={() => setActive(null)} /> : (
+      {active ? <ActiveTripView trip={active} todayRow={trips?.find(row => row.tripId === active.tripId)} onEnded={() => void onEnded()} /> : (
         <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} tintColor={color.accent} />}>
+          {officeEnded && <Text accessibilityRole="alert" style={styles.cancelled}>{t('trip.officeEnded')}</Text>}
           <Text style={styles.title}>{t('trips.today')}</Text>
           {trips === null && loading && <ActivityIndicator color={color.accent} style={{ marginTop: space(4) }} />}
           {trips?.length === 0 && <Text style={styles.muted}>{t('trips.noneToday')}</Text>}

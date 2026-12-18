@@ -1,6 +1,6 @@
 # ADR 0014 · Invitations and first sign-in
 
-**Status** Proposed 2026-12-12. Follows the approved [ADR 0003](0003-tenant-onboarding.md) (expiring, single-use invitations, school-scoped, no account merging on phone or email) and [ADR 0005](0005-identity-provider.md) (backend maps issuer and subject to our own user id). The API is built (#134); the open questions below are for the Head of Engineering.
+**Status** Proposed 2026-12-12. Follows the approved [ADR 0003](0003-tenant-onboarding.md) (expiring, single-use invitations, school-scoped, no account merging on phone or email) and [ADR 0005](0005-identity-provider.md) (backend maps issuer and subject to our own user id). The API is built (#134). Parent proof: option (b), code plus verified phone, chosen by the Head of Engineering on 2026-12-18 ([ADR 0017](0017-hoe-answers-2026-12-18.md)), *provisional*; built server side.
 
 ## Problem
 
@@ -42,11 +42,22 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 - The API's database role cannot add or restore dispatchers, even directly (trigger
   `school_members_runtime_limits`). School office staff come from an operator.
 - The record is kept. Invitations are never deleted, and a used or cancelled one never changes (trigger `invitations_keep_record`). Cancelling a used invite is refused. Removing access is [remove-access.md](../releases/remove-access.md).
+- **Parent codes need the invited phone (option b, provisional).** With `INVITE_REQUIRE_PHONE` on
+  (the default under `NODE_ENV=production`, off otherwise so local flows work), a parent claim also
+  needs the login's verified phone, normalised to `+91XXXXXXXXXX` with the roster import's
+  normaliser, to equal the invitation's phone. No phone gives `phoneRequired`, another phone
+  `phoneMismatch` (403). Neither says which number was invited, and both count toward the claim
+  throttle below, so a leaked slip cannot be tried from many phones. Crew codes are unchanged.
+  - The phone comes from the session token. Clerk session tokens carry no phone by default; a
+    custom claim adds it ([Customize your session token](https://clerk.com/docs/guides/sessions/customize-session-tokens),
+    shortcodes in [JWT templates](https://clerk.com/docs/guides/sessions/jwt-templates#available-shortcodes)).
+    The API reads the claim named by `CLERK_PHONE_CLAIM` (default `phone`). Fixture auth reads
+    the `x-test-phone` header.
 - Claims are throttled per login (#194, migration 017). After 5 refused claims (unknown, used, expired or cancelled code) in 15 minutes the login gets 429 with `reason: tooManyTries` and a Retry-After until its oldest refusal is 15 minutes old, whatever code it sends next, so the answer never says whether a code exists. Each attempt is written to `invite_claim_failures` (a SHA-256 of issuer and subject, never the code) before the code is checked, and deleted if the claim works, so parallel guesses all count and the limit holds across API instances. Malformed codes (400) and turned-off logins do not count.
 
 ## Open for the Head of Engineering
 
-1. **How a parent proves who they are.** ADR 0003 forbids linking on phone or email alone and asks for an independent check. Three options:
+1. **How a parent proves who they are.** *Answered: (b), provisional (ADR 0017). Kept for the record.* ADR 0003 forbids linking on phone or email alone and asks for an independent check. Three options:
    - **(a) Code only (as built).** Whoever holds the code can claim it. The school's handover is the check. A forwarded or photographed slip works for anyone.
    - **(b) Code plus a verified phone.** The parent signs in with phone OTP (Clerk), and the claim also requires that verified phone to equal the invited one. A leaked slip is then useless. This adds Clerk phone sign-in and a session-token claim.
    - **(c) Phone OTP only, no code.** The parent signs in with phone OTP. Traqbus links them to every student whose roster contact is that verified phone. This is the least work for 300 parents: nothing to print or hand out. The OTP to the phone the school gave us may be the independent check ADR 0003 asks for. The risk is a wrong or old phone in the roster, which would link a stranger who now holds that number.
@@ -68,6 +79,20 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 - Detaching a login everywhere (identities.disabled_at) from the school office. Removing a person from one school is in the People tab ([remove-access.md](../releases/remove-access.md)); detaching stays an operator step.
 - Accepting two issuers side by side during a provider switch.
 - The screens: the school office "Invite" panel, and "Enter your invite code" in the parent and crew apps.
+- Clerk configuration for option (b), not done in code:
+  - Turn on phone number as a sign-in identifier with SMS code verification, and check that the
+    Clerk plan sends SMS to Indian numbers.
+  - In Sessions, Customize session token, add `{"phone": "{{user.primary_phone_number}}"}` (or
+    the name set in `CLERK_PHONE_CLAIM`). Custom claims share a 1.2 KB budget.
+  - The claim is the primary phone. Clerk verifies phones added through sign-in, but a user made
+    through the Backend API can skip verification, so do not create parent users that way.
+- The parent native app (`apps/parent-mobile`) now signs in with a mobile number and SMS code
+  (the crew app's Clerk flow, shared in `packages/api-client/src/signInFlow.ts`), asks for the
+  invite code when the login has no guardian membership, shows every refusal (including
+  `phoneRequired` and `phoneMismatch`) in English and Hindi, adds another child by code, and signs
+  out after removing its push token. Dev builds without `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` keep
+  the fixture school and user. Not yet run on a device or against a real Clerk instance; the
+  build needs `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` (and `EXPO_PUBLIC_CLERK_JWT_TEMPLATE` if `aud` is used).
 
 ## Evidence
 
@@ -86,4 +111,5 @@ Parents and crew cannot get into Traqbus. The roster import stores guardian phon
 - re-inviting a removed parent restores only the invited child;
 - the API role cannot add or restore dispatchers;
 - bulk invites skip phones with a live invite;
-- refused claims per login are throttled (5 in 15 minutes, parallel guesses included) and the 429 does not depend on the code.
+- refused claims per login are throttled (5 in 15 minutes, parallel guesses included) and the 429 does not depend on the code;
+- with `INVITE_REQUIRE_PHONE`: a parent code with the invited phone works (after normalising), no phone and another phone are refused without naming the number, those refusals count toward the throttle, crew codes need no phone, and with the flag off the old behaviour holds.

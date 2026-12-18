@@ -6,7 +6,7 @@ import { Boarding } from './Boarding.tsx';
 import { PanicBanner } from './PanicBanner.tsx';
 import { DelayReport } from './DelayReport.tsx';
 import { stillOnBusText } from '../../../packages/api-client/src/boarding.ts';
-import { ApiError } from '../../../packages/api-client/src/index.ts';
+import { ApiError, tripOver } from '../../../packages/api-client/src/index.ts';
 import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
 import { useLang } from './lang.tsx';
@@ -109,6 +109,14 @@ export function App() {
       const result = await capture.current.offer(point);
       if (result === 'sent') setSent(capture.current.committed);
     } catch (sendError) {
+      if (tripOver(sendError)) {
+        // The office ended this trip: stop the location watch and drop the unsent fix.
+        stopWatch();
+        capture.current = null;
+        setSession(null);
+        setError({ key: 'trip.officeEnded' });
+        return;
+      }
       setError(problem(sendError));
     }
   }

@@ -21,7 +21,7 @@ GRANT SELECT, INSERT, DELETE ON gateway_captures TO traqbus_runtime;
 GRANT USAGE ON SEQUENCE device_events_id_seq, gateway_captures_id_seq TO traqbus_runtime;
 GRANT SELECT, INSERT ON attendance_events TO traqbus_runtime;
 -- Roster import (ADR 0013): add students (never delete or renumber them) and their guardian phones.
-GRANT INSERT (school_id, id, roster_number) ON students TO traqbus_runtime;
+GRANT INSERT (school_id, id, roster_number, name, class), UPDATE (name, class) ON students TO traqbus_runtime;
 GRANT UPDATE (roster_key) ON schools TO traqbus_runtime;
 GRANT SELECT, INSERT, DELETE ON guardian_contacts TO traqbus_runtime;
 GRANT USAGE ON SEQUENCE attendance_events_id_seq TO traqbus_runtime;
@@ -66,3 +66,5 @@ GRANT SELECT ON report_trip_windows TO traqbus_runtime;
 -- attendance_events and panic_incidents. This role reads it and never inserts, updates or deletes.
 GRANT SELECT ON trip_audit_log TO traqbus_runtime;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON trip_audit_log FROM traqbus_runtime;
+-- Cancel reason for parents, the office ending a running trip, and the silent crew phone flag (migration 025).
+GRANT UPDATE (cancel_reason_code, ended_by, end_reason, signal_lost_at, last_fix_at) ON trips TO traqbus_runtime;

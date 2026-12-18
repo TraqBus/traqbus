@@ -1,8 +1,10 @@
 // Printable boarding cards (ADR 0012). Each card has the roll number and a QR the crew phone
-// scans to mark boarding. The QR holds only the opaque student id: no name, no school.
+// scans to mark boarding. The QR holds only the opaque student id: no name, no school. The
+// printed card leaves the name off too: it hangs on a school bag where anyone can read it.
 import { useState } from 'react';
 import QRCode from 'qrcode';
 import { cardPayload } from '../../../packages/api-client/src/boarding.ts';
+import { studentName } from '../../../packages/api-client/src/index.ts';
 import type { Student } from './api.ts';
 import { useLang } from './lang.tsx';
 
@@ -14,7 +16,8 @@ export function CardsPanel({ students }: { students: Student[] }) {
   const [cards, setCards] = useState<Card[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const chosen = students.filter(s => !filter.trim() || s.rosterNumber.includes(filter.trim()));
+  const needle = filter.trim().toLowerCase();
+  const chosen = students.filter(s => !needle || [s.rosterNumber, s.name].some(v => v?.toLowerCase().includes(needle)));
 
   async function prepare() {
     setBusy(true); setError(false);
@@ -46,6 +49,13 @@ export function CardsPanel({ students }: { students: Student[] }) {
       </button>
       {cards && <>{' '}<button type="button" onClick={() => window.print()}>{t('cards.print')}</button></>}
       {error && <p role="alert" style={{ color: '#b91c1c' }}>{t('cards.failed')}</p>}
+      {!cards && chosen.length > 0 && <>
+        <table style={{ marginTop: 12 }}>
+          <thead><tr><th>{t('assign.rollNo')}</th><th>{t('attendance.student')}</th></tr></thead>
+          <tbody>{chosen.slice(0, 200).map(s => <tr key={s.studentId}><td>{s.rosterNumber}</td><td>{studentName(s) ?? '-'}</td></tr>)}</tbody>
+        </table>
+        {chosen.length > 200 && <p>{t('import.more', { n: chosen.length - 200 })}</p>}
+      </>}
       {cards && (
         <div id="boarding-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 200px)', gap: 12, marginTop: 16 }}>
           {cards.map(c => (

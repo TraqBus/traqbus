@@ -21,7 +21,7 @@ function api(routes: Record<string, unknown>) {
   return calls;
 }
 
-const students = { students: [{ studentId: 'student-a', rosterNumber: '042' }] };
+const students = { students: [{ studentId: 'student-a', rosterNumber: '042', name: 'Asha Verma', class: '6-A' }] };
 
 describe('Parent viewer', () => {
   beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
@@ -36,12 +36,12 @@ describe('Parent viewer', () => {
     });
     render(<LangProvider><App /></LangProvider>);
 
-    expect(await screen.findByRole('option', { name: /student-a/ })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: 'Asha Verma (6-A)' })).toBeTruthy();
     // The trip loads by itself once the child is known.
 
     expect(await screen.findByText('Live')).toBeTruthy();
     expect(await screen.findByText('Trip in progress.')).toBeTruthy();
-    expect(await screen.findByText(/received 5s ago/)).toBeTruthy();
+    expect(await screen.findByText(/Last updated 5s ago/)).toBeTruthy();
     expect(await screen.findByText('About 8 min to Park Gate')).toBeTruthy();
     expect(await screen.findByText(/^On the bus\. Boarded at/)).toBeTruthy();
 
@@ -64,7 +64,7 @@ describe('Parent viewer', () => {
     });
     render(<LangProvider><App /></LangProvider>);
 
-    await screen.findByRole('option', { name: /student-a/ });
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
 
     expect(await screen.findByText('Trip completed')).toBeTruthy();
@@ -79,7 +79,7 @@ describe('Parent viewer', () => {
       '/v1/trips/trip-1': { status: 'cancelled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null },
     });
     render(<LangProvider><App /></LangProvider>);
-    await screen.findByRole('option', { name: /student-a/ });
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
 
     expect(await screen.findByText('Trip cancelled')).toBeTruthy();
@@ -99,7 +99,7 @@ describe('Parent viewer', () => {
         delay: { minutes: 20, reportedAt: new Date().toISOString() } },
     });
     render(<LangProvider><App /></LangProvider>);
-    await screen.findByRole('option', { name: /student-a/ });
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
 
     expect(await screen.findByText('Running about 20 min late')).toBeTruthy();
@@ -111,7 +111,7 @@ describe('Parent viewer', () => {
     api({ '/v1/students': students, '/v1/alert-preferences': prefs, '/v1/trips?': { trips: [] } });
     render(<LangProvider><App /></LangProvider>);
 
-    await screen.findByRole('option', { name: /student-a/ });
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
 
     expect(await screen.findByText(/No trip for your child/)).toBeTruthy();
@@ -125,9 +125,25 @@ describe('Parent viewer', () => {
       '/v1/trips/trip-1': { status: 'active', freshness: 'stale', latest: null, stop: { id: 'p', name: 'Park Gate' }, eta: null },
     });
     render(<LangProvider><App /></LangProvider>);
-    await screen.findByRole('option', { name: /student-a/ });
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
     expect(await screen.findByText("Your child's stop: Park Gate. ETA paused until the bus location updates.")).toBeTruthy();
+  });
+
+  it('a silent bus keeps the last position and estimate, marked with how old they are', async () => {
+    api({
+      '/v1/students': students,
+      '/v1/alert-preferences': prefs,
+      '/v1/trips?': { trips: [{ tripId: 'trip-1', status: 'active', studentIds: ['student-a'] }] },
+      '/v1/trips/trip-1': { status: 'active', freshness: 'stale', stop: { id: 'p', name: 'Park Gate' }, eta: { etaSeconds: 420, basis: 'route' },
+        latest: { sequence: 9, latitude: 26.9, longitude: 75.8, capturedAt: 1, receiveAgeMs: 7 * 60_000, source: 'phone' } },
+    });
+    render(<LangProvider><App /></LangProvider>);
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
+    await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
+    expect(await screen.findByText('Last estimate: about 7 min to Park Gate. It may be out of date.')).toBeTruthy();
+    expect(screen.getByText('Last updated 7 min ago')).toBeTruthy();
+    expect(screen.getByText(/has not sent its location recently/)).toBeTruthy();
   });
 
   it('lets the parent choose how early the alert comes, and saves it', async () => {
@@ -222,12 +238,12 @@ describe('Parent viewer', () => {
       '/v1/invitations/claim': () => { claimed = true; return ok({ schoolId: 'school-a', role: 'guardian', studentId: 'student-b' }); },
     });
     render(<LangProvider><App /></LangProvider>);
-    await screen.findByRole('option', { name: /student-a/ });
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
     await userEvent.click(screen.getByText('Add another child with an invite code'));
     await userEvent.type(screen.getByLabelText('Invite code'), 'AB12-CD34-EF56');
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('Done. Your child has been added.')).toBeTruthy();
-    expect(await screen.findByRole('option', { name: /student-b/ })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: 'Roll no. 043' })).toBeTruthy();
     const claim = calls.find(c => c.url.endsWith('/v1/invitations/claim'));
     expect(JSON.parse(String(claim?.init?.body))).toEqual({ code: 'AB12-CD34-EF56' });
   });
@@ -247,7 +263,7 @@ describe('child switch', () => {
     });
     render(<LangProvider><App /></LangProvider>);
     const picker = await screen.findByRole('combobox', { name: /child/i });
-    await screen.findByRole('option', { name: /kid-b/ });
+    await screen.findByRole('option', { name: 'Roll no. 2' });
     await userEvent.selectOptions(picker, 'kid-b');
     expect(await screen.findByText('Trip not started yet.')).toBeTruthy();
     releaseA();

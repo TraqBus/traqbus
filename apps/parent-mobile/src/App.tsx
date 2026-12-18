@@ -3,14 +3,16 @@ import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { ApiError, type Snapshot, type Student } from '../../../packages/api-client/src/index.ts';
-import { api, guardianSession, MAP_STYLE } from './api.ts';
+import { ApiError, studentName, type Snapshot, type Student } from '../../../packages/api-client/src/index.ts';
+import { api, guardianSession, MAP_STYLE, usesFixture } from './api.ts';
+import { Gate, type Actions, type Identity } from './Gate.tsx';
 import { registerForPush, unregisterPush, type PushState } from './push.ts';
 import { color, radius, space, type } from './theme.ts';
 import { ageText, effectiveFreshness, FRESHNESS, pickTrip, pollInterval, routeFromNotification } from './view-model.ts';
 import { attendanceLine, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Lang, type Msg } from '../../../packages/i18n/src/index.ts';
 import { LangProvider, useLang } from './lang.tsx';
+import { Button } from './ui.tsx';
 
 // How early the bus-near alert comes. Chips save immediately; failure keeps the old choice.
 function AlertLead({ school, user, onLanguage }: { school: string; user: string; onLanguage: (server: Lang | null) => void }) {
@@ -205,17 +207,18 @@ function TripScreen({ school, user, route, onBack }: { school: string; user: str
 }
 
 export default function App() {
-  return <LangProvider><Home /></LangProvider>;
+  // A dev build without a Clerk key keeps the typed fixture identity; every other build signs in.
+  return <LangProvider>{usesFixture ? <Home /> : <Gate render={(identity, actions) => <Home identity={identity} actions={actions} />} />}</LangProvider>;
 }
 
-function Home() {
+function Home({ identity, actions }: { identity?: Identity; actions?: Actions }) {
   const { t, lang, chosen, unsyncedFor, setLang, adopt, synced } = useLang();
   // Asked once, in both languages, when the parent has never chosen (#117).
   const [askLang, setAskLang] = useState(false);
   const latest = useRef({ lang, chosen, unsyncedFor });
   latest.current = { lang, chosen, unsyncedFor };
-  const [school, setSchool] = useState('school-a');
-  const [user, setUser] = useState('guardian-a1');
+  const [school, setSchool] = useState(identity?.school ?? 'school-a');
+  const [user, setUser] = useState(identity?.user ?? 'guardian-a1');
   const [students, setStudents] = useState<Student[] | null>(null);
   const [route, setRoute] = useState<Route | null>(null);
   const [loading, setLoading] = useState(false);
@@ -287,7 +290,7 @@ function Home() {
             ))}
           </View>
         </View>
-        {__DEV__ && (
+        {usesFixture && (
           <View style={styles.devRow}>
             <TextInput style={styles.input} value={school} onChangeText={setSchool} autoCapitalize="none" accessibilityLabel="School" />
             <TextInput style={styles.input} value={user} onChangeText={setUser} autoCapitalize="none" accessibilityLabel="User" />
@@ -311,18 +314,24 @@ function Home() {
         <Text style={styles.title}>{t('children.title')}</Text>
         {students === null && loading && <ActivityIndicator color={color.accent} />}
         {students?.length === 0 && <Text style={styles.muted}>{t('children.none')}</Text>}
-        {students?.map(s => (
-          <Pressable key={s.studentId} accessibilityRole="button" accessibilityLabel={`${t('child.roll', { roll: s.rosterNumber })}. ${t('child.tap')}`}
+        {students?.map(s => { const label = studentName(s) ?? t('child.roll', { roll: s.rosterNumber }); return (
+          <Pressable key={s.studentId} accessibilityRole="button" accessibilityLabel={`${label}. ${t('child.tap')}`}
             onPress={() => setRoute({ studentId: s.studentId })}
             style={({ pressed }) => [styles.card, { transform: [{ scale: pressed ? 0.98 : 1 }], opacity: pressed ? 0.85 : 1 }]}>
-            <View style={styles.avatar}><Text style={styles.avatarText}>{s.rosterNumber.slice(0, 2)}</Text></View>
+            <View style={styles.avatar}><Text style={styles.avatarText}>{(s.name ?? s.rosterNumber).slice(0, 2)}</Text></View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.cardTitle}>{t('child.roll', { roll: s.rosterNumber })}</Text>
+              <Text style={styles.cardTitle}>{label}</Text>
               <Text style={styles.muted}>{t('child.tap')}</Text>
             </View>
             <Text style={styles.chevron}>{'>'}</Text>
           </Pressable>
-        ))}
+        ); })}
+        {actions && (
+          <View style={{ gap: space(1), marginTop: space(2) }}>
+            <Button tone="quiet" label={t('claim.add')} onPress={actions.onAddChild} />
+            <Button tone="quiet" label={t('signin.out')} onPress={actions.onSignOut} />
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

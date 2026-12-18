@@ -4,12 +4,12 @@ import type { Lang } from '../../../packages/i18n/src/index.ts';
 import { crewT } from '../../../packages/i18n/src/crew.ts';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { ApiError } from '../../../packages/api-client/src/index.ts';
+import { ApiError, tripOver } from '../../../packages/api-client/src/index.ts';
 import { DurableCapture } from '../../../packages/capture/src/durable.ts';
 import { api, crewSession } from './api.ts';
 import { checkPanic } from './panicAlert.ts';
 import { toPoints, type RawLocation } from './points.ts';
-import { loadActiveTrip, saveActiveTrip, sqliteFixStore, type ActiveTrip } from './store.ts';
+import { dropFixes, loadActiveTrip, loadSetting, saveActiveTrip, saveSetting, sqliteFixStore, type ActiveTrip } from './store.ts';
 
 export const LOCATION_TASK = 'traqbus-trip-location';
 
@@ -30,8 +30,9 @@ export function serial<T>(work: () => Promise<T>): Promise<T> {
 }
 
 // Upload everything queued, in order. Safe to call from the task and from the UI.
-export function flush(trip: ActiveTrip): Promise<'drained' | 'blocked'> {
-  return serial(async () => {
+export async function flush(trip: ActiveTrip): Promise<'drained' | 'blocked'> {
+  let over = false;
+  const result = await serial(async () => {
     const session = crewSession(trip.school, trip.user);
     let unauthorized = false;
     const result = await captureFor(trip).drain(async fix => {
@@ -39,6 +40,7 @@ export function flush(trip: ActiveTrip): Promise<'drained' | 'blocked'> {
         await api.recordFix(session, trip.tripId, trip.captureSession, fix);
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) unauthorized = true;
+        if (tripOver(error)) over = true;
         throw error;
       }
     });
@@ -48,6 +50,29 @@ export function flush(trip: ActiveTrip): Promise<'drained' | 'blocked'> {
     await saveActiveTrip({ ...current, authRequired: unauthorized, ...(result === 'drained' ? { lastSentAt: Date.now() } : {}) });
     return result;
   });
+  if (over) await endedElsewhere(trip);
+  return result;
+}
+
+const OFFICE_ENDED = 'officeEndedTrip';
+
+// The trip was ended on the server (by the office): stop tracking, drop its queued fixes, clear
+// it here, and leave a note for the screen. Not called inside serial (it takes the chain itself).
+export async function endedElsewhere(trip: ActiveTrip): Promise<void> {
+  await stopTracking().catch(() => {});
+  await serial(async () => {
+    await dropFixes(trip.captureSession);
+    const current = await loadActiveTrip();
+    if (current?.captureSession === trip.captureSession) await saveActiveTrip(null);
+    await saveSetting(OFFICE_ENDED, trip.tripId);
+  });
+}
+
+// True once after endedElsewhere, so the screen says why the trip is gone.
+export async function takeOfficeEndedNote(): Promise<boolean> {
+  const id = await loadSetting(OFFICE_ENDED);
+  if (id) await saveSetting(OFFICE_ENDED, '');
+  return !!id;
 }
 
 TaskManager.defineTask<{ locations: RawLocation[] }>(LOCATION_TASK, async ({ data, error }) => {

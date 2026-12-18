@@ -1,11 +1,12 @@
 // Sign in, or sign up the first time, with a one-time code sent to a phone or email (Clerk
 // custom flow for @clerk/expo, Core 3: signIn/signUp "future" resources). Kept free of React
 // and of Clerk imports so it can be tested with fakes. Which of phone or email actually works is
-// set in the Clerk dashboard (ADR 0014 question 1); this flow accepts either.
+// set in the Clerk dashboard (ADR 0014); this flow accepts either. Shared by the crew and parent
+// native apps (parents sign in by phone only, ADR 0014 option b).
 
 export type Kind = 'phone' | 'email';
 export type Identifier = { kind: Kind; value: string };
-// Messages the screen shows; keys of the crew catalog.
+// Messages the screen shows; keys in both the crew and the guardian catalogs.
 export type FlowProblem = 'signin.badPhone' | 'signin.badEmail' | 'signin.badIdentifier' | 'signin.badCode' | 'signin.codeExpired' | 'signin.tooMany' | 'signin.notAllowed' | 'signin.failed';
 
 type ApiErrorLike = { code?: string; status?: number; errors?: { code?: string }[] } | null;

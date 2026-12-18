@@ -81,9 +81,9 @@ test('dated-trip discovery: role scoping, aggregation, and revocation', async t 
     return { status: response.status, students: body.students };
   }
   assert.deepEqual(await students('g1', 'guardian'),
-    { status: 200, students: [{ studentId: 'stu1', rosterNumber: '1' }, { studentId: 'stu2', rosterNumber: '2' }] });
+    { status: 200, students: [{ studentId: 'stu1', rosterNumber: '1', name: null, class: null }, { studentId: 'stu2', rosterNumber: '2', name: null, class: null }] });
   assert.deepEqual((await students('g2', 'guardian')).students,
-    [{ studentId: 'stu3', rosterNumber: '3' }, { studentId: 'stuoff', rosterNumber: '9' }], 'includes all linked students, even off-roster');
+    [{ studentId: 'stu3', rosterNumber: '3', name: null, class: null }, { studentId: 'stuoff', rosterNumber: '9', name: null, class: null }], 'includes all linked students, even off-roster');
   assert.deepEqual(await students('gnolink', 'guardian'), { status: 200, students: [] }, 'a guardian with no links gets an empty list');
   const roster = await students('disp', 'dispatcher');
   assert.equal(roster.status, 200, 'dispatcher lists the school roster');

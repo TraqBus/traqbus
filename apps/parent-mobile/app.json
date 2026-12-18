@@ -25,7 +25,9 @@
           "color": "#38E8B0"
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      "@clerk/expo",
+      "expo-secure-store"
     ]
   }
 }

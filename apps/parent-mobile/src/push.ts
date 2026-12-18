@@ -47,10 +47,14 @@ export function registerForPush(session: Session): Promise<PushState> {
   });
 }
 
-export function unregisterPush(): Promise<void> {
+// false when the server could not be told (offline): the token is kept so a retry can remove it,
+// since otherwise this phone keeps getting the old parent's alerts after sign-out.
+export function unregisterPush(): Promise<boolean> {
   return serial(async () => {
     const current = registered;
-    registered = null;
-    if (current) await api.removePushToken(current.session, current.token).catch(() => {});
+    if (!current) return true;
+    try { await api.removePushToken(current.session, current.token); } catch { return false; }
+    if (registered === current) registered = null;
+    return true;
   });
 }

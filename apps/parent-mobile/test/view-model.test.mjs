@@ -13,8 +13,8 @@ test('pickTrip prefers active, then scheduled, then the latest completed, for th
 
 test('ageText adds time since fetch to the server receive age and hides when completed', () => {
   const snap = { status: 'active', freshness: 'fresh', latest: { latitude: 1, longitude: 1, capturedAt: 0, receiveAgeMs: 4000, source: 'phone' } };
-  assert.equal(ageText(snap, 1000, 4000), 'Updated 7s ago');
-  assert.equal(ageText(snap, 0, 120_000), 'Updated 2m ago');
+  assert.equal(ageText(snap, 1000, 4000), 'Last updated 7s ago');
+  assert.equal(ageText(snap, 0, 120_000), 'Last updated 2 min ago');
   assert.equal(ageText({ ...snap, freshness: 'completed' }, 0, 0), null);
   assert.equal(ageText({ ...snap, latest: null }, 0, 0), null);
 });
@@ -41,7 +41,7 @@ test('a fresh answer we could not refresh for 20 s is shown as stale', () => {
 
 test('ageText in Hindi', () => {
   const snap = { status: 'active', freshness: 'fresh', latest: { latitude: 1, longitude: 1, capturedAt: 0, receiveAgeMs: 4000, source: 'phone' } };
-  assert.equal(ageText(snap, 1000, 4000, 'hi'), '7 सेकंड पहले अपडेट हुआ');
+  assert.equal(ageText(snap, 1000, 4000, 'hi'), 'आख़िरी अपडेट 7 सेकंड पहले');
 });
 
 test('a cancelled trip is not polled and is still picked when it is the only one', () => {

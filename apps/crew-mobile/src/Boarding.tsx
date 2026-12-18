@@ -5,7 +5,7 @@ import { Modal, Pressable, StyleSheet, Text, Vibration, View } from 'react-nativ
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { markKey, MarkQueue, nextKind, scanOutcome, shouldAnnounce, stateLabel, withPending, type Rejected, type ScanMode } from '../../../packages/api-client/src/boarding.ts';
 import { useLang } from './lang.tsx';
-import type { AttendanceRow, Mark, MarkKind } from '../../../packages/api-client/src/index.ts';
+import { studentName, type AttendanceRow, type Mark, type MarkKind } from '../../../packages/api-client/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { sqliteMarks, type ActiveTrip } from './store.ts';
 import { color, radius, space, type } from './theme.ts';
@@ -63,6 +63,8 @@ export function Boarding({ trip, onBusRolls }: { trip: ActiveTrip; onBusRolls?: 
   }
 
   const shown = useMemo(() => rows ? withPending(rows, pending) : null, [rows, pending]);
+  const who = (row: AttendanceRow) => studentName(row) ?? t('board.roll', { roll: row.rosterNumber });
+  const whoBy = (match: (row: AttendanceRow) => boolean, fallback: string) => { const row = shown?.find(match); return row ? who(row) : fallback; };
   const onBusKey = shown?.filter(r => r.state === 'boarded').map(r => r.rosterNumber).join(',') ?? '';
   useEffect(() => { onBusRolls?.(onBusKey ? onBusKey.split(',') : []); }, [onBusKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [scanning, setScanning] = useState(false);
@@ -132,9 +134,9 @@ export function Boarding({ trip, onBusRolls }: { trip: ActiveTrip; onBusRolls?: 
           </View>
           <View style={styles.camPanel}>
             <Text style={styles.title}>{t('board.onBus', { n: onBus })}</Text>
-            {scanNote?.roll && <Text style={[styles.rollBig, scanNote.tone === 'warn' && { color: color.warn }]}>{t('board.roll', { roll: scanNote.roll })}</Text>}
+            {scanNote?.roll && <Text style={[styles.rollBig, scanNote.tone === 'warn' && { color: color.warn }]}>{whoBy(r => r.rosterNumber === scanNote.roll, t('board.roll', { roll: scanNote.roll }))}</Text>}
             <Text accessibilityLiveRegion="polite" style={scanNote?.tone === 'warn' ? styles.warnBig : styles.okBig}>
-              {scanNote ? (scanNote.roll ? t('scan.rollNote', { roll: scanNote.roll, text: scanNote.text }) : scanNote.text)
+              {scanNote ? (scanNote.roll ? t('scan.rollNote', { who: whoBy(r => r.rosterNumber === scanNote.roll, t('board.roll', { roll: scanNote.roll })), text: scanNote.text }) : scanNote.text)
                 : t(mode === 'boarding' ? 'scan.hintOn' : 'scan.hintOff')}</Text>
             {pending.length > 0 && <Text style={styles.warn}>{t('scan.waiting', { n: pending.length })}</Text>}
             <Pressable accessibilityRole="button" accessibilityLabel={t('scan.doneAria')} onPress={() => setScanning(false)} style={styles.scan}>
@@ -146,19 +148,19 @@ export function Boarding({ trip, onBusRolls }: { trip: ActiveTrip; onBusRolls?: 
       {pending.length > 0 && <Text accessibilityRole="text" style={styles.warn}>{t('board.pendingPhone', { n: pending.length })}</Text>}
       {/* The server's reason (English) follows the translated line: it says why. */}
       {rejected.map(r => <Text key={r.mark.clientEventId} accessibilityRole="alert" style={styles.error}>
-        {t('board.notSaved', { roll: shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId, action: verb(r.mark.kind) })}{r.reason ? ` ${r.reason}` : ''}</Text>)}
+        {t('board.notSaved', { who: whoBy(s => s.studentId === r.mark.studentId, r.mark.studentId), action: verb(r.mark.kind) })}{r.reason ? ` ${r.reason}` : ''}</Text>)}
       {shown.map(row => {
         const next = nextKind(row.state);
         return (
           <View key={row.studentId} style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.roll}>{t('board.roll', { roll: row.rosterNumber })}</Text>
+              <Text style={styles.roll}>{who(row)}</Text>
               <Text style={[styles.muted, row.state === 'boarded' && { color: color.accent }]}>{stateLabel(row.state, lang)}</Text>
-              {row.state !== null && <Pressable accessibilityRole="button" accessibilityLabel={t('mark.undoAria', { roll: row.rosterNumber })} hitSlop={8} onPress={() => void tap(row.studentId, 'cleared')}>
+              {row.state !== null && <Pressable accessibilityRole="button" accessibilityLabel={t('mark.undoAria', { who: who(row) })} hitSlop={8} onPress={() => void tap(row.studentId, 'cleared')}>
                 <Text style={styles.undo}>{t('mark.undo')}</Text></Pressable>}
             </View>
-            {next && <Chip tone="accent" text={verb(next)} label={t('mark.aria', { roll: row.rosterNumber, action: verb(next) })} onPress={() => void tap(row.studentId, next)} />}
-            {row.state === null && <Chip tone="quiet" text={t('mark.absent')} label={t('mark.aria', { roll: row.rosterNumber, action: t('mark.absent') })} onPress={() => void tap(row.studentId, 'absent')} />}
+            {next && <Chip tone="accent" text={verb(next)} label={t('mark.aria', { who: who(row), action: verb(next) })} onPress={() => void tap(row.studentId, next)} />}
+            {row.state === null && <Chip tone="quiet" text={t('mark.absent')} label={t('mark.aria', { who: who(row), action: t('mark.absent') })} onPress={() => void tap(row.studentId, 'absent')} />}
           </View>
         );
       })}

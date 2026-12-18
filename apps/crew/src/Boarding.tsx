@@ -2,7 +2,7 @@
 // retries every few seconds, so marks taken in a dead zone go through when signal returns.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { markKey, MarkQueue, memoryMarks, nextKind, stateLabel, withPending, type Rejected } from '../../../packages/api-client/src/boarding.ts';
-import type { AttendanceRow, Mark, MarkKind } from '../../../packages/api-client/src/index.ts';
+import { studentName, type AttendanceRow, type Mark, type MarkKind } from '../../../packages/api-client/src/index.ts';
 import { listAttendance, markAttendance, type Identity } from './api.ts';
 import { useLang } from './lang.tsx';
 
@@ -11,6 +11,8 @@ const RETRY_MS = 5000;
 export function Boarding({ identity, tripId, onBusRolls }: { identity: Identity; tripId: string; onBusRolls?: (rolls: string[]) => void }) {
   const { t, lang } = useLang();
   const verb = (kind: MarkKind) => t(markKey(kind));
+  const who = (row: AttendanceRow) => studentName(row) ?? t('board.roll', { roll: row.rosterNumber });
+  const whoById = (id: string) => { const row = shown?.find(s => s.studentId === id); return row ? who(row) : id; };
   const [rows, setRows] = useState<AttendanceRow[] | null>(null);
   const [pending, setPending] = useState<Mark[]>([]);
   const [rejected, setRejected] = useState<Rejected[]>([]);
@@ -60,17 +62,17 @@ export function Boarding({ identity, tripId, onBusRolls }: { identity: Identity;
       {pending.length > 0 && <p role="status" style={{ color: '#92400e' }}>{t('board.pending', { n: pending.length })}</p>}
       {/* The server's reason (English) follows the translated line: it says why. */}
       {rejected.map(r => <p key={r.mark.clientEventId} role="alert" style={{ color: '#b91c1c' }}>
-        {t('board.notSaved', { roll: shown.find(s => s.studentId === r.mark.studentId)?.rosterNumber ?? r.mark.studentId, action: verb(r.mark.kind) })}{r.reason ? ` ${r.reason}` : ''}</p>)}
+        {t('board.notSaved', { who: whoById(r.mark.studentId), action: verb(r.mark.kind) })}{r.reason ? ` ${r.reason}` : ''}</p>)}
       <ul style={{ listStyle: 'none', padding: 0 }}>
         {shown.map(row => {
           const next = nextKind(row.state);
           return (
             <li key={row.studentId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderBottom: '1px solid #e5e7eb' }}>
-              <span style={{ flex: 1 }}><strong>{t('board.roll', { roll: row.rosterNumber })}</strong> <span style={{ color: '#6b7280' }}>{stateLabel(row.state, lang)}</span>
-                {row.state !== null && <>{' '}<button type="button" onClick={() => void tap(row.studentId, 'cleared')} aria-label={t('mark.undoAria', { roll: row.rosterNumber })}
+              <span style={{ flex: 1 }}><strong>{who(row)}</strong> <span style={{ color: '#6b7280' }}>{stateLabel(row.state, lang)}</span>
+                {row.state !== null && <>{' '}<button type="button" onClick={() => void tap(row.studentId, 'cleared')} aria-label={t('mark.undoAria', { who: who(row) })}
                   style={{ background: 'none', border: 'none', color: '#6b7280', textDecoration: 'underline', cursor: 'pointer' }}>{t('mark.undo')}</button></>}</span>
-              {next && <button type="button" onClick={() => void tap(row.studentId, next)} aria-label={t('mark.aria', { roll: row.rosterNumber, action: verb(next) })}>{verb(next)}</button>}
-              {row.state === null && <button type="button" onClick={() => void tap(row.studentId, 'absent')} aria-label={t('mark.aria', { roll: row.rosterNumber, action: t('mark.absent') })}>{t('mark.absent')}</button>}
+              {next && <button type="button" onClick={() => void tap(row.studentId, next)} aria-label={t('mark.aria', { who: who(row), action: verb(next) })}>{verb(next)}</button>}
+              {row.state === null && <button type="button" onClick={() => void tap(row.studentId, 'absent')} aria-label={t('mark.aria', { who: who(row), action: t('mark.absent') })}>{t('mark.absent')}</button>}
             </li>
           );
         })}

@@ -33,7 +33,7 @@ describe('TripActions', () => {
     const onChanged = show(row());
     await userEvent.click(screen.getByRole('button', { name: 'Cancel trip' }));
     expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
-    await userEvent.type(screen.getByLabelText(/Reason/), 'Rain');
+    await userEvent.type(screen.getByLabelText(/Reason \(kept/), 'Rain');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(calls).toHaveLength(0);
     expect((screen.getByRole('alertdialog')).textContent).toContain('Parents of every child on it will be told');
@@ -41,6 +41,30 @@ describe('TripActions', () => {
     expect(calls).toEqual([{ url: '/v1/trips/t1/cancel', method: 'POST', body: { reason: 'Rain' } }]);
     expect((await screen.findByRole('status')).textContent).toContain('Trip cancelled. Parents will be told.');
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('sends the reason parents see when one is picked', async () => {
+    const calls = stub(200, { tripId: 't1', status: 'cancelled', reason: 'Rain', reasonCode: 'weather', cancelledAt: 'x' });
+    show(row());
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel trip' }));
+    await userEvent.type(screen.getByLabelText(/Reason \(kept/), 'Rain');
+    await userEvent.selectOptions(screen.getByLabelText('Reason parents see'), 'weather');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, cancel the trip' }));
+    expect(calls).toEqual([{ url: '/v1/trips/t1/cancel', method: 'POST', body: { reason: 'Rain', reasonCode: 'weather' } }]);
+  });
+
+  it('ends a running trip after a reason and a confirm step, and flags a silent phone', async () => {
+    const calls = stub(200, { tripId: 't1', status: 'completed', reason: 'Phone died', endedAt: 'x', finalSequence: 3 });
+    show(row({ status: 'active', signalLost: true }));
+    expect(screen.getByText('Bus location not updating')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'End trip' }));
+    await userEvent.type(screen.getByLabelText(/Why the office/), 'Phone died');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(calls).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, end the trip' }));
+    expect(calls).toEqual([{ url: '/v1/trips/t1/office-end', method: 'POST', body: { reason: 'Phone died' } }]);
+    expect((await screen.findByRole('status')).textContent).toContain('Trip ended.');
   });
 
   it('reports a delay with the minutes picker', async () => {

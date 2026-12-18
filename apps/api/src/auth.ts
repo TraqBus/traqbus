@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import type { Pool } from 'pg';
 import type { SchoolActor } from './trips/trip.ts';
 
@@ -51,14 +51,16 @@ export type OidcConfig = {
   // authorizedParties to verify the `azp` claim instead (Clerk's documented path).
   audience?: string;
   authorizedParties?: string[];
+  // Session token claim with the login's phone, a Clerk custom claim (ADR 0014). Default 'phone'.
+  phoneClaim?: string;
 };
 
-// Verify the bearer token and return its subject, or undefined. Shared by authenticate (school
-// actor) and identify (who is this, across schools).
-function subjectVerifier(config: OidcConfig, jwks?: JWTVerifyGetKey) {
+// Verify the bearer token and return its claims, or undefined. Shared by authenticate (school
+// actor), identify (who is this, across schools) and the claimant.
+function tokenVerifier(config: OidcConfig, jwks?: JWTVerifyGetKey) {
   const keys = jwks ?? createRemoteJWKSet(new URL(config.jwksUri));
   const parties = config.authorizedParties && new Set(config.authorizedParties);
-  return async (token: string | undefined): Promise<string | undefined> => {
+  return async (token: string | undefined): Promise<(JWTPayload & { sub: string }) | undefined> => {
     if (!token) return undefined;
     let payload;
     try {
@@ -72,8 +74,13 @@ function subjectVerifier(config: OidcConfig, jwks?: JWTVerifyGetKey) {
     }
     if (parties && !(typeof payload.azp === 'string' && parties.has(payload.azp))) return undefined;
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) return undefined;
-    return payload.sub; // jwtVerify already pinned payload.iss to config.issuer
+    return payload as JWTPayload & { sub: string }; // jwtVerify already pinned payload.iss to config.issuer
   };
+}
+
+function subjectVerifier(config: OidcConfig, jwks?: JWTVerifyGetKey) {
+  const verify = tokenVerifier(config, jwks);
+  return async (token: string | undefined) => (await verify(token))?.sub;
 }
 
 // Production identity: validate the OIDC token (issuer, RS256 signature, expiry,
@@ -108,28 +115,34 @@ export function oidcIdentify(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGet
 
 // A verified login that may not be a Traqbus user yet: only claiming an invitation uses this
 // (ADR 0014). userId is set when the login is already mapped (and not disabled); disabled says the
-// login exists but was detached, which an invitation must not undo.
-export type Login = { issuer: string; subject: string; userId?: string; disabled?: boolean };
+// login exists but was detached, which an invitation must not undo. phone is the phone the identity
+// provider verified for this login, as it sent it (not normalised), if any.
+export type Login = { issuer: string; subject: string; userId?: string; disabled?: boolean; phone?: string };
 export type Claimant = (request: Request) => Promise<Login | undefined>;
 
 export function oidcClaimant(pool: Pool, config: OidcConfig, jwks?: JWTVerifyGetKey): Claimant {
-  const verify = subjectVerifier(config, jwks);
+  const verify = tokenVerifier(config, jwks);
   return async request => {
-    const subject = await verify(bearer(request));
-    if (!subject) return undefined;
+    const payload = await verify(bearer(request));
+    if (!payload) return undefined;
+    const subject = payload.sub;
+    const phone = payload[config.phoneClaim || 'phone'];
     const { rows } = await pool.query<{ user_id: string; disabled: boolean }>(
       'SELECT user_id, disabled_at IS NOT NULL AS disabled FROM identities WHERE issuer = $1 AND subject = $2',
       [config.issuer, subject],
     );
-    return { issuer: config.issuer, subject, userId: rows[0]?.user_id, disabled: rows[0]?.disabled };
+    return { issuer: config.issuer, subject, userId: rows[0]?.user_id, disabled: rows[0]?.disabled,
+      ...(typeof phone === 'string' && phone ? { phone } : {}) };
   };
 }
 
-// Dev/staging only: the x-test-user header is both the login and the user id.
+// Dev/staging only: the x-test-user header is both the login and the user id; x-test-phone stands
+// in for the verified phone.
 export function fixtureClaimant(): Claimant {
   return async request => {
     const user = request.headers.get('x-test-user');
-    return user ? { issuer: 'fixture', subject: user, userId: user } : undefined;
+    const phone = request.headers.get('x-test-phone');
+    return user ? { issuer: 'fixture', subject: user, userId: user, ...(phone ? { phone } : {}) } : undefined;
   };
 }
 

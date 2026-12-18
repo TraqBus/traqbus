@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { isLang, locale, translator, type Lang } from '../../../../packages/i18n/src/index.ts';
+import { isLang, isReasonCode, locale, translator, type Lang } from '../../../../packages/i18n/src/index.ts';
 
 // Delivery is behind an interface: Expo push today, direct FCM/APNs or SMS later.
 export type PushMessage = { to: string; title: string; body: string; data: Record<string, unknown> };
@@ -12,7 +12,7 @@ export interface Notifier {
   receipts?(ticketIds: string[]): Promise<Record<string, PushResult>>;
 }
 export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped'
-  | 'trip_cancelled' | 'trip_delayed' | 'trip_changed';
+  | 'trip_cancelled' | 'trip_delayed' | 'trip_changed' | 'trip_signal_lost';
 // Trip exceptions (ADR 0015): sent to every guardian on the trip, with these payload fields added.
 const EXCEPTION_KINDS = new Set<OutboxKind>(['trip_cancelled', 'trip_delayed', 'trip_changed']);
 
@@ -29,7 +29,12 @@ export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs =
   const t = translator(lang);
   if (kind === 'trip_started') return { title: t('push.started'), body: t('push.followLive') };
   if (kind === 'trip_ended') return { title: t('push.ended'), body: t('push.endedBody') };
-  if (kind === 'trip_cancelled') return { title: t('push.cancelled'), body: t('push.cancelledBody') };
+  if (kind === 'trip_cancelled') {
+    // 'other' says nothing useful, so parents get the general message.
+    const code = isReasonCode(data.reasonCode) && data.reasonCode !== 'other' ? data.reasonCode : null;
+    return { title: t('push.cancelled'), body: code ? t('cancel.reasonBody', { reason: t(`reason.${code}`) }) : t('push.cancelledBody') };
+  }
+  if (kind === 'trip_signal_lost') return { title: t('push.signalLost'), body: t('push.signalLostBody') };
   if (kind === 'trip_delayed') {
     const n = typeof data.minutes === 'number' ? data.minutes : null;
     if (n === 0) return { title: t('push.onTime'), body: t('push.tapLive') };
@@ -129,8 +134,8 @@ async function fanOut(pool: Pool): Promise<number> {
         await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
         continue;
       }
-      // Trip events go to active guardians linked to students on the trip. A delay or bus change
-      // queued before the trip was cancelled or finished is dropped (the row is still marked done).
+      // Trip events go to active guardians linked to students on the trip. A delay, bus change or
+      // signal loss queued before the trip was cancelled or finished is dropped (the row is still marked done).
       const extra = EXCEPTION_KINDS.has(row.kind) ? row.payload : {};
       await client.query(
         `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
@@ -142,7 +147,7 @@ async function fanOut(pool: Pool): Promise<number> {
            AND m.role = 'guardian' AND m.revoked_at IS NULL
          JOIN push_tokens p ON p.user_id = g.guardian_id
          WHERE ts.school_id = $2 AND ts.trip_id = $3
-           AND ($4 NOT IN ('trip_delayed', 'trip_changed') OR EXISTS (SELECT 1 FROM trips t
+           AND ($4 NOT IN ('trip_delayed', 'trip_changed', 'trip_signal_lost') OR EXISTS (SELECT 1 FROM trips t
              WHERE t.school_id = ts.school_id AND t.id = ts.trip_id AND t.status IN ('scheduled', 'active')
                AND ($4 <> 'trip_delayed' OR t.service_date = (now() AT TIME ZONE 'Asia/Kolkata')::date)))
          GROUP BY p.token, p.user_id

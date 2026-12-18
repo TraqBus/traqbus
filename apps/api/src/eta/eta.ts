@@ -16,7 +16,8 @@ export const MIN_SPEED_MPS = 10 / 3.6;
 export const MAX_SPEED_MPS = 50 / 3.6;
 export const DEFAULT_SPEED_MPS = 20 / 3.6;
 // Guardian-chosen alert lead times in minutes (ADR 0010, approved); default when unset.
-export const LEAD_OPTIONS_MIN = [5, 10, 15, 20, 30] as const;
+// 0 = the guardian turned bus-near alerts off (ADR 0017).
+export const LEAD_OPTIONS_MIN = [0, 5, 10, 15, 20, 30] as const;
 export const DEFAULT_LEAD_MIN = 10;
 export const MAX_LEAD_S = 30 * 60;
 // Guardians who chose a lead of FOLLOW_UP_FROM_MIN or more also get a second, short alert.

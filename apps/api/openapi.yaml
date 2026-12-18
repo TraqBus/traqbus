@@ -2,6 +2,9 @@ openapi: 3.1.1
 info:
   title: TraqBus Trip API
   version: 1.0.0
+servers:
+- url: /
+  description: The API host (paths are absolute from the root)
 security:
 - BearerAuth: []
 paths:
@@ -111,31 +114,28 @@ paths:
                         registration: { type: [string, 'null'], description: Dispatcher and crew only. }
                         locationSource: { type: string, enum: [phone, device], description: Dispatcher and crew only. }
                         cancelReason: { type: [string, 'null'], description: Dispatcher only. }
+                        cancelReasonCode: { type: [string, 'null'], enum: [weather, breakdown, school_closed, other, null], description: Dispatcher only. The reason parents see. }
+                        signalLost: { type: boolean, description: Dispatcher only. True while a running phone trip with no tracker has sent no location for 5 minutes or more. }
                         studentIds:
                           type: array
                           items:
                             type: string
                           description: The actor's linked students on this trip. Always non-empty for a guardian (a guardian only sees trips carrying a linked student); empty for dispatcher and crew.
                         studentCount:
-                          type: integer
-                          nullable: true
+                          type: [integer, 'null']
                           description: Students on the trip, for dispatcher and crew. Null for a guardian.
                         routeName:
-                          type: string
-                          nullable: true
+                          type: [string, 'null']
                           description: Name of the trip's route, if it has one.
                         plannedStart:
-                          type: string
-                          nullable: true
+                          type: [string, 'null']
                           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
                           description: Planned start, school local time (HH:MM). Trips are listed by it, untimed last.
                         crewName:
-                          type: string
-                          nullable: true
+                          type: [string, 'null']
                           description: The crew member's display name, for dispatcher and crew. Null for a guardian.
                         vehicleRegistration:
-                          type: string
-                          nullable: true
+                          type: [string, 'null']
                           description: Registration of the bus, when the trip names one.
         '400':
           $ref: '#/components/responses/Error400'
@@ -171,8 +171,7 @@ paths:
                         userId:
                           type: string
                         name:
-                          type: string
-                          nullable: true
+                          type: [string, 'null']
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -209,11 +208,17 @@ paths:
                       required:
                       - studentId
                       - rosterNumber
+                      - name
+                      - class
                       properties:
                         studentId:
                           type: string
                         rosterNumber:
                           type: string
+                        name:
+                          $ref: '#/components/schemas/StudentName'
+                        class:
+                          $ref: '#/components/schemas/StudentClass'
                   truncated:
                     type: boolean
                     description: Present and true only when a dispatcher's school has more than 5000 students.
@@ -292,8 +297,8 @@ paths:
                 type: object
                 required: [fromDate, created, existing, skipped]
                 properties:
-                  fromDate: { type: string, format: date, nullable: true, description: Null when there is no earlier day. }
-                  created: { type: integer, description: Copies made (or that would be made, for a preview). }
+                  fromDate: { type: [string, 'null'], format: date, description: Null when there is no earlier day. }
+                  created: { type: integer, description: 'Copies made (or that would be made, for a preview).' }
                   existing: { type: integer, description: Trips not cancelled already on serviceDate before this copy. }
                   skipped:
                     type: array
@@ -318,8 +323,62 @@ paths:
       operationId: cancelTrip
       summary: Cancel a scheduled trip (dispatcher, ADR 0015)
       description: Only a scheduled trip can be cancelled; a running or finished one is refused with 409. Cancelling
-        again returns the first result unchanged. Guardians of the trip's students get a trip_cancelled push. The crew
-        can no longer start it. Writes an audit row.
+        again returns the first result unchanged. Guardians of the trip's students get a trip_cancelled push, which
+        names reasonCode when one is picked. The crew can no longer start it. Writes an audit row.
+      parameters:
+      - $ref: '#/components/parameters/School'
+      - name: traqbus-role
+        in: header
+        required: true
+        schema: { type: string, enum: [dispatcher] }
+        description: Selects the acting role. The server confirms the account currently holds it in the active school.
+      - $ref: '#/components/parameters/Trip'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 200, description: Kept for the school; not sent to parents. }
+                reasonCode: { type: [string, 'null'], enum: [weather, breakdown, school_closed, other, null], description: Optional. Shown to parents in their language. }
+      responses:
+        '200':
+          description: Trip is cancelled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tripId, status, reason, reasonCode, cancelledAt]
+                properties:
+                  tripId: { $ref: '#/components/schemas/Uuid' }
+                  status: { type: string, enum: [cancelled] }
+                  reason: { type: string }
+                  reasonCode: { type: [string, 'null'], enum: [weather, breakdown, school_closed, other, null] }
+                  cancelledAt: { type: string, format: date-time }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/trips/{tripId}/office-end:
+    post:
+      operationId: endTripByOffice
+      summary: End a running trip from the office (dispatcher, ADR 0015)
+      description: For example when the crew phone died. Only an active trip; a scheduled one is cancelled instead
+        (409). The trip completes with the location fixes already committed as its final sequence. Guardians get the
+        usual trip_ended push (once, whoever ends the trip). A later end from the crew phone is accepted and changes
+        nothing. Ending again returns the first result. Writes an audit row.
       parameters:
       - $ref: '#/components/parameters/School'
       - name: traqbus-role
@@ -339,17 +398,18 @@ paths:
                 reason: { type: string, minLength: 1, maxLength: 200, description: Kept for the school; not sent to parents. }
       responses:
         '200':
-          description: Trip is cancelled.
+          description: Trip is completed.
           content:
             application/json:
               schema:
                 type: object
-                required: [tripId, status, reason, cancelledAt]
+                required: [tripId, status, reason, endedAt, finalSequence]
                 properties:
                   tripId: { $ref: '#/components/schemas/Uuid' }
-                  status: { type: string, enum: [cancelled] }
+                  status: { type: string, enum: [completed] }
                   reason: { type: string }
-                  cancelledAt: { type: string, format: date-time }
+                  endedAt: { type: string, format: date-time }
+                  finalSequence: { type: integer, minimum: 0 }
         '400':
           $ref: '#/components/responses/Error400'
         '401':
@@ -388,7 +448,7 @@ paths:
               required: [minutes]
               properties:
                 minutes: { oneOf: [{ const: 0 }, { type: integer, minimum: 5, maximum: 120 }] }
-                note: { type: string, maxLength: 140, description: Optional; kept for the school, not sent to parents. }
+                note: { type: string, maxLength: 140, description: 'Optional; kept for the school, not sent to parents.' }
       responses:
         '200':
           description: Delay recorded.
@@ -915,7 +975,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, minProperties: 1, properties: { leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] }, language: { type: string, enum: [en, hi] } } }
+            schema: { type: object, minProperties: 1, properties: { leadMinutes: { type: integer, enum: [0, 5, 10, 15, 20, 30] }, language: { type: string, enum: [en, hi] } } }
       responses:
         '200':
           description: Stored.
@@ -1091,7 +1151,7 @@ paths:
               properties:
                 studentId: { $ref: '#/components/schemas/Identifier' }
                 kind: { type: string, enum: [boarded, dropped, absent, cleared] }
-                recordedAt: { type: integer, minimum: 0, description: When the crew tapped, epoch ms. }
+                recordedAt: { type: integer, minimum: 0, description: 'When the crew tapped, epoch ms.' }
                 clientEventId: { $ref: '#/components/schemas/Uuid' }
                 source: { type: string, enum: [manual, qr], default: manual }
       responses:
@@ -1099,7 +1159,7 @@ paths:
           description: The student's state after this mark.
           content:
             application/json:
-              schema: { type: object, required: [state, at], properties: { state: { $ref: '#/components/schemas/AttendanceState' }, at: { type: integer, nullable: true } } }
+              schema: { type: object, required: [state, at], properties: { state: { $ref: '#/components/schemas/AttendanceState' }, at: { type: [integer, 'null'] } } }
         '400':
           $ref: '#/components/responses/Error400'
         '404':
@@ -1124,7 +1184,8 @@ paths:
         without a class column). Optional
         route and stop pairs (route, stop, route 2, stop 2) naming existing routes and stops, and up to two
         phone columns (phone, mobile, parent phone, guardian phone 2); a number that is not an Indian mobile is
-        skipped with a warning. Route and stop names match ignoring case and punctuation. Students are matched by key,
+        skipped with a warning. Optional name (student name, naam) and class (a class-section column, or the
+        class and section columns joined as "6-A"); a blank cell keeps the stored value (ADR 0017). Route and stop names match ignoring case and punctuation. Students are matched by key,
         added with an opaque id, and never deleted. With apply false nothing is written. With apply true the
         file is planned again against the current roster and applied in one transaction only if no row
         has an error and the plan still matches the preview (planHash). A blank or unusable phone cell keeps
@@ -1189,7 +1250,7 @@ paths:
                         properties:
                           vehicleId: { type: string }
                           registration: { type: string }
-                          capturedAt: { type: integer, nullable: true, description: Unit clock (ms) when pressed; null without a time. }
+                          capturedAt: { type: [integer, 'null'], description: Unit clock (ms) when pressed; null without a time. }
                           receivedAt: { type: string, format: date-time }
         '401':
           $ref: '#/components/responses/Error401'
@@ -1453,7 +1514,7 @@ paths:
     post:
       operationId: claimInvitation
       summary: Claim an invite code (any signed-in person)
-      description: Needs only the identity (Bearer token), no school or role headers. Maps the login to a Traqbus user on first use, then grants the membership (and for a parent, the link to that one student) in one transaction. Spaces, dashes, lower case and O, I, L look-alikes are accepted. Nothing is linked on phone or email alone. Afterwards the app reads /v1/me.
+      description: Needs only the identity (Bearer token), no school or role headers. Maps the login to a Traqbus user on first use, then grants the membership (and for a parent, the link to that one student) in one transaction. Spaces, dashes, lower case and O, I, L look-alikes are accepted. Nothing is linked on phone or email alone. When the server runs with INVITE_REQUIRE_PHONE (on in production), a parent code also needs the token's verified phone claim (CLERK_PHONE_CLAIM, default phone) to equal the invited phone after normalising to +91XXXXXXXXXX. Crew codes do not. Afterwards the app reads /v1/me.
       requestBody:
         required: true
         content:
@@ -1470,14 +1531,14 @@ paths:
                 properties:
                   schoolId: { type: string }
                   role: { type: string, enum: [guardian, crew] }
-                  studentId: { type: string, nullable: true }
+                  studentId: { type: [string, 'null'] }
         '400':
           description: 'Not a code. reason: invalid.'
           content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
         '401':
           $ref: '#/components/responses/Error401'
         '403':
-          description: 'This login was turned off by the school. reason: loginDisabled.'
+          description: 'reason: loginDisabled (this login was turned off by the school), phoneRequired (a parent code and the token has no verified phone) or phoneMismatch (the verified phone is not the invited one). Neither phone reason says which number was invited; both count toward the 429 limit.'
           content: { application/json: { schema: { $ref: '#/components/schemas/ClaimRefused' } } }
         '404':
           description: 'No such code. reason: invalid.'
@@ -1643,10 +1704,10 @@ paths:
                       required: [registration, fitnessExpiry, permitExpiry, insuranceExpiry, pucExpiry, source]
                       properties:
                         registration: { type: string }
-                        fitnessExpiry: { type: string, format: date, nullable: true }
-                        permitExpiry: { type: string, format: date, nullable: true }
-                        insuranceExpiry: { type: string, format: date, nullable: true }
-                        pucExpiry: { type: string, format: date, nullable: true }
+                        fitnessExpiry: { type: [string, 'null'], format: date }
+                        permitExpiry: { type: [string, 'null'], format: date }
+                        insuranceExpiry: { type: [string, 'null'], format: date }
+                        pucExpiry: { type: [string, 'null'], format: date }
                         source: { type: string }
         '401':
           $ref: '#/components/responses/Error401'
@@ -1793,9 +1854,9 @@ components:
               vehicleId: { type: string }
               registration: { type: string }
               tripsRun: { type: integer }
-              distanceKm: { type: number, nullable: true }
-              overSpeedEvents: { type: integer, nullable: true }
-              maxSpeedKmh: { type: number, nullable: true }
+              distanceKm: { type: [number, 'null'] }
+              overSpeedEvents: { type: [integer, 'null'] }
+              maxSpeedKmh: { type: [number, 'null'] }
               panic:
                 type: object
                 required: [open, genuine, accidental, test]
@@ -1809,8 +1870,8 @@ components:
                 description: One status per document kind.
                 additionalProperties: { $ref: '#/components/schemas/DocumentStatus' }
               driverLicence: { $ref: '#/components/schemas/DocumentStatus' }
-              driver: { type: string, nullable: true }
-              attendant: { type: string, nullable: true }
+              driver: { type: [string, 'null'] }
+              attendant: { type: [string, 'null'] }
         auditHead:
           description: The trip audit chain head at month end (null if the chain was empty then). Printed on the report so a paper copy anchors the chain.
           oneOf:
@@ -1825,18 +1886,18 @@ components:
       required: [kind, number, issueDate, expiryDate]
       properties:
         kind: { type: string, enum: [registration, fitness, permit, insurance, puc, speedGovernor, gps, cctv, firstAid, fireExtinguisher] }
-        number: { type: string, nullable: true, maxLength: 160 }
-        issueDate: { type: string, format: date, nullable: true }
-        expiryDate: { type: string, format: date, nullable: true }
+        number: { type: [string, 'null'], maxLength: 160 }
+        issueDate: { type: [string, 'null'], format: date }
+        expiryDate: { type: [string, 'null'], format: date }
     ComplianceStaff:
       type: object
       required: [name]
       properties:
         name: { type: string, maxLength: 160 }
-        licenceNumber: { type: string, nullable: true, maxLength: 160 }
-        licenceExpiry: { type: string, format: date, nullable: true }
-        policeVerificationDate: { type: string, format: date, nullable: true }
-        medicalDate: { type: string, format: date, nullable: true }
+        licenceNumber: { type: [string, 'null'], maxLength: 160 }
+        licenceExpiry: { type: [string, 'null'], format: date }
+        policeVerificationDate: { type: [string, 'null'], format: date }
+        medicalDate: { type: [string, 'null'], format: date }
     ComplianceProfile:
       type: object
       properties:
@@ -1849,9 +1910,9 @@ components:
       properties:
         vehicleId: { type: string }
         registration: { type: string }
-        revision: { type: integer, nullable: true, description: Null when nothing was ever recorded. }
-        recordedAt: { type: string, format: date-time, nullable: true }
-        recordedBy: { type: string, nullable: true }
+        revision: { type: [integer, 'null'], description: Null when nothing was ever recorded. }
+        recordedAt: { type: [string, 'null'], format: date-time }
+        recordedBy: { type: [string, 'null'] }
         documents: { type: array, items: { $ref: '#/components/schemas/ComplianceDocument' } }
         driver: { oneOf: [{ $ref: '#/components/schemas/ComplianceStaff' }, { type: 'null' }] }
         attendant: { oneOf: [{ $ref: '#/components/schemas/ComplianceStaff' }, { type: 'null' }] }
@@ -1866,17 +1927,17 @@ components:
         openedAt: { type: string, format: date-time }
         lastPressAt: { type: string, format: date-time }
         presses: { type: integer, minimum: 1 }
-        acknowledgedAt: { type: string, format: date-time, nullable: true, description: When the school office acknowledged it. }
+        acknowledgedAt: { type: [string, 'null'], format: date-time, description: When the school office acknowledged it. }
     Member:
       type: object
       required: [userId, role, name, you, rosterNumbers, phones, openTrips, status, removedAt, removedBy, removeReason, restoredAt, restoredBy, restorable]
       properties:
         userId: { type: string }
         role: { type: string, enum: [dispatcher, crew, guardian] }
-        name: { type: [string, 'null'], description: The name the school gave them, if any }
+        name: { type: [string, 'null'], description: 'The name the school gave them, if any' }
         you: { type: boolean, description: True for the dispatcher asking. They cannot remove themselves. }
-        rosterNumbers: { type: array, items: { type: string }, description: Parents only, the roll numbers of linked students }
-        phones: { type: array, items: { type: string }, description: Parents only, the phones their used invites were sent to }
+        rosterNumbers: { type: array, items: { type: string }, description: 'Parents only, the roll numbers of linked students' }
+        phones: { type: array, items: { type: string }, description: 'Parents only, the phones their used invites were sent to' }
         openTrips:
           type: array
           description: Crew only, trips running now or scheduled for today or later
@@ -1889,11 +1950,11 @@ components:
               status: { type: string, enum: [scheduled, active] }
         status: { type: string, enum: [active, removed] }
         removedAt: { type: [string, 'null'], format: date-time }
-        removedBy: { type: [string, 'null'], description: User id of the dispatcher, or operator:<name>. Null for removals made before this was recorded. }
+        removedBy: { type: [string, 'null'], description: 'User id of the dispatcher, or operator:<name>. Null for removals made before this was recorded.' }
         removeReason: { type: [string, 'null'] }
         restoredAt: { type: [string, 'null'], format: date-time, description: The last undo of a removal }
         restoredBy: { type: [string, 'null'], description: User id of the dispatcher who undid the last removal }
-        restorable: { type: boolean, description: Removed in the office less than 24 hours ago, so it can be undone }
+        restorable: { type: boolean, description: 'Removed in the office less than 24 hours ago, so it can be undone' }
     Invitation:
       type: object
       description: An invitation (ADR 0014). status is derived; the code is never included.
@@ -1901,22 +1962,22 @@ components:
       properties:
         id: { type: string, format: uuid }
         role: { type: string, enum: [guardian, crew] }
-        studentId: { type: string, nullable: true }
-        rosterNumber: { type: string, nullable: true }
-        phone: { type: string, nullable: true }
-        name: { type: string, nullable: true }
+        studentId: { type: [string, 'null'] }
+        rosterNumber: { type: [string, 'null'] }
+        phone: { type: [string, 'null'] }
+        name: { type: [string, 'null'] }
         status: { type: string, enum: [pending, claimed, expired, revoked] }
         createdAt: { type: string, format: date-time }
         createdBy: { type: string }
         expiresAt: { type: string, format: date-time }
-        claimedAt: { type: string, format: date-time, nullable: true }
-        revokedAt: { type: string, format: date-time, nullable: true }
+        claimedAt: { type: [string, 'null'], format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
     ClaimRefused:
       type: object
       required: [error, reason]
       properties:
         error: { type: string }
-        reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled, tooManyTries] }
+        reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled, tooManyTries, phoneRequired, phoneMismatch] }
     Incident:
       type: object
       description: A panic incident (ADR 0011).
@@ -1925,21 +1986,21 @@ components:
         id: { type: string, format: uuid }
         vehicleId: { type: string }
         registration: { type: string }
-        tripId: { type: string, format: uuid, nullable: true, description: The trip running on the bus when it opened; null if none, or if more than one was marked active. }
-        crewId: { type: string, nullable: true }
+        tripId: { type: [string, 'null'], format: uuid, description: 'The trip running on the bus when it opened; null if none, or if more than one was marked active.' }
+        crewId: { type: [string, 'null'] }
         openedAt: { type: string, format: date-time }
         lastPressAt: { type: string, format: date-time }
         presses: { type: integer, minimum: 1 }
-        latitude: { type: number, nullable: true, description: Where the incident opened. }
-        longitude: { type: number, nullable: true }
-        lastLatitude: { type: number, nullable: true, description: The latest position from a later press. }
-        lastLongitude: { type: number, nullable: true }
-        acknowledgedAt: { type: string, format: date-time, nullable: true }
-        acknowledgedBy: { type: string, nullable: true }
-        resolvedAt: { type: string, format: date-time, nullable: true }
-        resolvedBy: { type: string, nullable: true }
-        resolution: { type: string, enum: [genuine, accidental, test, null], nullable: true }
-        note: { type: string, nullable: true }
+        latitude: { type: [number, 'null'], description: Where the incident opened. }
+        longitude: { type: [number, 'null'] }
+        lastLatitude: { type: [number, 'null'], description: The latest position from a later press. }
+        lastLongitude: { type: [number, 'null'] }
+        acknowledgedAt: { type: [string, 'null'], format: date-time }
+        acknowledgedBy: { type: [string, 'null'] }
+        resolvedAt: { type: [string, 'null'], format: date-time }
+        resolvedBy: { type: [string, 'null'] }
+        resolution: { type: [string, 'null'], enum: [genuine, accidental, test, null] }
+        note: { type: [string, 'null'] }
     RosterImportReport:
       type: object
       required: [rows, summary, notInFile, phonesRemoved, applied, planHash]
@@ -1948,7 +2009,7 @@ components:
         planHash: { type: string, description: Fingerprint of this report; send it back to apply. }
         keyType: { type: string, enum: [admission, class_roll, roll], description: How this file identifies students. The school's first import fixes it; a file with another key type is refused (fileError). }
         phonesRemoved: { type: integer, description: Existing guardian phones that listed numbers will replace. }
-        fileError: { type: string, description: A problem with the whole file (no rows planned), in English. }
+        fileError: { type: string, description: 'A problem with the whole file (no rows planned), in English.' }
         fileErrorNote: { $ref: '#/components/schemas/RosterNote' }
         notInFile: { type: integer, description: Students in Traqbus whose roll number is not in the file (never deleted). }
         summary:
@@ -1959,10 +2020,12 @@ components:
           type: array
           items:
             type: object
-            required: [line, roll, action, errors, warnings, changes]
+            required: [line, roll, name, class, action, errors, warnings, changes]
             properties:
               line: { type: integer, description: Line number in the file (the header is line 1). }
               roll: { type: string, description: "The student's key: admission number, or class-section-roll." }
+              name: { type: [string, 'null'], description: The name this row sets; null when blank (the stored name stays). }
+              class: { type: [string, 'null'], description: The class this row sets; null when blank. }
               action: { type: string, enum: [create, update, unchanged, error] }
               errors: { type: array, items: { type: string } }
               warnings: { type: array, items: { type: string }, description: Skipped values; the row still imports. }
@@ -1982,29 +2045,38 @@ components:
       properties:
         code: { type: string, example: noRoute }
         vars: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }] }, example: { route: Morning } }
+    StudentName:
+      type: [string, 'null']
+      maxLength: 100
+      description: The student's name from the school roster (ADR 0017). Only for the school office, the trip's crew and the student's own guardians. Null when the school gave none; show the roll number.
+    StudentClass:
+      type: [string, 'null']
+      maxLength: 20
+      description: The student's class, such as 6-A. Null when the school gave none.
     AttendanceState:
-      type: string
-      nullable: true
+      type: [string, 'null']
       enum: [boarded, dropped, absent, null]
       description: Null when unmarked.
     AttendanceRow:
       type: object
-      required: [studentId, rosterNumber, state, at]
+      required: [studentId, rosterNumber, name, class, state, at]
       properties:
         studentId: { $ref: '#/components/schemas/Identifier' }
         rosterNumber: { type: string }
+        name: { $ref: '#/components/schemas/StudentName' }
+        class: { $ref: '#/components/schemas/StudentClass' }
         state: { $ref: '#/components/schemas/AttendanceState' }
-        at: { type: integer, nullable: true, description: When the current mark was tapped, epoch ms. }
+        at: { type: [integer, 'null'], description: 'When the current mark was tapped, epoch ms.' }
     FleetDevice:
       type: object
       required: [id, kind, activatedAt, revokedAt, lastSeenAt, silentOnTrip]
       properties:
         id: { type: string }
         kind: { type: string, enum: [ais140, vendor_feed, other] }
-        activatedAt: { type: string, format: date-time, nullable: true, description: Null while an AIS-140 unit waits for a Traqbus operator to confirm it. }
-        revokedAt: { type: string, format: date-time, nullable: true }
-        lastSeenAt: { type: string, format: date-time, nullable: true }
-        silentOnTrip: { type: string, format: uuid, nullable: true, description: "Device health (#98). The running trip on this bus when this active unit has sent nothing for over 10 minutes and the trip has run at least that long. Null otherwise." }
+        activatedAt: { type: [string, 'null'], format: date-time, description: Null while an AIS-140 unit waits for a Traqbus operator to confirm it. }
+        revokedAt: { type: [string, 'null'], format: date-time }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+        silentOnTrip: { type: [string, 'null'], format: uuid, description: "Device health (#98). The running trip on this bus when this active unit has sent nothing for over 10 minutes and the trip has run at least that long. Null otherwise." }
     Vehicle:
       type: object
       required: [id, registration, activeTripId, devices]
@@ -2092,8 +2164,7 @@ components:
           $ref: '#/components/schemas/Identifier'
           description: Optional route the trip follows; enables stop ETAs and bus-near alerts (ADR 0010).
         plannedStart:
-          type: string
-          nullable: true
+          type: [string, 'null']
           pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
           description: Optional planned start, school local time (HH:MM).
     Route:
@@ -2122,7 +2193,7 @@ components:
       type: object
       required: [leadMinutes, options, default, language]
       properties:
-        leadMinutes: { type: integer, enum: [5, 10, 15, 20, 30] }
+        leadMinutes: { type: integer, enum: [0, 5, 10, 15, 20, 30] }
         options: { type: array, items: { type: integer } }
         default: { type: integer }
         language: { type: [string, 'null'], enum: [en, hi, null], description: 'null until the guardian chooses; pushes are English until then' }
@@ -2250,8 +2321,12 @@ components:
       allOf:
       - $ref: '#/components/schemas/GuardianTripState'
       - type: object
-        required: [stop, eta, attendance, delay]
+        required: [stop, eta, attendance, delay, cancelReason]
         properties:
+          cancelReason:
+            description: For a cancelled trip, the reason the school picked from the fixed list, else null (ADR 0015). The school's free text is never included.
+            type: [string, 'null']
+            enum: [weather, breakdown, school_closed, other, null]
           delay:
             description: A reported delay while the trip is scheduled or active, or null (ADR 0015). Advisory; the note stays with the school.
             oneOf: [{ type: 'null' }, { type: object, required: [minutes, reportedAt], properties: { minutes: { oneOf: [{ const: 0 }, { type: integer, minimum: 5, maximum: 120 }] }, reportedAt: { type: string, format: date-time } } }]
@@ -2262,7 +2337,7 @@ components:
             description: The child's stop on this trip's route, or null when the trip has no route or the child no stop.
             oneOf: [{ type: 'null' }, { type: object, required: [id, name], properties: { id: { $ref: '#/components/schemas/Identifier' }, name: { type: string } } }]
           eta:
-            description: Estimated time to the child's stop (ADR 0010). Null unless active, fresh, recently evaluated and the stop is not yet reached. basis is route (along the stops) or direct (bus off the stop path).
+            description: Estimated time to the child's stop (ADR 0010). Null unless active and the stop is not yet reached. With fresh freshness it is recent; with stale freshness it is the last estimate, to be shown with the position's age (ADR 0015). basis is route (along the stops) or direct (bus off the stop path).
             oneOf: [{ type: 'null' }, { type: object, required: [etaSeconds, basis], properties: { etaSeconds: { type: integer, minimum: 0 }, basis: { type: string, enum: [route, direct] } } }]
     GuardianTripState:
       oneOf:

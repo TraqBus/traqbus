@@ -17,13 +17,15 @@
     "smoke:staging": "node scripts/smoke-staging-trip.mjs",
     "gateway": "node apps/api/src/gateway/main.ts",
     "sim:ais140": "node scripts/ais140-sim.mjs",
-    "verify:audit": "node scripts/verify-audit.mjs"
+    "verify:audit": "node scripts/verify-audit.mjs",
+    "lint:openapi": "redocly lint apps/api/openapi.yaml"
   },
   "dependencies": {
     "jose": "^6.3.1",
     "pg": "8.23.1"
   },
   "devDependencies": {
+    "@redocly/cli": "^2.97.0",
     "@types/pg": "8.23.1",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

@@ -1,6 +1,6 @@
 # 0013: Roster CSV import
 
-Status: approved 2026-12-12 by the Head of Engineering, including keeping guardian phone numbers
+Status: approved 2026-12-12 by the Head of Engineering, including keeping guardian phone numbers Student names and class: superseded by [ADR 0017](0017-hoe-answers-2026-12-18.md).
 for invitations (DPDP notice and deletion duties apply: #104, #107). Built in #116.
 
 ## Context
@@ -26,7 +26,10 @@ student's guardian contacts, which Traqbus does not hold today.
   route and stop pairs (`route`, `stop`, `route 2`, `stop 2`) naming routes and stops that already
   exist (matched ignoring case, spacing and punctuation), and up to two phone columns. A number
   that is not an Indian mobile (a landline, a typo) is skipped with a warning; the row imports. Header names are matched case-insensitively with common
-  aliases. No child names, classes or addresses: Traqbus still stores no names.
+  aliases. Optional name (`name`, `student name`, `naam`) and class (`class-section`, or the
+  `class` and `section` columns joined as "6-A"), up to 100 and 20 characters; a blank cell keeps
+  the stored value. Name and class come from ADR 0017, which replaces the earlier "no child
+  names". No addresses, photos or dates of birth.
 - **Preview, then apply.** The server plans the file against the current roster and returns a
   row-by-row report (new, updated, unchanged, problem, warnings, with line numbers). Apply plans again
   inside a per-school lock and writes in one transaction only if no row has a problem: all or
