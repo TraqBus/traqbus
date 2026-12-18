@@ -13,11 +13,11 @@ import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
 
 const TONE: Record<ExpiryStatus, { background?: string; color?: string }> = {
-  expired: { background: '#fee2e2', color: '#991b1b' },
-  expiring: { background: '#fef3c7', color: '#92400e' },
+  expired: { background: 'var(--bad-bg)', color: 'var(--bad)' },
+  expiring: { background: 'var(--warn-bg)', color: 'var(--warn)' },
   valid: {},
   recorded: {},
-  missing: { color: '#6b7280' },
+  missing: { color: 'var(--muted)' },
 };
 
 function formatDate(date: string, lang: Lang): string {
@@ -158,7 +158,7 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
   const setStaff = (who: 'driver' | 'attendant', field: keyof StaffDraft, value: string) => editing && setEditing({
     ...editing, draft: { ...editing.draft, [who]: { ...editing.draft[who], [field]: value } } });
 
-  const cell = { border: '1px solid #e5e7eb', padding: 4, verticalAlign: 'top' as const };
+  const cell = { border: '1px solid var(--line)', padding: 4, verticalAlign: 'top' as const };
   const staffCell = (s: StaffRecord | null) => {
     if (!s) return <td style={{ ...cell, ...TONE.missing }}>{t('compliance.staff.none')}</td>;
     const st = expiryStatus(s.licenceExpiry, today, !!(s.licenceNumber || s.licenceExpiry));
@@ -172,9 +172,9 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
   return (
     <section aria-label={t('compliance.region')} style={{ marginTop: 32 }}>
       <h2>{t('compliance.title')}</h2>
-      <p style={{ color: '#6b7280', margin: '4px 0' }}>{t('compliance.intro')}</p>
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
-      <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
+      <p style={{ color: 'var(--muted)', margin: '4px 0' }}>{t('compliance.intro')}</p>
+      <p role="alert" style={{ color: 'var(--bad)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
+      <p role="status" style={{ color: 'var(--ok)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
       {vehicles === null ? (error ? null : <p>{t('status.loading')}</p>) : vehicles.length === 0 ? <p>{t('compliance.empty')}</p> : (
         <>
           <p>
@@ -200,7 +200,7 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
                       const st = expiryStatus(doc?.expiryDate, today, !!doc);
                       return (
                         <td key={kind} style={{ ...cell, ...TONE[st] }} data-status={st}>
-                          {statusText(st, doc?.expiryDate)}{doc?.number ? <div style={{ color: '#6b7280' }}>{doc.number}</div> : null}
+                          {statusText(st, doc?.expiryDate)}{doc?.number ? <div style={{ color: 'var(--muted)' }}>{doc.number}</div> : null}
                         </td>
                       );
                     })}
@@ -219,7 +219,7 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
       )}
 
       {editing && (
-        <form onSubmit={e => void save(e)} style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, marginTop: 12 }}>
+        <form onSubmit={e => void save(e)} style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 12, marginTop: 12 }}>
           <h3 style={{ marginTop: 0 }}>{t('compliance.editTitle', { bus: editing.vehicle.registration })}</h3>
           <table style={{ borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
@@ -257,7 +257,7 @@ export function CompliancePanel({ identity }: { identity: Identity }) {
           ))}
           {found === null && <p role="status">{t('vahan.notFound')}</p>}
           {found && (
-            <div role="status" style={{ border: '1px solid #93c5fd', borderRadius: 8, padding: 8, marginTop: 12 }}>
+            <div role="status" style={{ border: '1px solid var(--crease)', borderRadius: 8, padding: 8, marginTop: 12 }}>
               <p style={{ margin: 0 }}>{t('vahan.found', { bus: found.registration })}</p>
               <ul style={{ margin: '4px 0' }}>{vahanDates(found).map(([kind, date]) => (
                 <li key={kind}>{t(`compliance.doc.${kind}`)}: {date ? formatDate(date, lang) : t('compliance.status.missing')}</li>
@@ -332,7 +332,7 @@ function ReportSection({ identity }: { identity: Identity }) {
     const [y, mo] = m.split('-').map(Number);
     return new Date(y, mo - 1, 1).toLocaleDateString(locale(lang), { month: 'long', year: 'numeric' });
   };
-  const cell = { border: '1px solid #e5e7eb', padding: 4, verticalAlign: 'top' as const };
+  const cell = { border: '1px solid var(--line)', padding: 4, verticalAlign: 'top' as const };
   const panicText = (p: ReportVehicle['panic']) => {
     const total = p.open + p.genuine + p.accidental + p.test;
     return total ? t('report.panic.summary', { total, ...p }) : t('report.panic.none');
@@ -342,14 +342,14 @@ function ReportSection({ identity }: { identity: Identity }) {
     <div style={{ marginTop: 24 }}>
       <style>{PRINT_CSS}</style>
       <h3>{t('report.title')}</h3>
-      <p style={{ color: '#6b7280', margin: '4px 0' }}>{t('report.intro')}</p>
+      <p style={{ color: 'var(--muted)', margin: '4px 0' }}>{t('report.intro')}</p>
       <form onSubmit={e => void show_(e)}>
         <label>{t('report.month')}{' '}
           <input type="month" value={month} required onChange={e => setMonth(e.target.value)} />
         </label>{' '}
         <button type="submit" disabled={busy || !month}>{t('report.show')}</button>
       </form>
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{error ? `${t('report.loadFailed')} ${show(t, error)}` : ''}</p>
+      <p role="alert" style={{ color: 'var(--bad)', minHeight: '1.25em', margin: '8px 0' }}>{error ? `${t('report.loadFailed')} ${show(t, error)}` : ''}</p>
       {report && (
         <div className="traqbus-print">
           <p className="no-print">
@@ -396,7 +396,7 @@ function ReportSection({ identity }: { identity: Identity }) {
               </tbody>
             </table>
           )}
-          <p style={{ color: '#6b7280', fontSize: 12 }}>{t('report.notes')}</p>
+          <p style={{ color: 'var(--muted)', fontSize: 12 }}>{t('report.notes')}</p>
         </div>
       )}
     </div>
@@ -424,11 +424,11 @@ function AuditSection({ identity }: { identity: Identity }) {
   return (
     <div style={{ marginTop: 24 }}>
       <h3>{t('audit.title')}</h3>
-      <p style={{ color: '#6b7280', margin: '4px 0' }}>{t('audit.intro')}</p>
+      <p style={{ color: 'var(--muted)', margin: '4px 0' }}>{t('audit.intro')}</p>
       <button type="button" disabled={busy} onClick={() => void check()}>{t('audit.check')}</button>
-      {error && <p role="alert" style={{ color: '#b91c1c' }}>{t('audit.failed')} {show(t, error)}</p>}
+      {error && <p role="alert" style={{ color: 'var(--bad)' }}>{t('audit.failed')} {show(t, error)}</p>}
       {result && (result.ok
-        ? <p role="status" style={{ color: '#065f46' }}>{result.head
+        ? <p role="status" style={{ color: 'var(--ok)' }}>{result.head
             ? t('audit.ok', { n: result.checked, seq: result.head.seq, hash: result.head.hash })
             : t('audit.empty')}</p>
         : <p role="alert" style={{ ...TONE.expired, padding: 8 }}>

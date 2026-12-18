@@ -19,7 +19,7 @@ export const useActiveSchool = () => useContext(SchoolsContext)?.school ?? null;
 function Notice({ text, onRetry }: { text: AdminKey; onRetry?: () => void }) {
   const { t } = useLang();
   return (
-    <main role="alert" style={{ fontFamily: 'system-ui, sans-serif', padding: 32, maxWidth: 520 }}>
+    <main role="alert" style={{ fontFamily: 'var(--font)', padding: 32, maxWidth: 520 }}>
       <p>{t(text)}</p>
       {onRetry && <button onClick={onRetry}>{t('action.tryAgain')}</button>}
     </main>

@@ -82,10 +82,10 @@ export function PeoplePanel({ identity }: { identity: Identity }) {
   return (
     <section aria-label={t('people.title')} style={{ marginTop: 32 }}>
       <h2>{t('people.title')}</h2>
-      <p style={{ color: '#6b7280', marginTop: 0 }}>{t('people.help')}</p>
+      <p style={{ color: 'var(--muted)', marginTop: 0 }}>{t('people.help')}</p>
       {notes.length > 0 && <p role="status">{notes.map(n => show(t, n)).join(' ')}</p>}
       {step && target && (
-        <div style={{ border: '2px solid #b91c1c', borderRadius: 8, padding: 12, margin: '12px 0' }}>
+        <div style={{ border: '2px solid var(--stamp)', borderRadius: 8, padding: 12, margin: '12px 0' }}>
           {!step.confirm ? (
             <form onSubmit={next} aria-label={t('people.remove.for', { who: name(target) })}>
               <p style={{ marginTop: 0, fontWeight: 600 }}>{t('people.remove.for', { who: name(target) })}</p>
@@ -102,7 +102,7 @@ export function PeoplePanel({ identity }: { identity: Identity }) {
                   ? t('people.confirm.children', { rolls: target.rosterNumbers.join(', ') })
                   : t('people.confirm.noChildren')}</li>
               </ul>}
-              {target.role === 'guardian' && <p style={{ color: '#92400e' }}>{t('people.confirm.sameLogin')}</p>}
+              {target.role === 'guardian' && <p style={{ color: 'var(--warn)' }}>{t('people.confirm.sameLogin')}</p>}
               {target.role === 'crew' && (target.openTrips.length ? <>
                 <p>{t('people.confirm.trips', { n: target.openTrips.length })}</p>
                 <ul>{target.openTrips.map(x => (
@@ -110,7 +110,7 @@ export function PeoplePanel({ identity }: { identity: Identity }) {
                 ))}</ul>
               </> : <p>{t('people.confirm.noTrips')}</p>)}
               {running && <>
-                <p style={{ color: '#b91c1c', fontWeight: 600 }}>{t('people.confirm.running')}</p>
+                <p style={{ color: 'var(--bad)', fontWeight: 600 }}>{t('people.confirm.running')}</p>
                 <label><input type="checkbox" checked={runningAck} onChange={e => setRunningAck(e.target.checked)} /> {t('people.confirm.runningAck')}</label>
                 <br />
               </>}
@@ -118,10 +118,10 @@ export function PeoplePanel({ identity }: { identity: Identity }) {
               <button type="button" onClick={() => setStep({ ...step, confirm: false })} disabled={busy}>{t('people.back')}</button>
             </div>
           )}
-          {error && <p role="alert" style={{ color: '#b91c1c' }}>{show(t, error)}</p>}
+          {error && <p role="alert" style={{ color: 'var(--bad)' }}>{show(t, error)}</p>}
         </div>
       )}
-      {loadFailed && <p role="alert" style={{ color: '#b91c1c' }}>{t('people.loadFailed')}</p>}
+      {loadFailed && <p role="alert" style={{ color: 'var(--bad)' }}>{t('people.loadFailed')}</p>}
       {members && members.length === 0 && <p>{t('people.empty')}</p>}
       {members && members.length > 0 && <>
         <label>{t('people.search')} <input type="search" value={filter} onChange={e => setFilter(e.target.value)} /></label>

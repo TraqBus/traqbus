@@ -42,13 +42,13 @@ export function CardsPanel({ students }: { students: Student[] }) {
         #boarding-cards { position: absolute; left: 0; top: 0; }
       }`}</style>
       <h2>{t('cards.title')}</h2>
-      <p style={{ color: '#6b7280', marginTop: 0 }}>{t('cards.help')}</p>
+      <p style={{ color: 'var(--muted)', marginTop: 0 }}>{t('cards.help')}</p>
       <label>{t('cards.filter')} <input value={filter} onChange={e => { setFilter(e.target.value); setCards(null); }} /></label>{' '}
       <button type="button" onClick={() => void prepare()} disabled={busy || chosen.length === 0}>
         {busy ? t('cards.preparing') : t(chosen.length === 1 ? 'cards.prepare.one' : 'cards.prepare.many', { n: chosen.length })}
       </button>
       {cards && <>{' '}<button type="button" onClick={() => window.print()}>{t('cards.print')}</button></>}
-      {error && <p role="alert" style={{ color: '#b91c1c' }}>{t('cards.failed')}</p>}
+      {error && <p role="alert" style={{ color: 'var(--bad)' }}>{t('cards.failed')}</p>}
       {!cards && chosen.length > 0 && <>
         <table style={{ marginTop: 12 }}>
           <thead><tr><th>{t('assign.rollNo')}</th><th>{t('attendance.student')}</th></tr></thead>
@@ -59,10 +59,10 @@ export function CardsPanel({ students }: { students: Student[] }) {
       {cards && (
         <div id="boarding-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 200px)', gap: 12, marginTop: 16 }}>
           {cards.map(c => (
-            <figure key={c.studentId} style={{ border: '1px dashed #9ca3af', borderRadius: 8, padding: 8, margin: 0, textAlign: 'center', breakInside: 'avoid' }}>
+            <figure key={c.studentId} style={{ border: '1px dashed var(--crease)', borderRadius: 8, padding: 8, margin: 0, textAlign: 'center', breakInside: 'avoid' }}>
               <img src={c.qr} alt={t('cards.qrAlt', { roll: c.rosterNumber })} width={160} height={160} />
               <figcaption style={{ fontWeight: 700 }}>{t('cards.roll', { roll: c.rosterNumber })}</figcaption>
-              <div style={{ fontSize: 11, color: '#6b7280' }}>{t('cards.show')}</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t('cards.show')}</div>
             </figure>
           ))}
         </div>

@@ -122,8 +122,8 @@ export function InvitePanel({ identity }: { identity: Identity }) {
         <div style={{ fontFamily: 'monospace', fontSize: 22, fontWeight: 700, letterSpacing: 2, margin: '8px 0' }}>{code}</div>
         <div>{en('invite.slip.steps')}</div>
         <div lang="hi">{hi('invite.slip.steps')}</div>
-        <div style={{ color: '#4b5563' }}>{en('invite.slip.valid', { date: date(i.expiresAt, 'en') })}</div>
-        <div lang="hi" style={{ color: '#4b5563' }}>{hi('invite.slip.valid', { date: date(i.expiresAt, 'hi') })}</div>
+        <div style={{ color: 'var(--muted)' }}>{en('invite.slip.valid', { date: date(i.expiresAt, 'en') })}</div>
+        <div lang="hi" style={{ color: 'var(--muted)' }}>{hi('invite.slip.valid', { date: date(i.expiresAt, 'hi') })}</div>
       </article>
     ))}</>
   );
@@ -133,7 +133,7 @@ export function InvitePanel({ identity }: { identity: Identity }) {
       {/* Printing shows only the slips, two 90 mm columns on A4, nothing else of the page (so a long
           list does not print as blank pages). The print copy is a direct child of body. */}
       <style>{`
-        .invite-slip { border: 1px dashed #9ca3af; border-radius: 8px; padding: 10px; break-inside: avoid; font-size: 13px; }
+        .invite-slip { border: 1px dashed var(--crease); border-radius: 8px; padding: 10px; break-inside: avoid; font-size: 13px; }
         #invite-print { display: none; }
         @media print {
           @page { size: A4; margin: 10mm; }
@@ -143,8 +143,8 @@ export function InvitePanel({ identity }: { identity: Identity }) {
         }`}</style>
       {issued.length > 0 && createPortal(<div id="invite-print" aria-hidden="true">{slips}</div>, document.body)}
       <h2>{t('invite.title')}</h2>
-      <p style={{ color: '#6b7280', marginTop: 0 }}>{t('invite.help')}</p>
-      <p style={{ color: '#92400e' }}>{t('invite.bulk.when')}</p>
+      <p style={{ color: 'var(--muted)', marginTop: 0 }}>{t('invite.help')}</p>
+      <p style={{ color: 'var(--warn)' }}>{t('invite.bulk.when')}</p>
       <p>
         <button type="button" disabled={busy} onClick={() => void run(() => bulkInvitations(identity), t('invite.bulk.none'))}>{t('invite.bulk')}</button>{' '}
         <button type="button" disabled={busy} onClick={replaceLost}>{t('invite.replace')}</button>
@@ -154,12 +154,12 @@ export function InvitePanel({ identity }: { identity: Identity }) {
         <button type="submit" disabled={busy || !crewName.trim()}>{t('invite.crew.add')}</button>
       </form>
       {note && <p role="status">{note}</p>}
-      {failed && <p role="alert" style={{ color: '#b91c1c' }}>{t('invite.failed')}</p>}
+      {failed && <p role="alert" style={{ color: 'var(--bad)' }}>{t('invite.failed')}</p>}
 
       {issued.length > 0 && (
-        <div style={{ border: '2px solid #b45309', borderRadius: 8, padding: 12, marginTop: 16 }}>
+        <div style={{ border: '2px solid var(--warn)', borderRadius: 8, padding: 12, marginTop: 16 }}>
           <h3 style={{ marginTop: 0 }}>{t('invite.issued.title', { n: issued.length })}</h3>
-          <p role="status" style={{ color: '#92400e', fontWeight: 600 }}>{t('invite.issued.warning')}</p>
+          <p role="status" style={{ color: 'var(--warn)', fontWeight: 600 }}>{t('invite.issued.warning')}</p>
           <button type="button" onClick={() => window.print()}>{t('invite.print')}</button>{' '}
           <button type="button" onClick={download}>{t('invite.download')}</button>{' '}
           <button type="button" onClick={done}>{t('invite.done')}</button>
@@ -168,7 +168,7 @@ export function InvitePanel({ identity }: { identity: Identity }) {
       )}
 
       <h3>{t('invite.list.title')}</h3>
-      {loadFailed && <p role="alert" style={{ color: '#b91c1c' }}>{t('invite.loadFailed')}</p>}
+      {loadFailed && <p role="alert" style={{ color: 'var(--bad)' }}>{t('invite.loadFailed')}</p>}
       {invitations && invitations.length === 0 && <p>{t('invite.list.empty')}</p>}
       {invitations && invitations.length > 0 && <>
         <p>{t('invite.list.summary', { pending: count(['pending']), claimed: count(['claimed']), closed: count(['expired', 'revoked']) })}</p>

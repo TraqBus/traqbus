@@ -146,8 +146,8 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   return (
     <section aria-label={t('routes.title')} style={{ marginTop: 32 }}>
       <h2 ref={heading} tabIndex={-1}>{t('routes.title')}</h2>
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
-      <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
+      <p role="alert" style={{ color: 'var(--bad)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
+      <p role="status" style={{ color: 'var(--ok)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
       {stale && <p><button type="button" onClick={() => void reload()}>{t('routes.reload')}</button> {t('routes.reloadNote')}</p>}
 
       {routes && routes.length === 0 && <p>{t('routes.none')}</p>}
@@ -167,9 +167,9 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
 
       {draft && (
         <form aria-label={t('routes.editor')} onSubmit={e => { e.preventDefault(); void save(); }}
-          style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 16, marginTop: 16 }}>
+          style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 16, marginTop: 16 }}>
           <label>{t('routes.name')} <input value={draft.name} onChange={e => edit({ name: e.target.value })} maxLength={120} required /></label>
-          <p style={{ color: '#6b7280', margin: '8px 0' }}>{t('routes.locationHelp')}</p>
+          <p style={{ color: 'var(--muted)', margin: '8px 0' }}>{t('routes.locationHelp')}</p>
           <ol aria-label={t('routes.stopsInOrder')} style={{ paddingLeft: 18 }}>
             {draft.stops.map((s, i) => (
               <li key={s.id} style={{ margin: '6px 0' }}>
@@ -278,7 +278,7 @@ function Assignments({ identity, route, students }: { identity: Identity; route:
   return (
     <section aria-label={t('assign.region', { name: route.name })} style={{ marginTop: 16 }}>
       <h3>{t('assign.title', { name: route.name, n: count })}</h3>
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em' }}>{show(t, error)}</p>
+      <p role="alert" style={{ color: 'var(--bad)', minHeight: '1.25em' }}>{show(t, error)}</p>
       {loadFailed ? <p><button type="button" onClick={() => { setError(null); setAttempt(a => a + 1); }}>{t('action.retry')}</button></p> : !assigned ? <p>{t('status.loading')}</p> : students.length === 0 ? <p>{t('assign.noStudents')}</p> : (
         <>
           <p>

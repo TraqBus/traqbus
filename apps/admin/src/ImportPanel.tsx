@@ -66,25 +66,25 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
   return (
     <section aria-label={t('import.title')} style={{ marginTop: 32 }}>
       <h2>{t('import.title')}</h2>
-      <p style={{ color: '#6b7280', marginTop: 0 }}>
+      <p style={{ color: 'var(--muted)', marginTop: 0 }}>
         {t('import.help')} <a href={templateHref} download="traqbus-students.csv">{t('import.template')}</a>
       </p>
       <label>{t('import.file')} <input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => void choose(e.target.files?.[0])} /></label>
       {busy && <p role="status">{t('import.checking')}</p>}
       {message && <p role="status" style={{ fontWeight: 600 }}>{show(t, message)}</p>}
-      {fileError && <p role="alert" style={{ color: '#b91c1c' }}>{fileError}</p>}
+      {fileError && <p role="alert" style={{ color: 'var(--bad)' }}>{fileError}</p>}
       {report && !report.fileError && (
         <div>
-          {report.keyType === 'class_roll' && <p style={{ color: '#92400e' }}>{t('import.classRollWarning')}</p>}
+          {report.keyType === 'class_roll' && <p style={{ color: 'var(--warn)' }}>{t('import.classRollWarning')}</p>}
           <p>
             <strong>{csv?.name}</strong>: {t('import.summary', { create: s!.create, update: s!.update, unchanged: s!.unchanged })}
-            {s!.error > 0 && <> <span style={{ color: '#b91c1c', fontWeight: 700 }}>{t('import.withProblems', { n: s!.error })}</span></>}
-            {report.phonesRemoved > 0 && <> <strong style={{ color: '#92400e' }}>{t(report.phonesRemoved === 1 ? 'import.phonesRemoved.one' : 'import.phonesRemoved.many', { n: report.phonesRemoved })}</strong></>}
+            {s!.error > 0 && <> <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{t('import.withProblems', { n: s!.error })}</span></>}
+            {report.phonesRemoved > 0 && <> <strong style={{ color: 'var(--warn)' }}>{t(report.phonesRemoved === 1 ? 'import.phonesRemoved.one' : 'import.phonesRemoved.many', { n: report.phonesRemoved })}</strong></>}
             {report.notInFile > 0 && <> {t(report.notInFile === 1 ? 'import.notInFile.one' : 'import.notInFile.many', { n: report.notInFile })}</>}
           </p>
           {problems.length > 0 && (
             <>
-              <h3 style={{ fontSize: 16, color: '#b91c1c' }}>{t('import.fixRows')}</h3>
+              <h3 style={{ fontSize: 16, color: 'var(--bad)' }}>{t('import.fixRows')}</h3>
               <table><thead><tr><th>{t('import.line')}</th><th>{t('import.student')}</th><th>{t('import.problem')}</th></tr></thead><tbody>
                 {problems.slice(0, 200).map(r => <tr key={r.line}><td>{r.line}</td><td>{r.roll || t('import.empty')} {studentName(r)}</td><td>{say(r, 'errors').join(' ')}</td></tr>)}
               </tbody></table>

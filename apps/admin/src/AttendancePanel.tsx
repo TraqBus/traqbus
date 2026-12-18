@@ -24,7 +24,7 @@ export function AttendancePanel({ identity, tripId, label }: { identity: Identit
 
   return (
     <section aria-label={t('attendance.region', { trip: label })}>
-      <p role="alert" style={{ color: '#b91c1c', margin: 0 }}>{show(t, error)}</p>
+      <p role="alert" style={{ color: 'var(--bad)', margin: 0 }}>{show(t, error)}</p>
       <p role="status" style={{ margin: '4px 0' }}>
         {rows ? t('attendance.summary', { boarded: count('boarded'), dropped: count('dropped'), none: count(null) }) : !error && t('status.loading')}{' '}
         <button type="button" onClick={() => setAttempt(a => a + 1)}>{t('board.refresh')}</button>
