@@ -35,8 +35,8 @@ const en = {
   'attendance.dropped': 'Got off the bus at {time}.',
   'attendance.absent': 'Marked absent for this trip by the bus crew.',
 
-  'age.seconds': 'Updated {n}s ago',
-  'age.minutes': 'Updated {n}m ago',
+  'age.seconds': 'Last updated {n}s ago',
+  'age.minutes': 'Last updated {n} min ago',
 
   'error.signIn': 'Please sign in again.',
   'error.generic': 'Something went wrong ({status}).',
@@ -56,7 +56,6 @@ const en = {
   'trip.cancelledBody': 'The school has cancelled this trip. Please call the school office if you need help.',
   'trip.late': 'Running about {n} min late',
   'trip.lateReported': 'Reported at {time}. The bus may make up time.',
-  'trip.lastPosition': 'Last position received {n}s ago.',
   'trip.busLocation': 'Bus location. {status}',
   'map.label': "Map showing your child's bus",
   'source.device': 'Source: bus GPS unit',
@@ -88,6 +87,14 @@ const en = {
   'push.crewChanged': 'New driver or attendant for this trip',
   'push.crewChangedToo': 'The driver or attendant has changed too.',
   'push.changedBody': 'Tap to see the trip.',
+  'push.signalLost': 'Bus location not updating',
+  'push.signalLostBody': 'The app shows the last known position and estimate. The school has been told.',
+  'cancel.reasonBody': 'Reason: {reason}. Please call the school office if you need help.',
+  'reason.weather': 'bad weather',
+  'reason.breakdown': 'bus breakdown',
+  'reason.school_closed': 'school closed',
+  'reason.other': 'other',
+  'stop.last': 'Last estimate: about {n} min to {stop}. It may be out of date.',
   'lang.ask': 'Which language do you prefer? You can change it any time.',
 
   'children.title': 'Your children',
@@ -152,8 +159,8 @@ const hi: Record<Key, string> = {
   'attendance.dropped': 'बस से उतरने का समय: {time}।',
   'attendance.absent': 'बस स्टाफ़ ने इस यात्रा के लिए अनुपस्थित दर्ज किया है।',
 
-  'age.seconds': '{n} सेकंड पहले अपडेट हुआ',
-  'age.minutes': '{n} मिनट पहले अपडेट हुआ',
+  'age.seconds': 'आख़िरी अपडेट {n} सेकंड पहले',
+  'age.minutes': 'आख़िरी अपडेट {n} मिनट पहले',
 
   'error.signIn': 'कृपया फिर से साइन इन करें।',
   'error.generic': 'कुछ गड़बड़ हुई ({status})।',
@@ -173,7 +180,6 @@ const hi: Record<Key, string> = {
   'trip.cancelledBody': 'स्कूल ने यह यात्रा रद्द कर दी है। मदद के लिए स्कूल ऑफ़िस को फ़ोन करें।',
   'trip.late': 'करीब {n} मिनट देर से',
   'trip.lateReported': '{time} पर बताया गया। बस समय की भरपाई कर सकती है।',
-  'trip.lastPosition': 'आख़िरी लोकेशन {n} सेकंड पहले मिली।',
   'trip.busLocation': 'बस की लोकेशन। {status}',
   'map.label': 'आपके बच्चे की बस दिखाता नक्शा',
   'source.device': 'स्रोत: बस का GPS यंत्र',
@@ -205,6 +211,14 @@ const hi: Record<Key, string> = {
   'push.crewChanged': 'इस यात्रा के लिए नए ड्राइवर या सहायक',
   'push.crewChangedToo': 'ड्राइवर या सहायक भी बदले गए हैं।',
   'push.changedBody': 'यात्रा देखने के लिए टैप करें।',
+  'push.signalLost': 'बस की लोकेशन अपडेट नहीं हो रही',
+  'push.signalLostBody': 'ऐप आख़िरी मिली लोकेशन और अनुमान दिखा रहा है। स्कूल को बता दिया गया है।',
+  'cancel.reasonBody': 'कारण: {reason}। मदद के लिए स्कूल ऑफ़िस को फ़ोन करें।',
+  'reason.weather': 'ख़राब मौसम',
+  'reason.breakdown': 'बस ख़राब',
+  'reason.school_closed': 'स्कूल बंद',
+  'reason.other': 'अन्य',
+  'stop.last': 'आख़िरी अनुमान: {stop} तक करीब {n} मिनट। यह पुराना हो सकता है।',
   'lang.ask': 'आप कौन-सी भाषा पसंद करेंगे? आप इसे कभी भी बदल सकते हैं।',
 
   'children.title': 'आपके बच्चे',
@@ -269,5 +283,8 @@ export function pickLang(preferred: readonly (string | null | undefined)[]): Lan
 }
 
 export const isLang = (v: unknown): v is Lang => v === 'en' || v === 'hi';
+// Cancel reasons a parent may see (ADR 0015); the school's free text never reaches them.
+export type ReasonCode = 'weather' | 'breakdown' | 'school_closed' | 'other';
+export const isReasonCode = (v: unknown): v is ReasonCode => v === 'weather' || v === 'breakdown' || v === 'school_closed' || v === 'other';
 // Times and dates in the reader's language, Indian conventions.
 export const locale = (lang: Lang) => (lang === 'hi' ? 'hi-IN' : 'en-IN');

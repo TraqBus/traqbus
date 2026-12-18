@@ -122,7 +122,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   const trip = '/' + tripId;
   // A published but unstarted trip reads scheduled/unavailable with no location.
   assert.deepEqual(await call('guardian-a2', trip + '/students/student-a', 200, undefined, 'GET'),
-    { status: 'scheduled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
+    { status: 'scheduled', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null, cancelReason: null });
   await call('crew-b', trip + '/start', 404, undefined, 'POST', 'school-b');
   await call('unassigned-crew-a', trip + '/start', 404);
   const { captureSession } = await call('crew-a', trip + '/start', 200);
@@ -182,13 +182,13 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('crew-a', trip + '/start', 409);
   await call('crew-a', trip + '/end', 409, { ...end, finalSequence: 3 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, sequence: 3 });
-  assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', freshness: 'completed', latest: null, stop: null, eta: null, attendance: null, delay: null });
+  assert.deepEqual(await call('guardian-a2', view, 200, undefined, 'GET'), { status: 'completed', freshness: 'completed', latest: null, stop: null, eta: null, attendance: null, delay: null, cancelReason: null });
   const next = await call('dispatcher-a', '', 201, { ...plan, tripId: randomUUID() });
   const active = '/' + next.tripId;
   const nextSession = (await call('crew-a', active + '/start', 200)).captureSession;
   // An active trip with no fix yet is unavailable, not stale.
   const pending = await call('guardian-a2', active + '/students/student-a', 200, undefined, 'GET');
-  assert.deepEqual(pending, { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null });
+  assert.deepEqual(pending, { status: 'active', freshness: 'unavailable', latest: null, stop: null, eta: null, attendance: null, delay: null, cancelReason: null });
   await setup.query("UPDATE school_members SET revoked_at = now(), revoked_by = 'operator:test', revoke_reason = 'test' WHERE school_id = 'school-a' AND user_id = 'crew-a' AND role = 'crew'");
   await call('crew-a', active + '/fixes', 404, { ...fix, captureSession: nextSession });
   await call('crew-a', active + '/end', 404, { captureSession: nextSession, finalSequence: 0 });

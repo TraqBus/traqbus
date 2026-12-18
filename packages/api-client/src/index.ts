@@ -2,7 +2,7 @@
 // Identity is pluggable: an AuthAdapter turns a session into request headers. Swapping the
 // identity provider (Clerk today; Zitadel, Keycloak or Better Auth later) means writing one
 // new adapter. Nothing else changes.
-import type { Lang } from '../../i18n/src/index.ts';
+import type { Lang, ReasonCode } from '../../i18n/src/index.ts';
 import type { ChainReport, ComplianceProfile, MonthlyReport, SchoolProfiles, VahanRecord, VehicleProfile } from './compliance.ts';
 export type Role = 'dispatcher' | 'crew' | 'guardian';
 export type Session = { school: string; user: string; role: Role };
@@ -14,12 +14,15 @@ export type Student = { studentId: string; rosterNumber: string };
 // Trip exceptions (ADR 0015). A delay is advisory and shown while the trip is scheduled or active;
 // the note is for the school (guardians never get it).
 export type TripDelay = { minutes: number; reportedAt: string; note?: string | null };
-// crewId, vehicleId, registration and locationSource: dispatchers and crew only; cancelReason: dispatchers only.
+// crewId, vehicleId, registration and locationSource: dispatchers and crew only; cancelReason, cancelReasonCode
+// and signalLost (a silent crew phone, the location is not updating): dispatchers only.
 export type TripRow = { tripId: string; status: TripStatus; studentIds: string[]; delay?: TripDelay | null;
   crewId?: string; vehicleId?: string | null; registration?: string | null; locationSource?: LocationSource; cancelReason?: string | null;
+  cancelReasonCode?: ReasonCode | null; signalLost?: boolean;
   studentCount?: number | null; routeName?: string | null; crewName?: string | null; vehicleRegistration?: string | null;
   plannedStart?: string | null };
-export type CancelResult = { tripId: string; status: 'cancelled'; reason: string; cancelledAt: string };
+export type CancelResult = { tripId: string; status: 'cancelled'; reason: string; reasonCode: ReasonCode | null; cancelledAt: string };
+export type OfficeEndResult = { tripId: string; status: 'completed'; reason: string; endedAt: string; finalSequence: number };
 export type DelayResult = { tripId: string; status: TripStatus; delay: TripDelay | null };
 export type Reassignment = { crewId?: string; vehicleId?: string | null; locationSource?: LocationSource };
 export type ReassignResult = { tripId: string; status: TripStatus; crewId: string; vehicleId: string | null; registration: string | null;
@@ -40,9 +43,11 @@ export type StopRef = { id: string; name: string };
 export type StopEta = { etaSeconds: number; basis: 'route' | 'direct' };
 // stop and eta: the child's stop on the trip's route and the server's estimate (ADR 0010).
 // attendance: the child's latest boarding mark on this trip (ADR 0012); null when unmarked.
+// eta while stale is the last estimate, to be shown with the position's age.
+// cancelReason: the reason the school picked from the fixed list, for a cancelled trip (ADR 0015).
 export type AttendanceState = 'boarded' | 'dropped' | 'absent';
 export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null; stop?: StopRef | null; eta?: StopEta | null;
-  attendance?: { state: AttendanceState; at: number } | null; delay?: TripDelay | null };
+  attendance?: { state: AttendanceState; at: number } | null; delay?: TripDelay | null; cancelReason?: ReasonCode | null };
 export type MarkKind = AttendanceState | 'cleared';
 export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState | null; at: number | null };
 // A report message as a code (packages/i18n/src/roster.ts); the English strings carry the same text.
@@ -160,7 +165,10 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
       json<EndResult>(s, `${trip(tripId)}/end`, 'POST', { captureSession, finalSequence }),
     // Trip exceptions (ADR 0015). Cancel and reassign: dispatcher, scheduled trips only (409 otherwise).
     // Delay: dispatcher or the trip's crew, 5 to 120 minutes, while scheduled or active.
-    cancelTrip: (s: Session, tripId: string, reason: string) => json<CancelResult>(s, `${trip(tripId)}/cancel`, 'POST', { reason }),
+    // endTripByOffice: dispatcher, active trips only, for example when the crew phone died.
+    cancelTrip: (s: Session, tripId: string, reason: string, reasonCode?: ReasonCode) =>
+      json<CancelResult>(s, `${trip(tripId)}/cancel`, 'POST', { reason, ...(reasonCode ? { reasonCode } : {}) }),
+    endTripByOffice: (s: Session, tripId: string, reason: string) => json<OfficeEndResult>(s, `${trip(tripId)}/office-end`, 'POST', { reason }),
     reportDelay: (s: Session, tripId: string, minutes: number, note?: string) =>
       json<DelayResult>(s, `${trip(tripId)}/delay`, 'POST', { minutes, ...(note ? { note } : {}) }),
     reassignTrip: (s: Session, tripId: string, change: Reassignment) => json<ReassignResult>(s, `${trip(tripId)}/reassign`, 'POST', change),
