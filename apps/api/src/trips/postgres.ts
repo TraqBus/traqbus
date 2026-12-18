@@ -222,8 +222,8 @@ export function postgresTrips(pool: Pool) {
           if (route.rowCount !== 1) throw new TripProblem(422, 'Route is unavailable');
         }
         const { rowCount } = await client.query(
-          'INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id, planned_start) SELECT school_id, $2, user_id, $4, $5, $6, $7, $8::time FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
-          [actor.schoolId, tripId, crewId, serviceDate, locationSource, vehicleId, routeId, plannedStart],
+          'INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id, planned_start, published_by) SELECT school_id, $2, user_id, $4, $5, $6, $7, $8::time, $9 FROM school_members WHERE school_id = $1 AND user_id = $3 AND role = \'crew\' AND revoked_at IS NULL ON CONFLICT (school_id, id) DO NOTHING',
+          [actor.schoolId, tripId, crewId, serviceDate, locationSource, vehicleId, routeId, plannedStart, actor.userId],
         );
         if (rowCount !== 1) {
           const { rows } = await client.query<{ crew_id: string; service_date: string; status: Status; students: string[]; location_source: LocationSource; vehicle_id: string | null; route_id: string | null; planned_start: string | null }>(
@@ -299,10 +299,10 @@ export function postgresTrips(pool: Pool) {
               }
               const id = randomUUID();
               const inserted = await client.query(
-                `INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id, planned_start, repeated_from)
-                 SELECT school_id, $3, crew_id, $4::date, location_source, vehicle_id, route_id, planned_start, id
+                `INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id, planned_start, repeated_from, published_by)
+                 SELECT school_id, $3, crew_id, $4::date, location_source, vehicle_id, route_id, planned_start, id, $5
                    FROM trips WHERE school_id = $1 AND id = $2
-                 ON CONFLICT DO NOTHING`, [actor.schoolId, trip.id, id, serviceDate]);
+                 ON CONFLICT DO NOTHING`, [actor.schoolId, trip.id, id, serviceDate, actor.userId]);
               if (inserted.rowCount !== 1) { skipped.push({ tripId: trip.id, reason: 'alreadyRepeated' }); continue; }
               await client.query(
                 `INSERT INTO trip_students (school_id, trip_id, student_id)

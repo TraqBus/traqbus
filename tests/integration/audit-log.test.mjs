@@ -42,9 +42,12 @@ test('trip audit log: every lifecycle event is chained per school, append only, 
   await pool.query(`UPDATE trips SET status = 'completed', final_sequence = 0 WHERE school_id = 's1' AND id = $1`, [TRIP]);
   await pool.query(`INSERT INTO trips (school_id, id, crew_id, service_date) VALUES ('s2', gen_random_uuid(), 'crew2', current_date)`);
 
-  const { rows } = await setup.query(`SELECT seq::int, kind, trip_id, event FROM trip_audit_log WHERE school_id = 's1' ORDER BY seq`);
+  const { rows: [added] } = await setup.query(`SELECT seq::int, kind, trip_id, event FROM trip_audit_log WHERE school_id = 's1' AND seq = 1`);
+  assert.deepEqual([added.kind, added.trip_id, added.event], ['device.add', null, { deviceId: IMEI, vehicleId: 'bus1', deviceKind: 'ais140', activated: true }], 'tracker changes are chained too');
+  const { rows } = await setup.query(`SELECT seq::int - 1 AS seq, kind, trip_id, event FROM trip_audit_log WHERE school_id = 's1' AND seq > 1 ORDER BY seq`);
   assert.deepEqual(rows.map(r => [r.seq, r.kind]), [[1, 'trip.publish'], [2, 'trip.start'], [3, 'attendance'], [4, 'panic.open'],
     [5, 'panic.acknowledge'], [6, 'panic.resolve'], [7, 'trip.end']]);
+  assert.deepEqual([rows[0].event.publishedBy, rows[0].event.plannedStart, rows[0].event.repeatedFrom], [null, null, null], 'publish names its publisher, time and source when set');
   assert.ok(rows.every(r => r.trip_id === TRIP), 'the panic is tied to the trip running on the bus');
   assert.deepEqual([rows[2].event.studentId, rows[2].event.mark, rows[2].event.recordedBy], ['kid', 'boarded', 'crew']);
   assert.deepEqual([rows[5].event.by, rows[5].event.resolution], ['disp', 'test']);
@@ -58,7 +61,7 @@ test('trip audit log: every lifecycle event is chained per school, append only, 
     return { status: res.status, body: await res.json() };
   };
   let result = await verify('disp', 's1', 'dispatcher');
-  assert.deepEqual([result.status, result.body.ok, result.body.checked, result.body.head.seq, result.body.firstBroken], [200, true, 7, 7, null]);
+  assert.deepEqual([result.status, result.body.ok, result.body.checked, result.body.head.seq, result.body.firstBroken], [200, true, 8, 8, null]);
   assert.equal((await verify('crew', 's1', 'crew')).status, 403);
   assert.equal((await verify('disp2', 's2', 'dispatcher')).body.checked, 1);
 
@@ -69,7 +72,7 @@ test('trip audit log: every lifecycle event is chained per school, append only, 
   const exported = await download('disp', 'dispatcher');
   assert.equal(exported.status, 200);
   const lines = (await exported.text()).trimEnd().split('\n');
-  assert.equal((await verifyExport(lines)).checked, 7);
+  assert.equal((await verifyExport(lines)).checked, 8);
   await assert.rejects(verifyExport(lines.slice(0, -1)), /Incomplete/);
 
   // Only source-table triggers may append under the runtime role.
@@ -82,13 +85,13 @@ test('trip audit log: every lifecycle event is chained per school, append only, 
   await assert.rejects(setup.query(`UPDATE trip_audit_log SET kind = 'trip.end' WHERE school_id = 's1' AND seq = 1`), /append only/);
   await assert.rejects(setup.query(`DELETE FROM trip_audit_log WHERE school_id = 's1'`), /append only/);
   await assert.rejects(setup.query('TRUNCATE trip_audit_log'), /append only/);
-  assert.equal((await verifyChain(pool, 's1')).checked, 7);
+  assert.equal((await verifyChain(pool, 's1')).checked, 8);
 
   // Concurrent writers still make one unbroken chain.
   await Promise.all(Array.from({ length: 20 }, () => pool.query(
     `INSERT INTO trips (school_id, id, crew_id, service_date) VALUES ('s1', $1, 'crew', current_date)`, [randomUUID()])));
   result = await verifyChain(pool, 's1', 7);
-  assert.deepEqual([result.ok, result.checked, result.head.seq], [true, 27, 27], 'checked across pages of 7');
+  assert.deepEqual([result.ok, result.checked, result.head.seq], [true, 28, 28], 'checked across pages of 7');
 
   // Tampering, simulated by an owner who switches the guard trigger off: the first broken link is found.
   const all = (await setup.query(`SELECT school_id, seq, kind, trip_id::text, recorded_at, event, canonical, prev_hash, hash

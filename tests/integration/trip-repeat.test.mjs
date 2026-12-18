@@ -87,6 +87,9 @@ test('repeat: copies the last day once, skips cancelled, removed crew and archiv
   assert.deepEqual([a.status, b.status], [200, 200]);
   assert.equal(a.body.created + b.body.created, 2);
   assert.equal(a.body.fromDate, MON);
+  const logged = (await w.setup.query(`SELECT event FROM trip_audit_log WHERE kind = 'trip.publish' AND event->>'repeatedFrom' IS NOT NULL`)).rows;
+  assert.equal(logged.length, 2, 'the audit log says which trip each copy came from');
+  assert.ok(logged.every(r => r.event.publishedBy === 'disp'), 'and who copied it');
   const reasons = Object.fromEntries(a.body.skipped.filter(s => s.reason !== 'alreadyRepeated').map(s => [s.tripId, s.reason]));
   assert.deepEqual(reasons, { [gone]: 'crewUnavailable', [old]: 'routeArchived', [unplugged]: 'noActiveDevice' });
 
