@@ -208,11 +208,17 @@ paths:
                       required:
                       - studentId
                       - rosterNumber
+                      - name
+                      - class
                       properties:
                         studentId:
                           type: string
                         rosterNumber:
                           type: string
+                        name:
+                          $ref: '#/components/schemas/StudentName'
+                        class:
+                          $ref: '#/components/schemas/StudentClass'
                   truncated:
                     type: boolean
                     description: Present and true only when a dispatcher's school has more than 5000 students.
@@ -1178,7 +1184,8 @@ paths:
         without a class column). Optional
         route and stop pairs (route, stop, route 2, stop 2) naming existing routes and stops, and up to two
         phone columns (phone, mobile, parent phone, guardian phone 2); a number that is not an Indian mobile is
-        skipped with a warning. Route and stop names match ignoring case and punctuation. Students are matched by key,
+        skipped with a warning. Optional name (student name, naam) and class (a class-section column, or the
+        class and section columns joined as "6-A"); a blank cell keeps the stored value (ADR 0017). Route and stop names match ignoring case and punctuation. Students are matched by key,
         added with an opaque id, and never deleted. With apply false nothing is written. With apply true the
         file is planned again against the current roster and applied in one transaction only if no row
         has an error and the plan still matches the preview (planHash). A blank or unusable phone cell keeps
@@ -2013,10 +2020,12 @@ components:
           type: array
           items:
             type: object
-            required: [line, roll, action, errors, warnings, changes]
+            required: [line, roll, name, class, action, errors, warnings, changes]
             properties:
               line: { type: integer, description: Line number in the file (the header is line 1). }
               roll: { type: string, description: "The student's key: admission number, or class-section-roll." }
+              name: { type: string, nullable: true, description: The name this row sets; null when blank (the stored name stays). }
+              class: { type: string, nullable: true, description: The class this row sets; null when blank. }
               action: { type: string, enum: [create, update, unchanged, error] }
               errors: { type: array, items: { type: string } }
               warnings: { type: array, items: { type: string }, description: Skipped values; the row still imports. }
@@ -2036,16 +2045,28 @@ components:
       properties:
         code: { type: string, example: noRoute }
         vars: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }] }, example: { route: Morning } }
+    StudentName:
+      type: string
+      nullable: true
+      maxLength: 100
+      description: The student's name from the school roster (ADR 0017). Only for the school office, the trip's crew and the student's own guardians. Null when the school gave none; show the roll number.
+    StudentClass:
+      type: string
+      nullable: true
+      maxLength: 20
+      description: The student's class, such as 6-A. Null when the school gave none.
     AttendanceState:
       type: [string, 'null']
       enum: [boarded, dropped, absent, null]
       description: Null when unmarked.
     AttendanceRow:
       type: object
-      required: [studentId, rosterNumber, state, at]
+      required: [studentId, rosterNumber, name, class, state, at]
       properties:
         studentId: { $ref: '#/components/schemas/Identifier' }
         rosterNumber: { type: string }
+        name: { $ref: '#/components/schemas/StudentName' }
+        class: { $ref: '#/components/schemas/StudentClass' }
         state: { $ref: '#/components/schemas/AttendanceState' }
         at: { type: [integer, 'null'], description: 'When the current mark was tapped, epoch ms.' }
     FleetDevice:

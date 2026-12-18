@@ -1,5 +1,5 @@
 import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 import { listAssignments, listCrew, listRoster, listTrips, publishTrip, repeatTrips, type CrewMember, type Identity, type RepeatResult, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
@@ -12,6 +12,7 @@ import { InvitePanel } from './InvitePanel.tsx';
 import { PeoplePanel } from './PeoplePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
 import { TripActions } from './TripActions.tsx';
+import { AttendancePanel } from './AttendancePanel.tsx';
 import { CompliancePanel } from './CompliancePanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
@@ -72,6 +73,7 @@ export function App() {
   const [repeating, setRepeating] = useState(false);
   const [pendingCopy, setPendingCopy] = useState<RepeatResult | null>(null);
   const [copyFrom, setCopyFrom] = useState(''); // empty: the last school day with trips
+  const [attendanceFor, setAttendanceFor] = useState<string | null>(null);
   const repeatSeq = useRef(0);
   const [crewId, setCrewId] = useState(import.meta.env.DEV ? 'crew-a' : '');
   const [studentIds, setStudentIds] = useState(import.meta.env.DEV ? 'student-a' : '');
@@ -321,17 +323,22 @@ export function App() {
             <caption style={{ textAlign: 'left' }}>{t('board.caption')}</caption>
             <thead><tr><th>{t('board.time')}</th><th>{t('board.trip')}</th><th>{t('publish.crew')}</th><th>{t('board.bus')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th><th>{t('actions.col')}</th></tr></thead>
             <tbody>
-              {trips.map(trip => (
-                <tr key={trip.tripId}>
+              {trips.map(trip => { const label = trip.routeName ?? trip.tripId.slice(0, 8); const open = attendanceFor === trip.tripId; return (
+                <Fragment key={trip.tripId}>
+                <tr>
                   <td>{trip.plannedStart ?? '-'}</td>
                   <td>{trip.routeName ? <>{trip.routeName} <small className="muted">{trip.tripId.slice(0, 8)}</small></> : trip.tripId.slice(0, 8)}</td>
                   <td>{trip.crewName ?? '-'}</td>
                   <td>{trip.vehicleRegistration ?? t('board.phone')}</td>
                   <td><span className={'badge ' + STATUS_TONE[trip.status]}>{t(STATUS_LABEL[trip.status])}</span></td>
-                  <td>{trip.studentCount ?? trip.studentIds.length}</td>
+                  <td>{trip.studentCount ?? trip.studentIds.length}{' '}
+                    <button type="button" aria-expanded={open} aria-controls={open ? 'attendance-' + trip.tripId : undefined} aria-label={t(open ? 'attendance.hideFor' : 'attendance.showFor', { trip: label })}
+                      onClick={() => setAttendanceFor(open ? null : trip.tripId)}>{t(open ? 'attendance.hide' : 'attendance.show')}</button></td>
                   <td><TripActions identity={identity} trip={trip} crew={crew} serviceDate={serviceDate} onChanged={loadBoard} /></td>
                 </tr>
-              ))}
+                {open && <tr id={'attendance-' + trip.tripId}><td colSpan={7}><AttendancePanel identity={identity} tripId={trip.tripId} label={label} /></td></tr>}
+                </Fragment>
+              ); })}
             </tbody>
           </table>
         )}

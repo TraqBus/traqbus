@@ -54,10 +54,16 @@ const CLASS = new Set(['class', 'grade', 'std', 'standard']);
 const SECTION = new Set(['section', 'sec', 'division', 'div']);
 const routeCol = (h: string) => h.match(/^route(?: (\d))?$/);
 const stopCol = (h: string) => h.match(/^stop(?: (\d))?$/);
+// Name and class are shown to the office, the crew and the child's own guardians (ADR 0017).
+const NAME = new Set(['name', 'student name', 'student', 'full name', 'naam', 'child name']);
+const CLASS_SECTION = new Set(['class section', 'class and section', 'class sec']);
+export const MAX_NAME = 100, MAX_CLASS = 20;
 const phoneCol = (h: string) => /^(?:guardian|parent|mother|father)? ?(?:phone|mobile)(?: \d)?$/.test(h);
 
 export type Columns = { key: { admission: number } | { roll: number; cls: number | null; section: number | null };
-  pairs: { route: number; stop: number }[]; phones: number[] };
+  pairs: { route: number; stop: number }[]; phones: number[];
+  // class: one class-section column, or the class and section columns joined ("6-A").
+  name: number | null; cls: { both: number } | { cls: number | null; section: number | null } };
 
 export function readHeader(header: string[]): Columns | RosterNote {
   if (header.length > MAX_COLUMNS) return note('tooManyColumns', { max: MAX_COLUMNS });
@@ -81,7 +87,8 @@ export function readHeader(header: string[]): Columns | RosterNote {
   if (orphan >= 0) return note('routeColumnMissing', { column: header[orphan].trim() });
   const phones = h.flatMap((x, i) => (phoneCol(x) ? [i] : []));
   if (phones.length > MAX_PHONES) return note('tooManyPhoneColumns', { max: MAX_PHONES });
-  return { key: studentKey, pairs, phones };
+  const both = at(CLASS_SECTION);
+  return { key: studentKey, pairs, phones, name: at(NAME), cls: both !== null ? { both } : { cls: at(CLASS), section: at(SECTION) } };
 }
 
 export type KeyType = 'admission' | 'class_roll' | 'roll';
@@ -93,19 +100,21 @@ export type Existing = {
   routes: Map<string, { id: string; stops: Map<string, string> } | 'ambiguous'>; // lower name -> route
   stops: Map<string, string>; // `${studentId}|${routeId}` -> stop id
   phones: Map<string, Set<string>>; // student id -> contact phones
+  details: Map<string, { name: string | null; class: string | null }>; // student id -> name and class
 };
 
 export type RowAction = 'create' | 'update' | 'unchanged' | 'error';
 // roll: the student's key in Traqbus (admission number, or class-section-roll).
 // errors, warnings and changes are English; notes holds the same messages as codes, in order.
-export type RowReport = { line: number; roll: string; action: RowAction; errors: string[]; warnings: string[]; changes: string[];
+// name and class: the values the row sets, or null where the cell is blank (the stored value stays).
+export type RowReport = { line: number; roll: string; name: string | null; class: string | null; action: RowAction; errors: string[]; warnings: string[]; changes: string[];
   notes: { errors: RosterNote[]; warnings: RosterNote[]; changes: RosterNote[] } };
 type Kind = 'errors' | 'warnings' | 'changes';
 const add = (r: RowReport, kind: Kind, n: RosterNote, first = false) => {
   const text = rosterText(n, 'en');
   if (first) { r[kind].unshift(text); r.notes[kind].unshift(n); } else { r[kind].push(text); r.notes[kind].push(n); }
 };
-export type PlannedRow = { roll: string; studentId: string | null; stops: { routeId: string; stopId: string }[]; phones: string[] | null };
+export type PlannedRow = { roll: string; studentId: string | null; name: string | null; cls: string | null; stops: { routeId: string; stopId: string }[]; phones: string[] | null };
 export type Plan = { rows: RowReport[]; apply: PlannedRow[]; summary: Record<RowAction, number>; notInFile: number; phonesRemoved: number;
   keyType?: KeyType; fileError?: string; fileErrorNote?: RosterNote };
 
@@ -145,7 +154,10 @@ export function planImport(text: string, existing: Existing): Plan {
     const cell = (c: number) => (table[i][c] ?? '').trim();
     const sk = studentKeyOf(table[i]);
     const roll = 'key' in sk ? sk.key : '';
-    const report: RowReport = { line: i + 1, roll, action: 'unchanged', errors: [], warnings: [], changes: [],
+    const c = cols.cls;
+    const name = cols.name === null ? '' : cell(cols.name);
+    const cls = 'both' in c ? cell(c.both) : [c.cls, c.section].map(x => (x === null ? '' : cell(x))).filter(Boolean).join('-');
+    const report: RowReport = { line: i + 1, roll, name: name || null, class: cls || null, action: 'unchanged', errors: [], warnings: [], changes: [],
       notes: { errors: [], warnings: [], changes: [] } };
     rows.push(report);
     if ('error' in sk) { add(report, 'errors', sk.error); report.action = 'error'; continue; }
@@ -154,6 +166,12 @@ export function planImport(text: string, existing: Existing): Plan {
     if (/^[=+\-@\t\r]/.test(roll)) add(report, 'errors', note('formulaStart'));
     if ((seen.get(roll) ?? 0) > 1) add(report, 'errors', note('admission' in k ? 'duplicateAdmission' : 'duplicateClassRoll'));
     const studentId = existing.students.get(roll) ?? null;
+    if (name.length > MAX_NAME) add(report, 'errors', note('nameTooLong', { max: MAX_NAME }));
+    if (cls.length > MAX_CLASS) add(report, 'errors', note('classTooLong', { max: MAX_CLASS }));
+    if ([name, cls].some(v => /^[=+\-@\t\r]/.test(v))) add(report, 'errors', note('formulaStartText'));
+    const before = studentId ? existing.details.get(studentId) : undefined;
+    if (name && name !== before?.name) add(report, 'changes', note('name', { name }));
+    if (cls && cls !== before?.class) add(report, 'changes', note('class', { class: cls }));
 
     const stops: PlannedRow['stops'] = [];
     for (const pair of cols.pairs) {
@@ -197,7 +215,7 @@ export function planImport(text: string, existing: Existing): Plan {
     if (report.errors.length) { report.action = 'error'; report.changes = []; report.notes.changes = []; continue; }
     report.action = !studentId ? 'create' : report.changes.length ? 'update' : 'unchanged';
     if (!studentId) add(report, 'changes', note('newStudent'), true);
-    apply.push({ roll, studentId, stops, phones });
+    apply.push({ roll, studentId, name: name || null, cls: cls || null, stops, phones });
   }
   const summary = { ...empty };
   for (const r of rows) summary[r.action]++;

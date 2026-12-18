@@ -33,8 +33,8 @@ offer manual or QR boarding (ROADMAP.md). Face and RFID come later and must fit 
   ahead of the server clock is capped to it, so a fast phone clock does not lose marks. Order is
   by device clock, so one crew member marking from two devices with skewed clocks can reorder
   their marks; the pilot uses one device per trip.
-- **Identity on the crew screen.** Roll number only. Traqbus stores no names, so the crew
-  matches roll numbers against the school's list, or scans a QR card.
+- **Identity on the crew screen.** Name and class when the school's roster gives them (ADR
+  0017), else the roll number; or the crew scans a QR card.
 - **QR cards.** The admin app prints a card per student: roll number and a QR holding
   `TQB1:<studentId>` (opaque id, no name, no school). The crew phone scans it in an explicit mode:
   GETTING ON (green, one buzz) marks boarded, GETTING OFF (blue, two buzzes) marks dropped off.

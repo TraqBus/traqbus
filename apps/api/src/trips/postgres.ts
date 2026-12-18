@@ -30,6 +30,8 @@ const STALE_AFTER_MS = 30_000;
 // A fix captured within this long clears the silent-phone flag (generous for phone clock skew).
 const RECOVERED_CAPTURE_AGE_MS = 120_000;
 type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
+// name and class (ADR 0017) go only to the office and to the child's own guardians.
+type Student = { studentId: string; rosterNumber: string; name: string | null; class: string | null };
 function freshnessOf(status: Status, ageMs: number | null): Freshness {
   if (status === 'completed') return 'completed';
   if (status !== 'active' || ageMs === null) return 'unavailable';
@@ -181,8 +183,8 @@ export function postgresTrips(pool: Pool) {
     },
     async listStudentsForSchool(actor: SchoolActor) {
       requireRole(actor, 'dispatcher');
-      const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(
-        'SELECT id AS "studentId", roster_number AS "rosterNumber" FROM students WHERE school_id = $1 ORDER BY roster_number COLLATE "C", id COLLATE "C" LIMIT 5001',
+      const { rows } = await pool.query<Student>(
+        'SELECT id AS "studentId", roster_number AS "rosterNumber", name, class FROM students WHERE school_id = $1 ORDER BY roster_number COLLATE "C", id COLLATE "C" LIMIT 5001',
         [actor.schoolId],
       );
       return rows;
@@ -192,8 +194,8 @@ export function postgresTrips(pool: Pool) {
     // by authenticate.
     async listStudentsForGuardian(actor: SchoolActor) {
       requireRole(actor, 'guardian');
-      const { rows } = await pool.query<{ studentId: string; rosterNumber: string }>(
-        `SELECT s.id AS "studentId", s.roster_number AS "rosterNumber"
+      const { rows } = await pool.query<Student>(
+        `SELECT s.id AS "studentId", s.roster_number AS "rosterNumber", s.name, s.class
          FROM guardian_links link
          JOIN students s ON (s.school_id, s.id) = (link.school_id, link.student_id)
          WHERE link.school_id = $1 AND link.guardian_id = $2

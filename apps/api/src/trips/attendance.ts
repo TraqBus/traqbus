@@ -11,7 +11,7 @@ import { isId, isUuid } from './validation.ts';
 
 export type MarkKind = 'boarded' | 'dropped' | 'absent' | 'cleared';
 export type AttendanceState = 'boarded' | 'dropped' | 'absent' | null;
-export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState; at: number | null };
+export type AttendanceRow = { studentId: string; rosterNumber: string; name: string | null; class: string | null; state: AttendanceState; at: number | null };
 const KINDS = new Set<MarkKind>(['boarded', 'dropped', 'absent', 'cleared']);
 // A mark taken offline may sync after the trip ends: a completed trip accepts marks until the day
 // after its service date. A tap time ahead of the server clock is capped to it (a fast phone
@@ -97,8 +97,9 @@ export function attendanceStore(pool: Pool) {
       const trip = await pool.query('SELECT 1 FROM trips WHERE school_id = $1 AND id = $2 AND ($3 = \'dispatcher\' OR crew_id = $4)',
         [actor.schoolId, tripId, actor.role, actor.userId]);
       if (!trip.rowCount) throw new TripProblem(404, 'Trip not found');
-      const { rows } = await pool.query<{ student_id: string; roster_number: string; kind: MarkKind | null; recorded_at: string | null }>(
-        `SELECT ts.student_id, s.roster_number, last.kind, last.recorded_at
+      const { rows } = await pool.query<{ student_id: string; roster_number: string; name: string | null; class: string | null;
+        kind: MarkKind | null; recorded_at: string | null }>(
+        `SELECT ts.student_id, s.roster_number, s.name, s.class, last.kind, last.recorded_at
          FROM trip_students ts
          JOIN students s ON s.school_id = ts.school_id AND s.id = ts.student_id
          LEFT JOIN LATERAL (
@@ -111,7 +112,7 @@ export function attendanceStore(pool: Pool) {
         [actor.schoolId, tripId]);
       return rows.map(r => {
         const state = r.kind === null || r.kind === 'cleared' ? null : r.kind;
-        return { studentId: r.student_id, rosterNumber: r.roster_number, state, at: state ? Number(r.recorded_at) : null };
+        return { studentId: r.student_id, rosterNumber: r.roster_number, name: r.name, class: r.class, state, at: state ? Number(r.recorded_at) : null };
       });
     },
   };

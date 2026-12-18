@@ -13,6 +13,7 @@ const existing = () => ({
   ]),
   stops: new Map([['stu_a|r1', 'p1']]),
   phones: new Map([['stu_a', new Set(['+919876543210'])]]),
+  details: new Map([['stu_a', { name: 'Asha Verma', class: '6-A' }], ['stu_b', { name: null, class: null }]]),
 });
 
 test('csv: quotes, escaped quotes, CRLF, BOM, blank lines', () => {
@@ -27,7 +28,10 @@ test('phones: Indian mobiles in common formats; others refused', () => {
 
 test('header: aliases, paired route and stop columns, limits', () => {
   assert.deepEqual(readHeader(['Roll No.', 'Route', 'Stop', 'Route 2', 'Stop 2', 'Parent Mobile', 'Guardian_Phone_2']),
-    { key: { roll: 0, cls: null, section: null }, pairs: [{ route: 1, stop: 2 }, { route: 3, stop: 4 }], phones: [5, 6] });
+    { key: { roll: 0, cls: null, section: null }, pairs: [{ route: 1, stop: 2 }, { route: 3, stop: 4 }], phones: [5, 6],
+      name: null, cls: { cls: null, section: null } });
+  assert.deepEqual(readHeader(['Adm No', 'Student Name', 'Class-Section']), { key: { admission: 0 }, pairs: [], phones: [], name: 1, cls: { both: 2 } });
+  assert.deepEqual(readHeader(['Roll', 'NAAM', 'Grade', 'Sec']).cls, { cls: 2, section: 3 });
   assert.deepEqual(readHeader(['Class', 'Sec', 'Roll No', 'Adm. No.']).key, { admission: 3 }, 'admission number wins');
   assert.deepEqual(readHeader(['Std', 'Division', 'Roll']).key, { roll: 2, cls: 0, section: 1 });
   assert.deepEqual(readHeader(['name', 'class']), { code: 'noKeyColumn' });
@@ -61,7 +65,7 @@ test('plan: create, update, unchanged, row errors; re-import of the same file ch
   assert.equal(by[8].action, 'create');
   assert.match(by[8].warnings[0], /Skipped "12345": not a 10-digit/);
   assert.match(by[9].errors[0], /more than once/);
-  assert.deepEqual(plan.apply.find(r => r.roll === '102'), { roll: '102', studentId: 'stu_b', stops: [{ routeId: 'r1', stopId: 'p2' }, { routeId: 'r2', stopId: 'q1' }], phones: ['+919123456789'] });
+  assert.deepEqual(plan.apply.find(r => r.roll === '102'), { roll: '102', studentId: 'stu_b', name: null, cls: null, stops: [{ routeId: 'r1', stopId: 'p2' }, { routeId: 'r2', stopId: 'q1' }], phones: ['+919123456789'] });
   assert.equal(plan.notInFile, 0);
   // Every English message has its code beside it, in the same order (#169).
   for (const r of plan.rows) for (const kind of ['errors', 'warnings', 'changes']) {
@@ -115,6 +119,20 @@ test('plan: header cap, duplicate columns, formula-like keys', () => {
   assert.match(planImport('roll\n=cmd()', existing()).rows[0].errors[0], /cannot start with/);
 });
 
+test('plan: name and class are set from the file, a blank cell keeps them (ADR 0017)', () => {
+  const plan = planImport('roll,student name,class-section\n101,Asha Verma,6-A\n102,Ravi Kumar,7-B\n103,,\n104,=HYPERLINK(),\n', existing());
+  const by = Object.fromEntries(plan.rows.map(r => [r.roll, r]));
+  assert.equal(by['101'].action, 'unchanged', 'the same name and class change nothing');
+  assert.deepEqual([by['102'].action, by['102'].name, by['102'].class, by['102'].changes], ['update', 'Ravi Kumar', '7-B', ['Name: Ravi Kumar', 'Class: 7-B']]);
+  assert.deepEqual([by['103'].name, by['103'].class], [null, null]);
+  assert.match(by['104'].errors[0], /name and class cannot start with/);
+  assert.deepEqual(plan.apply.find(r => r.roll === '102'), { roll: '102', studentId: 'stu_b', name: 'Ravi Kumar', cls: '7-B', stops: [], phones: null });
+  assert.deepEqual(planImport('roll,name\n101,\n', existing()).rows[0].changes, [], 'a blank name keeps the stored one');
+  const long = planImport(`roll,name,class\n101,${'x'.repeat(101)},${'y'.repeat(21)}\n`, existing()).rows[0];
+  assert.deepEqual(long.notes.errors.map(n => n.code), ['nameTooLong', 'classTooLong']);
+  assert.equal(rosterText({ code: 'name', vars: { name: 'Asha' } }, 'hi'), 'नाम: Asha');
+});
+
 test('plan: file-level errors', () => {
   assert.match(planImport('roll\n', existing()).fileError, /no student rows/);
   assert.match(planImport('name\nx', existing()).fileError, /roll number/);
@@ -126,6 +144,6 @@ test('plan: roll numbers that restart per class become distinct students', () =>
   const plan = planImport('class,section,roll,route,stop\n6,A,1,MORNING,park-gate\n6,B,1,,\n7,,1,,\n6,A,2,,\n,A,3,,\n', ex);
   assert.deepEqual(plan.rows.map(r => [r.roll, r.action]), [['6-A-1', 'update'], ['6-B-1', 'create'], ['7-1', 'create'], ['6-A-2', 'create'], ['', 'error']]);
   assert.match(plan.rows[4].errors[0], /Class is empty/);
-  assert.deepEqual(plan.rows[0].changes, ['MORNING: park-gate'], 'route and stop names match ignoring case and punctuation');
+  assert.deepEqual(plan.rows[0].changes, ['Class: 6-A', 'MORNING: park-gate'], 'route and stop names match ignoring case and punctuation');
   assert.match(planImport('admission no\nA1\nA1\n', ex).rows[0].errors[0], /admission number appears more than once/);
 });
