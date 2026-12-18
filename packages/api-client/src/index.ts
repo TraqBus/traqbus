@@ -10,7 +10,10 @@ export type TripStatus = 'scheduled' | 'active' | 'completed' | 'cancelled';
 export type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 export type LocationSource = 'phone' | 'device';
 export type Membership = { schoolId: string; role: Role };
-export type Student = { studentId: string; rosterNumber: string };
+// name and class (ADR 0017): null when the school's roster gave none.
+export type Student = { studentId: string; rosterNumber: string; name?: string | null; class?: string | null };
+// "Name (Class)", or null when there is no name (callers then show the roll number).
+export const studentName = (s: { name?: string | null; class?: string | null }) => (s.name ? (s.class ? `${s.name} (${s.class})` : s.name) : null);
 // Trip exceptions (ADR 0015). A delay is advisory and shown while the trip is scheduled or active;
 // the note is for the school (guardians never get it).
 export type TripDelay = { minutes: number; reportedAt: string; note?: string | null };
@@ -44,10 +47,10 @@ export type AttendanceState = 'boarded' | 'dropped' | 'absent';
 export type Snapshot = { status: TripStatus; freshness: Freshness; latest: LatestFix | null; stop?: StopRef | null; eta?: StopEta | null;
   attendance?: { state: AttendanceState; at: number } | null; delay?: TripDelay | null };
 export type MarkKind = AttendanceState | 'cleared';
-export type AttendanceRow = { studentId: string; rosterNumber: string; state: AttendanceState | null; at: number | null };
+export type AttendanceRow = { studentId: string; rosterNumber: string; name?: string | null; class?: string | null; state: AttendanceState | null; at: number | null };
 // A report message as a code (packages/i18n/src/roster.ts); the English strings carry the same text.
 export type ImportNote = { code: string; vars?: Record<string, string | number> };
-export type ImportRow = { line: number; roll: string; action: 'create' | 'update' | 'unchanged' | 'error'; errors: string[]; warnings: string[]; changes: string[];
+export type ImportRow = { line: number; roll: string; name?: string | null; class?: string | null; action: 'create' | 'update' | 'unchanged' | 'error'; errors: string[]; warnings: string[]; changes: string[];
   notes?: { errors: ImportNote[]; warnings: ImportNote[]; changes: ImportNote[] } };
 export type ImportReport = { applied: boolean; planHash: string; keyType?: 'admission' | 'class_roll' | 'roll'; fileError?: string; fileErrorNote?: ImportNote;
   notInFile: number; phonesRemoved: number; rows: ImportRow[];
