@@ -2024,8 +2024,8 @@ components:
             properties:
               line: { type: integer, description: Line number in the file (the header is line 1). }
               roll: { type: string, description: "The student's key: admission number, or class-section-roll." }
-              name: { type: string, nullable: true, description: The name this row sets; null when blank (the stored name stays). }
-              class: { type: string, nullable: true, description: The class this row sets; null when blank. }
+              name: { type: [string, 'null'], description: The name this row sets; null when blank (the stored name stays). }
+              class: { type: [string, 'null'], description: The class this row sets; null when blank. }
               action: { type: string, enum: [create, update, unchanged, error] }
               errors: { type: array, items: { type: string } }
               warnings: { type: array, items: { type: string }, description: Skipped values; the row still imports. }
@@ -2046,13 +2046,11 @@ components:
         code: { type: string, example: noRoute }
         vars: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }] }, example: { route: Morning } }
     StudentName:
-      type: string
-      nullable: true
+      type: [string, 'null']
       maxLength: 100
       description: The student's name from the school roster (ADR 0017). Only for the school office, the trip's crew and the student's own guardians. Null when the school gave none; show the roll number.
     StudentClass:
-      type: string
-      nullable: true
+      type: [string, 'null']
       maxLength: 20
       description: The student's class, such as 6-A. Null when the school gave none.
     AttendanceState:

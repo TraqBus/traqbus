@@ -139,7 +139,7 @@ describe('Parent viewer', () => {
         latest: { sequence: 9, latitude: 26.9, longitude: 75.8, capturedAt: 1, receiveAgeMs: 7 * 60_000, source: 'phone' } },
     });
     render(<LangProvider><App /></LangProvider>);
-    await screen.findByRole('option', { name: /student-a/ });
+    await screen.findByRole('option', { name: 'Asha Verma (6-A)' });
     await userEvent.click(screen.getByRole('button', { name: "View today's trip" }));
     expect(await screen.findByText('Last estimate: about 7 min to Park Gate. It may be out of date.')).toBeTruthy();
     expect(screen.getByText('Last updated 7 min ago')).toBeTruthy();
