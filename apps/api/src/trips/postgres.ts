@@ -218,7 +218,8 @@ export function postgresTrips(pool: Pool) {
         );
         if (dispatcher.rowCount !== 1) throw new TripProblem(403, 'Action not allowed');
         if (vehicleId !== null) {
-          const vehicle = await client.query('SELECT 1 FROM vehicles WHERE school_id = $1 AND id = $2', [actor.schoolId, vehicleId]);
+          // A bus out of use cannot go on a new trip; a replay of an existing one still succeeds.
+          const vehicle = await client.query('SELECT 1 FROM vehicles v WHERE school_id = $1 AND id = $2 AND (active OR EXISTS (SELECT 1 FROM trips t WHERE t.school_id = $1 AND t.id = $3))', [actor.schoolId, vehicleId, tripId]);
           if (vehicle.rowCount !== 1) throw new TripProblem(422, 'Vehicle is unavailable');
         }
         // A replay of an existing trip skips this check: it is compared on the conflict path, and
@@ -287,10 +288,11 @@ export function postgresTrips(pool: Pool) {
           const skipped: { tripId: string; reason: string }[] = [];
           let created = 0;
           if (from !== null) {
-            const { rows } = await client.query<{ id: string; route_id: string | null; crew_ok: boolean; device_ok: boolean }>(
+            const { rows } = await client.query<{ id: string; route_id: string | null; crew_ok: boolean; bus_ok: boolean; device_ok: boolean }>(
               `SELECT t.id, t.route_id,
                       EXISTS (SELECT 1 FROM school_members m WHERE (m.school_id, m.user_id) = (t.school_id, t.crew_id)
                               AND m.role = 'crew' AND m.revoked_at IS NULL) AS crew_ok,
+                      NOT EXISTS (SELECT 1 FROM vehicles v WHERE (v.school_id, v.id) = (t.school_id, t.vehicle_id) AND NOT v.active) AS bus_ok,
                       (t.location_source <> 'device' OR EXISTS (SELECT 1 FROM tracking_devices d
                               WHERE (d.school_id, d.vehicle_id) = (t.school_id, t.vehicle_id)
                               AND d.revoked_at IS NULL AND d.activated_at IS NOT NULL)) AS device_ok
@@ -298,6 +300,7 @@ export function postgresTrips(pool: Pool) {
                 ORDER BY t.planned_start NULLS LAST, t.id`, [actor.schoolId, from]);
             for (const trip of rows) {
               if (!trip.crew_ok) { skipped.push({ tripId: trip.id, reason: 'crewUnavailable' }); continue; }
+              if (!trip.bus_ok) { skipped.push({ tripId: trip.id, reason: 'busOutOfUse' }); continue; }
               if (!trip.device_ok) { skipped.push({ tripId: trip.id, reason: 'noActiveDevice' }); continue; }
               if (trip.route_id !== null) {
                 // FOR SHARE, as in publish: a concurrent archive or delete waits for this copy.
@@ -415,7 +418,7 @@ export function postgresTrips(pool: Pool) {
         stop_id: string | null; stop_name: string | null; stop_eta: { etaSeconds: number; basis: 'route' | 'direct' } | null; eval_age_ms: string | null;
         mark_kind: string | null; mark_at: string | null; delay_minutes: number | null; delay_reported_at: Date | null; cancel_reason_code: string | null } & Omit<FixRow, 'sequence'>>(
         `SELECT t.status, t.delay_minutes, t.delay_reported_at, t.cancel_reason_code, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms, latest.source,
-                ss.stop_id, rs.name AS stop_name, tp.etas -> ss.stop_id AS stop_eta,
+                rs.id AS stop_id, rs.name AS stop_name, tp.etas -> rs.id AS stop_eta,
                 (extract(epoch FROM (now() - tp.evaluated_at)) * 1000)::bigint AS eval_age_ms,
                 mark.kind AS mark_kind, mark.recorded_at AS mark_at
          FROM trips t
@@ -443,7 +446,7 @@ export function postgresTrips(pool: Pool) {
          ) latest ON true
          -- The child's stop on this trip's route, and the evaluator's latest ETA for it.
          LEFT JOIN student_stops ss ON ss.school_id = t.school_id AND ss.route_id = t.route_id AND ss.student_id = roster.student_id
-         LEFT JOIN route_stops rs ON rs.school_id = ss.school_id AND rs.route_id = ss.route_id AND rs.id = ss.stop_id
+         LEFT JOIN route_stops rs ON rs.school_id = ss.school_id AND rs.route_id = ss.route_id AND rs.id = stop_on(ss.school_id, ss.route_id, ss.stop_id, t.service_date)
          LEFT JOIN trip_progress tp ON tp.school_id = t.school_id AND tp.trip_id = t.id
          -- The child's latest boarding mark on this trip (ADR 0012).
          LEFT JOIN LATERAL (

@@ -23,6 +23,8 @@ import { COMPLIANCE_PATH, complianceHttp } from './compliance/http.ts';
 import { profileStore } from './compliance/profiles.ts';
 import { reportStore } from './compliance/report.ts';
 import { vahanProvider } from './compliance/vahan.ts';
+import { officeGate } from './school/office.ts';
+import { isOperations, operationsHttp } from './school/operations.ts';
 
 const { Pool } = pg;
 
@@ -38,7 +40,8 @@ function log(level: string, fields: Record<string, unknown>): void {
 const PATH_WORDS = new Set(['v1', 'trips', 'students', 'start', 'end', 'fixes', 'attendance', 'cancel', 'delay', 'reassign',
   'repeat', 'routes', 'assignments', 'vehicles', 'devices', 'revoke', 'positions', 'push-tokens', 'alert-preferences', 'roster',
   'import', 'incidents', 'acknowledge', 'resolve', 'invitations', 'claim', 'members', 'remove', 'restore', 'compliance',
-  'settings', 'report', 'vahan', 'audit', 'export', 'me', 'crew', 'guardian', 'dispatcher']);
+  'settings', 'report', 'vahan', 'audit', 'export', 'me', 'school', 'staff', 'files', 'announcements',
+  'complaints', 'duty', 'issues', 'live', 'transport', 'reports', 'route-changes', 'holidays', 'absences', 'history', 'services', 'office', 'campuses', 'crew', 'guardian', 'dispatcher']);
 export const routeOf = (path: string) => path.split('/').map(p => (p === '' || PATH_WORDS.has(p) ? p : ':id')).join('/');
 
 function num(env: Env, name: string, fallback: number): number {
@@ -93,7 +96,8 @@ export function buildServer(env: Env) {
     idleTimeoutMillis: num(env, 'PG_IDLE_TIMEOUT_MS', 10_000),
   });
   const store = postgresTrips(pool);
-  const { authenticate, identify, claimant } = buildAuth(pool, env);
+  const { authenticate: signedIn, identify, claimant } = buildAuth(pool, env);
+  const authenticate = officeGate(signedIn);
   const reportError = (error: unknown) => log('error', { msg: 'unhandled', error: String(error) });
   const trips = tripHttp(store, authenticate, reportError);
   const attendance = attendanceHttp(attendanceStore(pool), authenticate, reportError);
@@ -115,6 +119,7 @@ export function buildServer(env: Env) {
   // production so local flows without phone sign-in keep working.
   const requirePhone = flag(env, 'INVITE_REQUIRE_PHONE', env.NODE_ENV === 'production');
   const invitations = invitationHttp(invitationStore(pool, codeKey, { requirePhone }), authenticate, claimant, reportError);
+  const operations = operationsHttp(pool, authenticate, reportError);
   const members = memberHttp(memberStore(pool), authenticate, reportError);
 
   const handler = async (request: Request): Promise<Response> => {
@@ -142,6 +147,7 @@ export function buildServer(env: Env) {
     if (INCIDENTS_PATH.test(path)) return incidents(request);
     if (INVITATIONS_PATH.test(path)) return invitations(request);
     if (MEMBERS_PATH.test(path)) return members(request);
+    if (isOperations(path)) return operations(request);
     if (COMPLIANCE_PATH.test(path)) return compliance(request);
     // The signed-in user's schools and roles, so apps can pick the acting school without guessing.
     if (path === '/v1/me') {
@@ -174,7 +180,7 @@ export function buildServer(env: Env) {
     }
   };
 
-  return { server: createHttpServer(logged), pool };
+  return { server: createHttpServer(logged, authenticate), pool };
 }
 
 export async function main(env: Env = process.env): Promise<void> {

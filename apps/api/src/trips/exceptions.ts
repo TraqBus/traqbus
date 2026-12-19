@@ -209,7 +209,7 @@ export function tripExceptions(pool: Pool) {
           const vehicle = await client.query<{ registration: string; tracked: boolean }>(
             `SELECT v.registration, EXISTS (SELECT 1 FROM tracking_devices d WHERE d.school_id = v.school_id AND d.vehicle_id = v.id
                AND d.revoked_at IS NULL AND d.activated_at IS NOT NULL) AS tracked
-             FROM vehicles v WHERE v.school_id = $1 AND v.id = $2`, [actor.schoolId, after.vehicleId]);
+             FROM vehicles v WHERE v.school_id = $1 AND v.id = $2 AND (v.active OR v.id = $3)`, [actor.schoolId, after.vehicleId, before.vehicleId]);
           if (!vehicle.rows[0]) throw new TripProblem(422, 'Vehicle is unavailable');
           if (after.locationSource === 'device' && !vehicle.rows[0].tracked) throw new TripProblem(422, 'Vehicle has no active GPS unit');
           registration = vehicle.rows[0].registration;

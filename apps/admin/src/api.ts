@@ -23,7 +23,11 @@ export const listTrips = (id: Identity, serviceDate: string) => client.listTrips
 export const repeatTrips = (id: Identity, serviceDate: string, preview = false, fromDate?: string) => client.repeatTrips(id, serviceDate, preview, fromDate);
 export type { RepeatResult } from '../../../packages/api-client/src/index.ts';
 export const listVehicles = (id: Identity) => client.listVehicles(id);
-export const putVehicle = (id: Identity, vehicleId: string, registration: string) => client.putVehicle(id, vehicleId, registration);
+export const putVehicle = (id: Identity, vehicleId: string, registration: string, details?: VehicleDetails) => client.putVehicle(id, vehicleId, registration, details);
+import type { VehicleDetails } from '../../../packages/api-client/src/index.ts';
+// School operations (ADR 0018): records, files, messages, complaints, live board and reports.
+export const ops = client;
+export type * from '../../../packages/api-client/src/operations.ts';
 export const addDevice = (id: Identity, vehicleId: string, deviceId: string, kind: DeviceKind) => client.addDevice(id, vehicleId, deviceId, kind);
 export const revokeDevice = (id: Identity, vehicleId: string, deviceId: string) => client.revokeDevice(id, vehicleId, deviceId);
 export type { DeviceKind, FleetDevice, Vehicle } from '../../../packages/api-client/src/index.ts';

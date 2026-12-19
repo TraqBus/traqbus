@@ -24,6 +24,9 @@ export const getAlertPreferences = (id: Identity) => client.getAlertPreferences(
 export const setAlertPreferences = (id: Identity, leadMinutes: number) => client.setAlertPreferences(as(id), leadMinutes);
 export const setLanguage = (id: Identity, language: Lang) => client.setLanguage(as(id), language);
 
+// School operations (ADR 0018). Call as ops.method(as(identity), ...).
+export const ops = client;
+export { as };
 export type { Membership } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).
 export const loadMemberships = async () =>

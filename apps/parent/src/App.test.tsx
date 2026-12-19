@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App, localToday, pickTrip } from './App.tsx';
 import { LangProvider } from './lang.tsx';
@@ -243,9 +243,43 @@ describe('Parent viewer', () => {
     await userEvent.type(screen.getByLabelText('Invite code'), 'AB12-CD34-EF56');
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByText('Done. Your child has been added.')).toBeTruthy();
-    expect(await screen.findByRole('option', { name: 'Roll no. 043' })).toBeTruthy();
+    expect(await within(screen.getByRole('combobox', { name: 'Child' })).findByRole('option', { name: 'Roll no. 043' })).toBeTruthy();
     const claim = calls.find(c => c.url.endsWith('/v1/invitations/claim'));
     expect(JSON.parse(String(claim?.init?.body))).toEqual({ code: 'AB12-CD34-EF56' });
+  });
+});
+
+describe('school sections', () => {
+  beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
+  it('shows messages, the route with the child\'s stop, and sends a complaint once', async () => {
+    let complaints: unknown[] = [], fail = true;
+    const calls = api({
+      '/v1/students': students, '/v1/alert-preferences': prefs, '/v1/trips?': { trips: [] },
+      '/v1/announcements': { announcements: [{ id: 'm1', kind: 'emergency', body: 'School closes at noon', createdAt: '2026-12-20T04:00:00Z' }] },
+      '/v1/transport': { school: { name: 'DPS', phone: '01244001234', emergencyPhone: null }, routes: [{ routeId: 'r', name: 'Park Gate', stopId: 'p1', registration: 'HR26A1',
+        stops: [{ id: 'p1', name: 'Park Gate stop', time: '07:20', lat: 1, lng: 1 }, { id: 'p2', name: 'School', time: null, lat: 1, lng: 1 }] }] },
+      '/v1/complaints': (init?: RequestInit) => {
+        if (init?.method !== 'POST') return ok({ complaints });
+        if (fail) { fail = false; throw new TypeError('offline'); }
+        const sent = JSON.parse(String(init.body));
+        complaints = [{ ...sent, status: 'open', response: null, createdAt: '2026-12-20T05:00:00Z', files: [] }];
+        return ok({ complaint: complaints[0] });
+      },
+    });
+    render(<LangProvider><App /></LangProvider>);
+    expect(await screen.findByText('School closes at noon')).toBeTruthy();
+    expect((await screen.findByText(/Park Gate stop, 07:20/)).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('link', { name: 'Transport office: 01244001234' }).getAttribute('href')).toBe('tel:01244001234');
+    await userEvent.type(screen.getByLabelText('What happened?'), 'Bus left early');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to the school' }));
+    expect(await screen.findByText('No connection. Check your internet and try again.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Send to the school' }));
+    expect(await screen.findByText('Sent. The school will reply here.')).toBeTruthy();
+    expect(await screen.findByText('Bus left early')).toBeTruthy();
+    const posts = calls.filter(c => c.url.endsWith('/v1/complaints') && c.init?.method === 'POST').map(c => JSON.parse(String(c.init?.body)));
+    expect(posts.length).toBe(2);
+    expect(posts[0].id).toBe(posts[1].id); // a retry is the same complaint
+    expect(posts[1]).toMatchObject({ category: 'late', body: 'Bus left early', studentId: 'student-a' });
   });
 });
 
@@ -263,7 +297,7 @@ describe('child switch', () => {
     });
     render(<LangProvider><App /></LangProvider>);
     const picker = await screen.findByRole('combobox', { name: /child/i });
-    await screen.findByRole('option', { name: 'Roll no. 2' });
+    await within(picker).findByRole('option', { name: 'Roll no. 2' });
     await userEvent.selectOptions(picker, 'kid-b');
     expect(await screen.findByText('Trip not started yet.')).toBeTruthy();
     releaseA();

@@ -141,6 +141,45 @@ export function approaching(stop: LatLng, samples: Sample[]): boolean {
   return c <= NEAR_DIRECT_M && b < a - APPROACH_MIN_M && c < b - APPROACH_MIN_M;
 }
 
+// What the office is warned about on a running trip. Set wide on purpose: the route is straight lines
+// between stops, not roads, and Indian traffic stops for minutes at a time.
+// shortcut: no road geometry, so a long detour between far-apart stops can read as off route; use
+// road matching if the pilot shows false alerts.
+export const OFF_ROUTE_ALERT_M = 1000;
+export const OFF_ROUTE_ALERT_MS = 120_000;
+export const LONG_STOP_MS = 10 * 60_000;
+export const LONG_STOP_RADIUS_M = 60;
+export type TripAlert = { kind: 'off_route' | 'long_stop' | 'overspeed'; value: number };
+
+export function tripAlerts(stops: Stop[], samples: Sample[], joined: boolean, speedLimitKmh: number): TripAlert[] {
+  const s = [...samples].sort((x, y) => y.at - x.at); // newest first
+  if (s.length < 2) return [];
+  const alerts: TripAlert[] = [];
+  // Every reading of the last two minutes is far from the route, after the bus had joined it.
+  if (joined && stops.length > 1) {
+    const recent = s.filter(p => p.at >= s[0].at - OFF_ROUTE_ALERT_MS - 15_000);
+    const offsets = recent.map(p => locate(stops, p).offset);
+    if (s[0].at - recent[recent.length - 1].at >= OFF_ROUTE_ALERT_MS - 15_000 && Math.min(...offsets) > OFF_ROUTE_ALERT_M) {
+      alerts.push({ kind: 'off_route', value: Math.round(offsets[0]) });
+    }
+  }
+  // Standing still, except at either end of the route, where the bus loads or waits for the trip to end.
+  const moved = s.findIndex(p => haversine(p, s[0]) > LONG_STOP_RADIUS_M);
+  const still = s[0].at - s[moved < 0 ? s.length - 1 : moved - 1].at;
+  if (still >= LONG_STOP_MS && !(stops.length && [stops[0], stops[stops.length - 1]].some(end => haversine(end, s[0]) <= 150))) alerts.push({ kind: 'long_stop', value: Math.round(still / 60_000) });
+  // Three legs in a row over the limit, each long enough that GPS jitter cannot make the speed.
+  const legs: number[] = [];
+  for (let i = 0, j = 1; j < s.length && legs.length < 3; j++) {
+    const seconds = (s[i].at - s[j].at) / 1000;
+    if (seconds < 8) continue;
+    if (seconds > 60) break;
+    legs.push(haversine(s[i], s[j]) / seconds * 3.6);
+    i = j;
+  }
+  if (legs.length === 3 && Math.min(...legs) > speedLimitKmh + 5) alerts.push({ kind: 'overspeed', value: Math.round(Math.max(...legs)) });
+  return alerts;
+}
+
 export type AlertCandidate = { stopId: string; etaSeconds: number | null; approaching: boolean };
 
 // Stops some guardian may need alerting for now: route ETA within the longest lead time, or the

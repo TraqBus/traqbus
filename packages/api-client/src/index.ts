@@ -4,12 +4,14 @@
 // new adapter. Nothing else changes.
 import type { Lang, ReasonCode } from '../../i18n/src/index.ts';
 import type { ChainReport, ComplianceProfile, MonthlyReport, SchoolProfiles, VahanRecord, VehicleProfile } from './compliance.ts';
+import { operations } from './operations.ts';
+export * from './operations.ts';
 export type Role = 'dispatcher' | 'crew' | 'guardian';
 export type Session = { school: string; user: string; role: Role };
 export type TripStatus = 'scheduled' | 'active' | 'completed' | 'cancelled';
 export type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 export type LocationSource = 'phone' | 'device';
-export type Membership = { schoolId: string; role: Role };
+export type Membership = { schoolId: string; role: Role; schoolName?: string | null };
 // name and class (ADR 0017): null when the school's roster gave none.
 export type Student = { studentId: string; rosterNumber: string; name?: string | null; class?: string | null };
 // "Name (Class)", or null when there is no name (callers then show the roll number).
@@ -36,7 +38,7 @@ export type Plan = {
   locationSource?: LocationSource; vehicleId?: string; routeId?: string; plannedStart?: string;
 };
 export type RepeatResult = { fromDate: string | null; created: number; existing: number;
-  skipped: { tripId: string; reason: 'crewUnavailable' | 'routeArchived' | 'noActiveDevice' | 'alreadyRepeated' }[] };
+  skipped: { tripId: string; reason: 'crewUnavailable' | 'routeArchived' | 'noActiveDevice' | 'busOutOfUse' | 'alreadyRepeated' }[] };
 export type PublishResult = { status: number; body: { tripId?: string; status?: TripStatus; error?: string } };
 export type LatestFix = {
   sequence?: number; latitude: number; longitude: number; capturedAt: number;
@@ -65,7 +67,9 @@ export type DeviceKind = 'ais140' | 'vendor_feed' | 'other';
 export type FleetDevice = { id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null;
   // Running trip on this bus while this unit has been silent for over 10 minutes (#98).
   silentOnTrip?: string | null };
-export type Vehicle = { id: string; registration: string; activeTripId?: string | null; devices: FleetDevice[] };
+// routeId: the bus's usual route.
+export type VehicleDetails = { capacity?: number | null; active?: boolean; routeId?: string | null };
+export type Vehicle = VehicleDetails & { id: string; registration: string; activeTripId?: string | null; devices: FleetDevice[] };
 // Panic incidents (ADR 0011): dispatchers only.
 export type Resolution = 'genuine' | 'accidental' | 'test';
 // Invitations (ADR 0014). The code is returned once, when made; lists never include it.
@@ -90,7 +94,8 @@ export type ClaimRefusal = 'invalid' | 'expired' | 'used' | 'cancelled' | 'login
 export type ClaimResult = { schoolId: string; role: 'guardian' | 'crew'; studentId: string | null };
 
 export type Incident = {
-  id: string; vehicleId: string; registration: string; tripId: string | null; crewId: string | null;
+  // fromCrew: SOS in the crew app, not the button on the bus. registration is then the route when the trip has no bus.
+  id: string; vehicleId: string | null; registration: string; fromCrew?: boolean; tripId: string | null; crewId: string | null;
   openedAt: string; lastPressAt: string; presses: number; latitude: number | null; longitude: number | null; lastLatitude: number | null; lastLongitude: number | null;
   acknowledgedAt: string | null; acknowledgedBy: string | null;
   resolvedAt: string | null; resolvedBy: string | null; resolution: Resolution | null; note: string | null;
@@ -100,7 +105,7 @@ export type CrewIncident = { id: string; registration: string; tripId: string; o
 export type DelayedPanic = { vehicleId: string; registration: string; capturedAt: number | null; receivedAt: string };
 // language: null until the guardian has chosen one (the app then asks once).
 export type AlertPreferences = { leadMinutes: number; options: number[]; default: number; language: Lang | null };
-export type RouteStop = { id: string; name: string; lat: number; lng: number };
+export type RouteStop = { id: string; name: string; lat: number; lng: number; time?: string | null };
 export type Route = { id: string; name: string; version: number; stops: RouteStop[] };
 export type StopAssignment = { studentId: string; stopId: string };
 export type RouteEdit = { name: string; stops: RouteStop[]; version?: number; reassign?: Record<string, string>; restore?: boolean };
@@ -147,7 +152,14 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
   const trip = (tripId: string) => `/v1/trips/${encodeURIComponent(tripId)}`;
   const route = (routeId: string) => `/v1/routes/${encodeURIComponent(routeId)}`;
 
+  async function blob(session: Session, path: string): Promise<Blob> {
+    const response = await call(session, path, 'GET');
+    if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => null));
+    return response.blob();
+  }
+
   return {
+    ...operations(json, blob),
     // Schools and roles of the signed-in user (school and role headers are ignored here).
     memberships: async (s: Session) => (await json<{ memberships: Membership[] }>(s, '/v1/me')).memberships,
     // Dispatcher roster; truncated is true when the school has more than the 5000 returned.
@@ -192,8 +204,8 @@ export function createClient({ baseUrl = '', auth }: ClientOptions) {
     removePushToken: (s: Session, token: string) => json<{ removed: boolean }>(s, '/v1/push-tokens', 'DELETE', { token }),
     // Vehicles and tracking devices (dispatcher). The secret is returned once, never again.
     listVehicles: async (s: Session) => (await json<{ vehicles: Vehicle[] }>(s, '/v1/vehicles')).vehicles,
-    putVehicle: (s: Session, vehicleId: string, registration: string) =>
-      json<{ vehicle: { id: string; registration: string } }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}`, 'PUT', { registration }),
+    putVehicle: (s: Session, vehicleId: string, registration: string, details: VehicleDetails = {}) =>
+      json<{ vehicle: { id: string; registration: string } }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}`, 'PUT', { registration, ...details }),
     addDevice: (s: Session, vehicleId: string, deviceId: string, kind: DeviceKind) =>
       json<{ device: FleetDevice; secret?: string }>(s, `/v1/vehicles/${encodeURIComponent(vehicleId)}/devices`, 'POST', { deviceId, kind }),
     revokeDevice: (s: Session, vehicleId: string, deviceId: string) =>

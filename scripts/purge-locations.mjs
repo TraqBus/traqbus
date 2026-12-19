@@ -46,6 +46,8 @@ export async function purgeLocations(db, { days = process.env.LOCATION_RETENTION
       if (!rowCount || rowCount < batchSize) break;
     }
   }
+  // Bus alerts hold a position too.
+  counts.trip_alerts = (await db.query('DELETE FROM trip_alerts WHERE opened_at < now() - make_interval(days => $1)', [window])).rowCount ?? 0;
   // Claim refusals only matter for 15 minutes, request budgets for 30 seconds.
   counts.invite_claim_failures = (await db.query("DELETE FROM invite_claim_failures WHERE failed_at < now() - interval '1 day'")).rowCount ?? 0;
   counts.ingest_budgets = (await db.query("DELETE FROM ingest_budgets WHERE available_at < now() - interval '1 hour'")).rowCount ?? 0;

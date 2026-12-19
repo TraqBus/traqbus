@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advance, approaching, DEFAULT_SPEED_MPS, DWELL_S, haversine, locate, MAX_SPEED_MPS, alertCandidates, isDue, recentSpeed, stopEtas } from '../apps/api/src/eta/eta.ts';
+import { advance, approaching, DEFAULT_SPEED_MPS, DWELL_S, haversine, locate, MAX_SPEED_MPS, alertCandidates, isDue, recentSpeed, stopEtas, tripAlerts } from '../apps/api/src/eta/eta.ts';
 
 // A straight route due north in Bengaluru: 0.009 degrees of latitude is about 1001 m.
 const LAT = 12.97, LNG = 77.59, KM = 0.009;
@@ -106,4 +106,24 @@ test('stopEtas applies the cap: a bad forward snap does not mark stops reached',
   const { etas, along } = stopEtas(stops, { lat: LAT + 1.9 * KM, lng: LNG }, 10, 100, 10_000);
   assert.ok(along < 100 + MAX_SPEED_MPS * 10 + 301, 'progress capped');
   assert.deepEqual(etas.map(e => e.stopId), ['s1', 's2'], 's1 is still pending');
+});
+
+test('office alerts: long stop, overspeed and off route, and quiet on a normal run', () => {
+  const route = [{ id: 'a', lat: 28.47, lng: 77.03 }, { id: 'b', lat: 28.57, lng: 77.03 }];
+  // One reading every 10 s, newest last. 0.001 degrees of latitude is about 111 m, so 40 km/h in 10 s.
+  const run = (count, at) => Array.from({ length: count }, (_, i) => ({ ...at(i), at: 1_000_000 + i * 10_000 }));
+  const kinds = (samples, joined = true) => tripAlerts(route, samples, joined, 60).map(a => a.kind);
+  const along = step => run(20, i => ({ lat: 28.48 + i * step, lng: 77.03 }));
+  assert.deepEqual(kinds(along(0.001)), []);
+  assert.deepEqual(kinds(along(0.002)), ['overspeed']); // 80 km/h
+  const still = (count, latitude) => run(count, () => ({ lat: latitude, lng: 77.03 }));
+  assert.deepEqual(kinds(still(62, 28.5)), ['long_stop']);
+  assert.deepEqual(kinds(still(55, 28.5)), []); // nine minutes
+  assert.deepEqual(kinds(still(62, 28.57)), []); // waiting at the last stop
+  const far = run(20, i => ({ lat: 28.48 + i * 0.001, lng: 77.05 })); // about 2 km to the side
+  assert.deepEqual(kinds(far), ['off_route']);
+  assert.deepEqual(kinds(far, false), []); // has not reached its route yet
+  // One wild reading is not speeding.
+  const jump = along(0.001); jump[19].lat += 0.02;
+  assert.deepEqual(kinds(jump), []);
 });

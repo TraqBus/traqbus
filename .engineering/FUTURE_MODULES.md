@@ -1,6 +1,6 @@
 # Deferred modules
 
-These slices are deferred by founder direction. Keep their seams in the core design and implement each when prioritized.
+These slices are deferred by founder direction. Keep their seams in the core design and implement each when prioritized. First versions of all five now exist: see [ADR 0018](decisions/0018-school-operations.md) for what each includes. The "Later depth" column is still open, except complaint photos and off-route, long-stop and overspeed alerts, which are built.
 
 | Module | Complete commercial slice | Later depth |
 |---|---|---|

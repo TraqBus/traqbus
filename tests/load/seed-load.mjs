@@ -16,6 +16,7 @@
 // budgets (apps/api/src/ingest-limits.ts, 1 per second each) are never the thing measured.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
 const env = process.env;
@@ -29,7 +30,7 @@ const count = (name, fallback) => {
 const SCHOOLS = count('SCHOOLS', 10);
 const BUSES = count('BUSES_PER_SCHOOL', 20);
 const GUARDIANS = count('GUARDIANS_PER_BUS', 10);
-const out = env.OUT ?? new URL('./fixture.local.json', import.meta.url).pathname;
+const out = env.OUT ?? fileURLToPath(new URL('./fixture.local.json', import.meta.url));
 const run = env.RUN ?? 'load' + randomBytes(3).toString('hex');
 if (!/^[A-Za-z0-9-]{1,30}$/.test(run)) throw new Error('RUN must be letters, digits or dashes');
 
@@ -82,11 +83,18 @@ try {
     await client.query(
       'INSERT INTO guardian_links (school_id, student_id, guardian_id) SELECT $1, st, g FROM unnest($2::text[], $3::text[]) AS l(st, g)',
       [school, rows.links.map(l => l[0]), rows.links.map(l => l[1])]);
+    // One route per bus with 10 stops about 1 km apart and a child at each, so the background evaluator
+    // does its full work: arrival times, bus-near alerts and route alerts.
+    await client.query('INSERT INTO routes (school_id, id, name) SELECT $1, v, v FROM unnest($2::text[]) AS v', [school, rows.vehicles]);
+    await client.query(`INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude)
+      SELECT $1, v, v || '-p' || n, n, 'Stop ' || n, 12.9 + n * 0.009, 77.5 FROM unnest($2::text[]) AS v, generate_series(0, 9) n`, [school, rows.vehicles]);
+    await client.query(`INSERT INTO student_stops (school_id, route_id, student_id, stop_id)
+      SELECT $1, left(st, strpos(st, '-st') - 1), st, left(st, strpos(st, '-st') - 1) || '-p' || (split_part(st, '-st', 2)::int % 10) FROM unnest($2::text[]) AS st`, [school, rows.students]);
     // Active device trips, as if the crew had pressed start. The capture session is required by
     // the active status check; device trips never use it.
     await client.query(
-      `INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, status, capture_session, started_at)
-       SELECT $1, t, c, $2::date, 'device', v, 'active', cs, now()
+      `INSERT INTO trips (school_id, id, crew_id, service_date, location_source, vehicle_id, route_id, status, capture_session, started_at)
+       SELECT $1, t, c, $2::date, 'device', v, v, 'active', cs, now()
        FROM unnest($3::uuid[], $4::text[], $5::text[], $6::uuid[]) AS x(t, c, v, cs)`,
       [school, today, rows.trips.map(t => t[0]), rows.trips.map(t => t[1]), rows.trips.map(t => t[2]), rows.trips.map(t => t[3])]);
     await client.query(

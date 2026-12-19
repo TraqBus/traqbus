@@ -19,7 +19,9 @@ export type FleetDevice = {
   id: string; kind: DeviceKind; activatedAt: string | null; revokedAt: string | null; lastSeenAt: string | null; silentOnTrip: string | null;
 };
 export const SILENT_MINUTES = 10;
-export type Vehicle = { id: string; registration: string; activeTripId: string | null; devices: FleetDevice[] };
+// capacity, active and routeId (the bus's usual route) are the school's own record; a trip names its own bus and route.
+export type VehicleDetails = { capacity?: number | null; active?: boolean; routeId?: string | null };
+export type Vehicle = { id: string; registration: string; capacity: number | null; active: boolean; routeId: string | null; activeTripId: string | null; devices: FleetDevice[] };
 
 const KINDS = new Set<DeviceKind>(['ais140', 'vendor_feed', 'other']);
 const IMEI = /^\d{15}$/;
@@ -36,7 +38,7 @@ export function fleetStore(pool: Pool) {
     async list(actor: SchoolActor): Promise<Vehicle[]> {
       requireDispatcher(actor);
       const { rows } = await pool.query<Vehicle>(
-        `SELECT v.id, v.registration,
+        `SELECT v.id, v.registration, v.capacity, v.active, v.route_id AS "routeId",
                 (SELECT t.id FROM trips t WHERE t.school_id = v.school_id AND t.vehicle_id = v.id
                  AND t.status = 'active' ORDER BY t.id LIMIT 1) AS "activeTripId",
                 coalesce(json_agg(json_build_object('id', d.id, 'kind', d.kind, 'activatedAt', d.activated_at,
@@ -50,24 +52,31 @@ export function fleetStore(pool: Pool) {
          FROM vehicles v
          LEFT JOIN tracking_devices d ON d.school_id = v.school_id AND d.vehicle_id = v.id
          WHERE v.school_id = $1
-         GROUP BY v.school_id, v.id, v.registration
-         ORDER BY v.registration COLLATE "C"`,
+         GROUP BY v.school_id, v.id
+         ORDER BY v.active DESC, v.registration COLLATE "C"`,
         [actor.schoolId, SILENT_MINUTES],
       );
       return rows;
     },
 
-    async putVehicle(actor: SchoolActor, vehicleId: string, registration: string): Promise<{ id: string; registration: string }> {
+    async putVehicle(actor: SchoolActor, vehicleId: string, registration: string, details: VehicleDetails = {}): Promise<{ id: string; registration: string }> {
       requireDispatcher(actor);
       const reg = registration.trim().toUpperCase();
       try {
+        // One statement, so a refused route leaves nothing half saved. Only the fields sent are changed.
+        const { capacity, active, routeId } = details;
+        if (routeId && !(await pool.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL', [actor.schoolId, routeId])).rowCount) {
+          throw new TripProblem(422, 'Route is unavailable');
+        }
         await pool.query(
-          `INSERT INTO vehicles (school_id, id, registration) VALUES ($1, $2, $3)
-           ON CONFLICT (school_id, id) DO UPDATE SET registration = EXCLUDED.registration`,
-          [actor.schoolId, vehicleId, reg],
-        );
+          `INSERT INTO vehicles AS v (school_id, id, registration, capacity, active, route_id) VALUES ($1, $2, $3, $5, coalesce($6, true), $8)
+           ON CONFLICT (school_id, id) DO UPDATE SET registration = EXCLUDED.registration,
+             capacity = CASE WHEN $4 THEN EXCLUDED.capacity ELSE v.capacity END, active = coalesce($6, v.active),
+             route_id = CASE WHEN $7 THEN EXCLUDED.route_id ELSE v.route_id END`,
+          [actor.schoolId, vehicleId, reg, capacity !== undefined, capacity ?? null, active ?? null, routeId !== undefined, routeId ?? null]);
       } catch (error) {
         if (pgCode(error) === '23505') throw new TripProblem(409, 'Another vehicle already has this registration');
+        if (pgCode(error) === '23503') throw new TripProblem(422, 'Route is unavailable');
         throw error;
       }
       return { id: vehicleId, registration: reg };
@@ -138,9 +147,12 @@ export function fleetHttp(store: FleetStore, authenticate: Authenticate, reportE
         return respond(201, await store.addDevice(actor, vehicleId, deviceId, kind as DeviceKind));
       }
       if (request.method !== 'PUT') return respond(405, { error: 'Method not allowed' });
-      const { registration } = await readBody(request);
+      const { registration, capacity, active, routeId } = await readBody(request);
       if (!isRegistration(registration)) throw new TripProblem(400, 'Invalid registration');
-      return respond(200, { vehicle: await store.putVehicle(actor, vehicleId, registration) });
+      if (capacity !== undefined && capacity !== null && !(Number.isInteger(capacity) && (capacity as number) >= 1 && (capacity as number) <= 100)) throw new TripProblem(400, 'Seats must be a whole number from 1 to 100');
+      if (active !== undefined && typeof active !== 'boolean') throw new TripProblem(400, 'active must be true or false');
+      if (routeId !== undefined && routeId !== null && !isId(routeId)) throw new TripProblem(400, 'Invalid route');
+      return respond(200, { vehicle: await store.putVehicle(actor, vehicleId, registration, { capacity, active, routeId } as VehicleDetails) });
     } catch (error) {
       if (error instanceof TripProblem) return respond(error.status, { error: error.message });
       reportError(error);

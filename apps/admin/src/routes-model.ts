@@ -4,7 +4,7 @@ import type { Msg } from './messages.ts';
 
 // A stop as edited: the location is one text field, because pasting "28.6139, 77.2090" from a
 // map app is how a school office will actually enter it.
-export type DraftStop = { id: string; name: string; location: string };
+export type DraftStop = { id: string; name: string; location: string; time?: string };
 export type Draft = { id: string; name: string; version?: number; stops: DraftStop[] };
 
 export const newId = () => crypto.randomUUID();
@@ -23,7 +23,7 @@ export const formatLocation = (s: RouteStop) => `${s.lat}, ${s.lng}`;
 
 export const toDraft = (r: Route): Draft => ({
   id: r.id, name: r.name, version: r.version,
-  stops: r.stops.map(s => ({ id: s.id, name: s.name, location: formatLocation(s) })),
+  stops: r.stops.map(s => ({ id: s.id, name: s.name, location: formatLocation(s), time: s.time ?? '' })),
 });
 
 export const emptyDraft = (): Draft => ({ id: newId(), name: '', stops: [] });
@@ -36,13 +36,14 @@ export function toStops(draft: Draft): { stops: RouteStop[] } | { problem: Msg }
     if (!s.name.trim()) return { problem: { key: 'routes.problem.stopName', vars: { n: i + 1 } } };
     const at = parseLocation(s.location);
     if (!at) return { problem: { key: 'routes.problem.stopLocation', vars: { n: i + 1, name: s.name.trim() } } };
-    stops.push({ id: s.id, name: s.name.trim(), ...at });
+    stops.push({ id: s.id, name: s.name.trim(), ...at, time: s.time || null });
   }
   return { stops };
 }
 
 // The return leg: same stops in reverse order, as a new route. Stop ids are scoped to a route,
-// so they are kept, which lets student assignments be copied across unchanged.
+// so they are kept, which lets student assignments be copied across unchanged. Times are not copied:
+// the bus comes back at another hour.
 export function reversedCopy(route: Route): Draft {
   const base = route.name.replace(/ \(return\)$/, '');
   return {

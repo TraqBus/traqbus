@@ -2,7 +2,7 @@ import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
-import { listAssignments, listCrew, listRoster, listTrips, listVehicles, publishTrip, repeatTrips, type CrewMember, type Identity, type RepeatResult, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
+import { listAssignments, listCrew, listRoster, listTrips, listVehicles, ops, publishTrip, repeatTrips, type CrewMember, type Holiday, type Identity, type Office, type RepeatResult, type Route, type Staff, type Student, type TripRow, type Vehicle } from './api.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
 import { FleetPanel, hasActiveDevice, trackersLost } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
@@ -15,6 +15,11 @@ import { TripActions } from './TripActions.tsx';
 import { AttendancePanel } from './AttendancePanel.tsx';
 import { boardCounts, boardOrder, dueTime, type Need, needOf, schoolClock } from './board-model.ts';
 import { CompliancePanel } from './CompliancePanel.tsx';
+import { LiveAlerts, LiveMap, useLive } from './LivePanel.tsx';
+import { AnnouncementsPanel, ComplaintsPanel } from './MessagesPanel.tsx';
+import { SchoolPanel, StaffPanel, StudentsPanel } from './RecordsPanels.tsx';
+import { HolidaysPanel, OfficePanel, RouteChangesPanel } from './PlanningPanels.tsx';
+import { ReportsPanel } from './ReportsPanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
 import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -62,10 +67,11 @@ function LangPicker() {
 
 export { localToday };
 
-export const TABS = ['today', 'routes', 'buses', 'students', 'invites', 'people', 'compliance'] as const;
+export const TABS = ['today', 'messages', 'routes', 'buses', 'students', 'invites', 'people', 'reports', 'compliance', 'school'] as const;
 export type Tab = typeof TABS[number];
 const TAB_LABEL: Record<Tab, AdminKey> = {
   today: 'tab.today', routes: 'tab.routes', buses: 'tab.buses', students: 'tab.students', invites: 'tab.invites', people: 'tab.people', compliance: 'tab.compliance',
+  messages: 'tab.messages', reports: 'tab.reports', school: 'tab.school',
 };
 
 function tabFromHash(): Tab {
@@ -110,6 +116,7 @@ export function App() {
   // The field empties first, and it is required, so the previous route's list can never be
   // published on this one. Only the latest choice may fill it.
   const routePick = useRef(0);
+  const filled = useRef<{ bus?: string; crew?: string }>({}); // what the last route filled in, cleared with it
   const [routeFill, setRouteFill] = useState<'loading' | 'filled' | 'empty' | 'failed' | null>(null);
   async function chooseRoute(id: string) {
     setRouteId(id);
@@ -117,6 +124,12 @@ export function App() {
     setRouteFill(id ? 'loading' : null);
     setStudentIds('');
     if (!id) return;
+    // The route's usual bus and its driver; the office can still change both.
+    const usual = vehicles.find(v => v.routeId === id && v.active !== false);
+    const driver = usual && staff?.find(s => s.vehicleId === usual.id && s.kind === 'driver' && s.active && crew.some(c => c.userId === s.userId));
+    if (usual) { setVehicleId(usual.id); if (!hasActiveDevice(usual)) setSource('phone'); } else if (vehicleId === filled.current.bus) setVehicleId('');
+    if (driver?.userId) setCrewId(driver.userId); else if (crewId && crewId === filled.current.crew) setCrewId('');
+    filled.current = { bus: usual?.id, crew: driver?.userId ?? undefined };
     try {
       const assigned = await listAssignments(identity, id);
       if (mine !== routePick.current) return;
@@ -155,7 +168,26 @@ export function App() {
   const [fleet, setFleet] = useState<Vehicle[] | null>(null); // buses as read with the board; null: that read failed
   const [source, setSource] = useState<'phone' | 'device'>('phone');
   const [vehicleId, setVehicleId] = useState('');
-  const tracked = vehicles.filter(hasActiveDevice);
+  const usable = vehicles.filter(v => v.active !== false);
+  const tracked = usable.filter(hasActiveDevice);
+  const studentCount = studentIds.split(',').filter(s => s.trim()).length;
+  const seats = vehicles.find(v => v.id === vehicleId)?.capacity;
+  const [staff, setStaff] = useState<Staff[] | null>(null);
+  const loadStaff = () => { void ops.listStaff(identity).then(s => { setStaff(s); setStaffFailed(false); }, () => setStaffFailed(true)); };
+  const [staffFailed, setStaffFailed] = useState(false);
+  useEffect(() => { setStaff(null); loadStaff(); }, [identity]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What this account may do, and the school's holidays. Both only add a line; the server decides.
+  const [office, setOffice] = useState<Office | null>(null);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
+  useEffect(() => {
+    let on = true;
+    setOffice(null); setHolidays([]);
+    ops.getOffice(identity).then(o => { if (on) setOffice(o); }, () => {});
+    ops.listHolidays(identity).then(h => { if (on) setHolidays(h); }, () => {});
+    return () => { on = false; };
+  }, [identity]);
+  const holiday = holidays.find(h => h.day === serviceDate);
+  const live = useLive(identity, tab === 'today' && identity.role === 'dispatcher');
   const [roster, setRoster] = useState<Student[]>([]);
   const [rosterNote, setRosterNote] = useState<Msg | null>(null);
   const [rosterVersion, setRosterVersion] = useState(0);
@@ -179,7 +211,7 @@ export function App() {
       const students = studentIds.split(',').map(s => s.trim()).filter(Boolean);
       const result = await publishTrip(identity, { tripId: crypto.randomUUID(), serviceDate, crewId, studentIds: students, ...(routeId ? { routeId } : {}),
         ...(plannedStart ? { plannedStart } : {}),
-        ...(source === 'device' ? { locationSource: 'device' as const, vehicleId } : {}) });
+        ...(source === 'device' ? { locationSource: 'device' as const } : {}), ...(vehicleId ? { vehicleId } : {}) });
       published = result.status === 201 || result.status === 200;
       if (result.status === 201) setMessage(msg('publish.done', { id: result.body.tripId ?? '' }));
       else if (result.status === 200) setMessage(msg('publish.same', { id: result.body.tripId ?? '' }));
@@ -324,6 +356,7 @@ export function App() {
       {identity.role === 'dispatcher' && <PanicPanel identity={identity} />}
 
       <SchoolPicker />
+      {office && office.you !== 'admin' && <p className="muted">{t(office.you === 'viewer' ? 'office.viewing' : 'office.limited')}</p>}
       <nav className="tabs" role="tablist" aria-label={t('tab.region')} onKeyDown={onTabKey}>
         {TABS.map(id => (
           <button key={id} type="button" role="tab" id={'tab-' + id} aria-controls={'panel-' + id}
@@ -331,12 +364,14 @@ export function App() {
         ))}
       </nav>
       <div role="tabpanel" id="panel-today" aria-labelledby="tab-today" className="panel" hidden={tab !== 'today'}>
+      <LiveAlerts identity={identity} state={live} />
       <section aria-label={t('board.region')} className="board">
         <div className="board-top">
           <div className="board-now">
             <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}</h2>
             {trips && <p className={'now' + (stale ? ' old' : counts.lost ? ' urgent' : counts.late ? ' late' : '')}>{stale ? t('board.asOf', { time: readAt, line }) : line}</p>}
             {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && serviceDate >= schoolToday() && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled }), counts.noTime && t('board.count.noTime', { n: counts.noTime })].filter(Boolean).join(', ')}</p>}
+            {holiday && <p className="stale-note">{t('holiday.today', { date: formatDate(serviceDate, lang), name: holiday.name })}</p>}
             {unwatched.length > 0 && <p className="muted">{t('board.unwatched', { trips: unwatched.map(tripLabel).join(', ') })}</p>}
             {trackersUnknown && <p className="muted">{t('board.unwatchedUnknown')}</p>}
             {checked && <p className={stale ? 'stale-note' : 'muted'}>{t(stale ? 'board.notUpdating' : 'board.checked', { time: readAt })}</p>}
@@ -385,19 +420,20 @@ export function App() {
                 {routeFill === 'failed' && <> <button type="button" onClick={() => void chooseRoute(routeId)}>{t('action.retry')}</button></>}
               </small>
               <label>{t('publish.source')}{' '}
-                <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
+                <select value={source} onChange={e => { setSource(e.target.value as 'phone' | 'device'); if (e.target.value === 'device' && !tracked.some(v => v.id === vehicleId)) setVehicleId(''); }}>
                   <option value="phone">{t('publish.sourcePhone')}</option>
                   <option value="device" disabled={tracked.length === 0}>{t(tracked.length === 0 ? 'publish.sourceDeviceNone' : 'publish.sourceDevice')}</option>
                 </select>
               </label>{' '}
-              {source === 'device' && (
+              {usable.length > 0 && (
                 <label>{t('publish.bus')}{' '}
-                  <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} required>
-                    <option value="">{t('publish.chooseBus')}</option>
-                    {tracked.map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
+                  <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} required={source === 'device'}>
+                    <option value="">{t(source === 'device' ? 'publish.chooseBus' : 'publish.noBus')}</option>
+                    {(source === 'device' ? tracked : usable).map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
                   </select>
                 </label>
               )}{' '}
+              {!!seats && studentCount > seats && <small role="status" className="stale-note" style={{ flexBasis: '100%' }}>{t('publish.overCapacity', { n: studentCount, seats })}</small>}
               <button type="submit" disabled={publishing || (source === 'device' && !vehicleId)}>{t(publishing ? 'publish.busy' : 'publish.submit')}</button>
             </form>
           </div>
@@ -433,34 +469,45 @@ export function App() {
                       onClick={() => setAttendanceFor(open ? null : trip.tripId)}>{t(open ? 'attendance.hide' : 'attendance.show')}</button></td>
                   <td><TripActions identity={identity} trip={trip} crew={crew} serviceDate={serviceDate} onChanged={() => loadBoard()} /></td>
                 </tr>
-                {open && <tr id={'attendance-' + trip.tripId}><td colSpan={7}><AttendancePanel identity={identity} tripId={trip.tripId} label={label} /></td></tr>}
+                {open && <tr id={'attendance-' + trip.tripId}><td colSpan={7}><AttendancePanel identity={identity} tripId={trip.tripId} label={label} serviceDate={serviceDate} /></td></tr>}
                 </Fragment>
               ); })}
             </tbody>
           </table>
         )}
       </section>
-
+      <LiveMap state={live} />
+      </div>
+      <div role="tabpanel" id="panel-messages" aria-labelledby="tab-messages" className="panel" hidden={tab !== 'messages'}>
+      {tab === 'messages' && <><ComplaintsPanel identity={identity} /><AnnouncementsPanel identity={identity} routes={routes} vehicles={usable} students={roster} /></>}
       </div>
       {rosterNote && <p role="status" style={{ color: 'var(--warn)' }}>{show(t, rosterNote)}</p>}
       <div role="tabpanel" id="panel-buses" aria-labelledby="tab-buses" className="panel" hidden={tab !== 'buses'}>
-      <FleetPanel identity={identity} onVehicles={list => {
+      <FleetPanel identity={identity} routes={routes} onVehicles={list => {
         setVehicles(list);
-        if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');
+        if (vehicleId && !list.some(v => v.id === vehicleId && v.active !== false && (source === 'phone' || hasActiveDevice(v)))) setVehicleId('');
       }} />
       </div>
       <div role="tabpanel" id="panel-routes" aria-labelledby="tab-routes" className="panel" hidden={tab !== 'routes'}>
       <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) void chooseRoute(''); }} />
+      {tab === 'routes' && <RouteChangesPanel identity={identity} routes={routes} />}
       </div>
       <div role="tabpanel" id="panel-students" aria-labelledby="tab-students" className="panel" hidden={tab !== 'students'}>
       <ImportPanel identity={identity} onImported={() => setRosterVersion(v => v + 1)} />
       <CardsPanel students={roster} />
+      <StudentsPanel identity={identity} students={roster} onSaved={() => setRosterVersion(v => v + 1)} />
       </div>
       <div role="tabpanel" id="panel-invites" aria-labelledby="tab-invites" className="panel" hidden={tab !== 'invites'}>
       <InvitePanel identity={identity} />
       </div>
       <div role="tabpanel" id="panel-people" aria-labelledby="tab-people" className="panel" hidden={tab !== 'people'}>
-      {tab === 'people' && <PeoplePanel identity={identity} />}
+      {tab === 'people' && <><StaffPanel identity={identity} failed={staffFailed} staff={staff} vehicles={vehicles} crew={crew} onSaved={loadStaff} /><PeoplePanel identity={identity} /></>}
+      </div>
+      <div role="tabpanel" id="panel-reports" aria-labelledby="tab-reports" className="panel" hidden={tab !== 'reports'}>
+      {tab === 'reports' && <ReportsPanel identity={identity} />}
+      </div>
+      <div role="tabpanel" id="panel-school" aria-labelledby="tab-school" className="panel" hidden={tab !== 'school'}>
+      {tab === 'school' && <><SchoolPanel identity={identity} /><HolidaysPanel identity={identity} onHolidays={setHolidays} /><OfficePanel identity={identity} office={office} /></>}
       </div>
       <div role="tabpanel" id="panel-compliance" aria-labelledby="tab-compliance" className="panel" hidden={tab !== 'compliance'}>
       {identity.role === 'dispatcher' && <CompliancePanel identity={identity} />}

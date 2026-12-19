@@ -354,10 +354,10 @@ describe('Admin app', () => {
     const today = screen.getByRole('tab', { name: 'Today' });
     today.focus();
     await userEvent.keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Routes' }).getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement?.id).toBe('tab-routes');
+    expect(screen.getByRole('tab', { name: 'Messages' }).getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement?.id).toBe('tab-messages');
     await userEvent.keyboard('{End}');
-    expect(screen.getByRole('tab', { name: 'Compliance' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'School' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('a refused publish says why, in the server\'s words after the translated line', async () => {
@@ -396,7 +396,37 @@ describe('Admin app', () => {
     expect(await screen.findByText('Saved Morning B.')).toBeTruthy();
     const put = calls.find(c => c.method === 'PUT');
     expect(put?.url).toBe('/v1/routes/id-1');
-    expect(put?.body).toEqual({ name: 'Morning B', stops: [{ id: 'id-2', name: 'Park Gate', lat: 28.6139, lng: 77.209 }] });
+    expect(put?.body).toEqual({ name: 'Morning B', stops: [{ id: 'id-2', name: 'Park Gate', lat: 28.6139, lng: 77.209, time: null }] });
+  });
+
+  it('choosing a route fills its usual bus and driver, and warns when the bus is too small', async () => {
+    const calls = api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'kid', stopId: 'p' }, { studentId: 'kid2', stopId: 'p' }] },
+      '/v1/vehicles': { vehicles: [{ ...bus, capacity: 1, active: true, routeId: 'r1' }] }, '/v1/crew': { crew: [{ userId: 'u9', name: 'Ramesh' }] },
+      '/v1/staff': { staff: [{ id: 'd', kind: 'driver', name: 'Ramesh', vehicleId: 'v1', userId: 'u9', active: true }] },
+      'POST /v1/trips': () => ({ status: 201, body: { tripId: 't' } }) });
+    render(<App />);
+    const form = (await screen.findByRole('option', { name: 'Morning A' })).closest('form')!;
+    await waitFor(() => expect(within(form).getByRole('option', { name: 'DL01AB1234' })).toBeTruthy());
+    await waitFor(() => expect(calls.some(c => c.url.startsWith('/v1/staff'))).toBe(true));
+    await userEvent.selectOptions(within(form).getByLabelText('Route'), 'r1');
+    expect(await within(form).findByText('2 students, but this bus has 1 seats.')).toBeTruthy();
+    await userEvent.click(within(form).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(calls.find(c => c.method === 'POST' && c.url === '/v1/trips')?.body).toMatchObject({ crewId: 'u9', vehicleId: 'v1', routeId: 'r1' }));
+  });
+
+  it('a message asks first, reaches one route, and says how many parents got it', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    const calls = api({ ...base, '/v1/routes': { routes: [morning] }, '/v1/announcements': { announcements: [] }, '/v1/complaints': { complaints: [] },
+      'POST /v1/announcements': { id: 'x', recipients: 12 } });
+    render(<App />);
+    await openTab('Messages');
+    const region = await screen.findByRole('region', { name: 'Message parents' });
+    await userEvent.selectOptions(within(region).getByLabelText('Send to'), 'route');
+    await userEvent.selectOptions(within(region).getByLabelText('One route'), 'r1');
+    await userEvent.type(within(region).getByLabelText('Message'), 'Use the back gate');
+    await userEvent.click(within(region).getByRole('button', { name: 'Send' }));
+    expect(await within(region).findByText('Sent to 12 parents.')).toBeTruthy();
+    expect(calls.find(c => c.method === 'POST')?.body).toMatchObject({ kind: 'general', target: 'route', targetId: 'r1', body: 'Use the back gate' });
   });
 
   it('sends the loaded version and offers a reload on a concurrent edit', async () => {

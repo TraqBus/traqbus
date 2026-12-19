@@ -1,11 +1,12 @@
 import { SchoolPicker, useActiveSchool, useReloadSchools } from './auth-gate.tsx';
 import { ClaimForm } from './claim.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
 import { studentName } from '../../../packages/api-client/src/index.ts';
 import { ageText, attendanceLine, CLIENT_STALE_MS, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
+import { Complaints, History, Holidays, Messages, NotRiding, Transport } from './School.tsx';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
@@ -89,7 +90,7 @@ export function App() {
   const [serviceDate, setServiceDate] = useState(localToday);
   const [children, setChildren] = useState<Student[] | null>(null);
   const [selected, setSelected] = useState('');
-  const [view, setView] = useState<{ snapshot: Snapshot; fetchedAt: number; tripId: string; studentId: string } | 'no-trip' | null>(null);
+  const [view, setView] = useState<{ snapshot: Snapshot; fetchedAt: number; tripId: string; studentId: string; bus?: string | null } | 'no-trip' | null>(null);
   const [error, setError] = useState<Msg | null>(null);
   const [loading, setLoading] = useState(false);
   const [childrenLoading, setChildrenLoading] = useState(true);
@@ -130,7 +131,7 @@ export function App() {
     let live = true;
     const timer = setInterval(() => {
       getSnapshot(identity, tripId, studentId).then(
-        snapshot => { if (live) setView({ snapshot, fetchedAt: Date.now(), tripId, studentId }); },
+        snapshot => { if (live) setView(v => ({ snapshot, fetchedAt: Date.now(), tripId, studentId, bus: v && v !== 'no-trip' ? v.bus : null })); },
         () => {},
       );
     }, 10_000);
@@ -172,7 +173,7 @@ export function App() {
       if (!current()) return;
       if (!trip) { setView('no-trip'); return; }
       const snapshot = await getSnapshot(identity, trip.tripId, selected);
-      if (current()) setView({ snapshot, fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected });
+      if (current()) setView({ snapshot, fetchedAt: Date.now(), tripId: trip.tripId, studentId: selected, bus: trip.vehicleRegistration });
     } catch (viewError) {
       if (current()) setError(errorMsg(viewError));
     } finally {
@@ -226,7 +227,7 @@ export function App() {
               <p style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].color }}>
                 {t(FRESHNESS[shownFreshness(view.snapshot, view.fetchedAt, now)].label)}
               </p>
-              <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t(`trip.${view.snapshot.status}`)}</p>
+              <p style={{ margin: '6px 0 0', color: '#6b7280' }}>{t(`trip.${view.snapshot.status}`)}{view.bus && <> {t('trip.bus', { bus: view.bus })}</>}</p>
             </>}
             <StopLine text={attendanceLine(view.snapshot, lang)} />
             <StopLine text={stopLine(view.snapshot, view.fetchedAt, Math.max(now, view.fetchedAt), lang)} />
@@ -237,6 +238,15 @@ export function App() {
           </div>
         )}
       </section>
+
+      <Messages identity={identity} />
+      {selected && <Fragment key={selected}>
+        <NotRiding identity={identity} studentId={selected} />
+        <Transport identity={identity} studentId={selected} />
+        <History identity={identity} studentId={selected} />
+      </Fragment>}
+      <Holidays identity={identity} />
+      {children && <Complaints identity={identity} students={children} />}
 
       {/* A second child is a second slip from the school office (one code per child). */}
       <details>

@@ -10,6 +10,7 @@ import { ApiError, tripOver } from '../../../packages/api-client/src/index.ts';
 import { LANGS, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { CrewKey, CrewT } from '../../../packages/i18n/src/crew.ts';
 import { useLang } from './lang.tsx';
+import { DutyCard, IssueReport, Sos, useDuty } from './Duty.tsx';
 import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
@@ -48,6 +49,8 @@ export function App() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<Problem | null>(null);
   const { lang, t, setLang } = useLang();
+  const duty = useDuty(identity);
+  const lastPoint = useRef<Point | null>(null);
 
   const capture = useRef<Capture | null>(null);
   // The chosen trip. A cancelled one cannot be started (ADR 0015); the server refuses it too.
@@ -104,6 +107,7 @@ export function App() {
   }, []);
 
   async function offer(point: Point) {
+    lastPoint.current = point;
     if (!capture.current) return;
     try {
       const result = await capture.current.offer(point);
@@ -221,6 +225,7 @@ export function App() {
         )}
         {!session && cancelled && <p role="status" style={{ color: '#991b1b', fontWeight: 600 }}>{t('trip.cancelledNote')}</p>}
         {session && <PanicBanner identity={identity} />}
+        {session && <Sos identity={identity} tripId={session.tripId} at={() => lastPoint.current} />}
         {session && (
           <div className="hero fresh">
             <p style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--ok)' }}>{t('capture.sharing')}</p>
@@ -232,9 +237,11 @@ export function App() {
           </div>
         )}
         {canDelay && !done && (session?.tripId ?? selected) && <DelayReport key={session?.tripId ?? selected} identity={identity} tripId={session?.tripId ?? selected} reported={chosen?.delay?.minutes ?? null} />}
+        {!done && (session || chosen?.status === 'scheduled' || chosen?.status === 'active') && <IssueReport key={'issue-' + (session?.tripId ?? selected)} identity={identity} tripId={session?.tripId ?? selected} />}
         {session && <Boarding identity={identity} tripId={session.tripId} onBusRolls={rolls => { onBus.current = rolls; }} />}
         {done && <p style={{ fontWeight: 600, color: '#374151' }}>{t('trip.ended')}</p>}
       </section>
+      <DutyCard identity={identity} state={duty} tripId={session?.tripId ?? selected} bus={chosen?.vehicleRegistration} />
     </main>
   );
 }

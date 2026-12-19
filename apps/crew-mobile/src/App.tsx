@@ -19,6 +19,7 @@ import { loadActiveTrip, saveActiveTrip, type ActiveTrip } from './store.ts';
 import { captureFor, endedElsewhere, ensurePermissions, flush, serial, startTracking, stopTracking, takeOfficeEndedNote, type PermissionState } from './tracking.ts';
 import { color, radius, space, type } from './theme.ts';
 import { Button } from './ui.tsx';
+import { DutyCard, IssueReport, Sos, useDuty } from './Duty.tsx';
 
 
 // Errors are kept as a key and translated when shown, so a language switch re-translates them.
@@ -53,6 +54,7 @@ function Pulse() {
 
 function ActiveTripView({ trip, todayRow, onEnded }: { trip: ActiveTrip; todayRow?: TripRow; onEnded: () => void }) {
   const { t, lang } = useLang();
+  const duty = useDuty(trip.school, trip.user);
   const [pending, setPending] = useState(0);
   const [lastSentAt, setLastSentAt] = useState<number | null>(trip.lastSentAt);
   const [authRequired, setAuthRequired] = useState(false);
@@ -99,6 +101,7 @@ function ActiveTripView({ trip, todayRow, onEnded }: { trip: ActiveTrip; todayRo
   return (
     <ScrollView contentContainerStyle={styles.activeScroll}>
       <PanicBanner school={trip.school} user={trip.user} />
+      <Sos school={trip.school} user={trip.user} tripId={trip.tripId} duty={duty.duty} />
       <Pulse />
       <Text style={styles.hero}>{t('active.hero')}</Text>
       <Text style={styles.muted}>{t('active.live')}</Text>
@@ -111,7 +114,9 @@ function ActiveTripView({ trip, todayRow, onEnded }: { trip: ActiveTrip; todayRo
       </View>
       {pending > 0 && <Button tone="quiet" label={t('active.retryUpload')} onPress={() => void flush(trip)} />}
       {todayRow?.status === 'active' && <DelayReport school={trip.school} user={trip.user} tripId={trip.tripId} reported={todayRow.delay?.minutes} />}
+      <IssueReport school={trip.school} user={trip.user} tripId={trip.tripId} />
       <Boarding trip={trip} onBusRolls={rolls => { onBus.current = rolls; }} />
+      <DutyCard school={trip.school} user={trip.user} state={duty} trips={todayRow ? [todayRow] : []} />
       <View style={{ height: space(2) }} />
       <Button tone="danger" label={t('trip.end')} busy={busy} onPress={end} />
     </ScrollView>
@@ -164,6 +169,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
     const timer = setInterval(() => setServiceDate(schoolToday()), 30_000);
     return () => clearInterval(timer);
   }, []);
+  const duty = useDuty(school, user);
   const lastLoad = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++lastLoad.current;
@@ -237,12 +243,14 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
             <View key={trip.tripId} style={styles.card}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>{trip.routeName ? trip.routeName + ' · ' : ''}{t('trip.students', { n: trip.studentCount ?? trip.studentIds.length })}</Text>
-                <Text style={styles.muted}>{t(`trip.${trip.status}`)}</Text>
+                <Text style={styles.muted}>{t(`trip.${trip.status}`)}{trip.plannedStart ? `, ${trip.plannedStart}` : ''}{trip.vehicleRegistration ? `. ${t('duty.bus', { bus: trip.vehicleRegistration })}` : ''}</Text>
                 {/* A cancelled trip cannot be started (ADR 0015); the server refuses it too. */}
                 {trip.status === 'cancelled' && <Text style={styles.cancelled}>{t('trip.cancelledNote')}</Text>}
                 {(trip.status === 'scheduled' || trip.status === 'active') && (
                   <View style={{ marginTop: space(1) }}>
                     <DelayReport school={school} user={user} tripId={trip.tripId} reported={trip.delay?.minutes ?? null} />
+                    <View style={{ height: space(1) }} />
+                    <IssueReport school={school} user={user} tripId={trip.tripId} />
                   </View>
                 )}
               </View>
@@ -253,6 +261,7 @@ function Home({ identity, onSignOut }: { identity?: Identity; onSignOut?: () => 
               )}
             </View>
           ))}
+          <DutyCard school={school} user={user} state={duty} trips={trips ?? []} />
           {onSignOut && <View style={{ marginTop: space(4) }}><Button tone="quiet" label={t('signin.out')} onPress={onSignOut} /></View>}
         </ScrollView>
       )}

@@ -32,7 +32,7 @@ test('routes: dispatcher edits, crew reads, guardians cannot; deletions are expl
   const reordered = [stops[1], stops[0]];
   assert.equal((await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops: reordered })).status, 200);
   const crewView = await call('crew', 's1', 'crew', 'GET', '/v1/routes');
-  assert.deepEqual(crewView.body.routes, [{ id: 'r1', name: 'Morning A', version: 3, stops: reordered }], 'crew reads, order kept');
+  assert.deepEqual(crewView.body.routes, [{ id: 'r1', name: 'Morning A', version: 3, stops: reordered.map(s => ({ ...s, time: null })) }], 'crew reads, order kept');
   // Optimistic concurrency: a save from a stale copy is refused; from the current one it applies.
   const stale = await disp('PUT', '/v1/routes/r1', { name: 'Morning A', stops, version: 2 });
   assert.equal(stale.status, 409);

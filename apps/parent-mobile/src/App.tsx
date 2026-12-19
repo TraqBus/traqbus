@@ -13,6 +13,7 @@ import { attendanceLine, errorMsg, exceptionLines, languageAction, leadLabel, st
 import { LANGS, translator, type Lang, type Msg } from '../../../packages/i18n/src/index.ts';
 import { LangProvider, useLang } from './lang.tsx';
 import { Button } from './ui.tsx';
+import { Complaints, History, Holidays, Messages, NotRiding, Transport } from './School.tsx';
 
 // How early the bus-near alert comes. Chips save immediately; failure keeps the old choice.
 function AlertLead({ school, user, onLanguage }: { school: string; user: string; onLanguage: (server: Lang | null) => void }) {
@@ -225,6 +226,7 @@ function Home({ identity, actions }: { identity?: Identity; actions?: Actions })
   // Kept as a key and translated when shown, so switching language re-translates it.
   const [error, setError] = useState<Msg | null>(null);
   const [push, setPush] = useState<PushState | null>(null);
+  const [version, setVersion] = useState(0); // a pull to refresh reads the school's sections again too
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -263,7 +265,8 @@ function Home({ identity, actions }: { identity?: Identity; actions?: Actions })
 
   // Tapping "Bus has started" opens that trip directly, including from a cold start.
   useEffect(() => {
-    const open = (data: unknown) => { const r = routeFromNotification(data); if (r) setRoute(r); };
+    // A message or a complaint reply has no trip: go to the home screen, which shows it.
+    const open = (data: unknown) => { const r = routeFromNotification(data); setRoute(r); if (!r) setVersion(v => v + 1); };
     // Clear after handling so an old tap does not reopen the trip on a later cold start.
     void Notifications.getLastNotificationResponseAsync().then(r => {
       if (!r) return;
@@ -278,7 +281,7 @@ function Home({ identity, actions }: { identity?: Identity; actions?: Actions })
   return (
     <SafeAreaView style={styles.screen}>
       <StatusBar style="light" />
-      <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} tintColor={color.accent} />}>
+      <ScrollView contentContainerStyle={styles.list} refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { setVersion(v => v + 1); void load(); }} tintColor={color.accent} />}>
         <View style={styles.brandRow}>
           <Text style={styles.brand}>Traqbus</Text>
           <View accessibilityRole="radiogroup" accessibilityLabel={t('lang.label')} style={styles.chips}>
@@ -326,6 +329,11 @@ function Home({ identity, actions }: { identity?: Identity; actions?: Actions })
             <Text style={styles.chevron}>{'>'}</Text>
           </Pressable>
         ); })}
+        <Messages key={`m${version}-${school}-${user}`} school={school} user={user} />
+        {students?.map(s => <Transport key={`${s.studentId}-${version}-${school}-${user}`} school={school} user={user} student={s} />)}
+        {students?.map(s => <View key={`r${s.studentId}-${version}-${school}-${user}`}><NotRiding school={school} user={user} student={s} /><History school={school} user={user} student={s} /></View>)}
+        <Holidays key={`h${version}-${school}-${user}`} school={school} user={user} />
+        {students && <Complaints key={`c${version}-${school}-${user}`} school={school} user={user} students={students} />}
         {actions && (
           <View style={{ gap: space(1), marginTop: space(2) }}>
             <Button tone="quiet" label={t('claim.add')} onPress={actions.onAddChild} />

@@ -3,24 +3,29 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 
-const bodyLimit = 16_384;
+// Most bodies are small. The paths that take a file, a student list or a long route allow more; their
+// handlers check the exact size again. Until this table, a roster over 16 KB was refused here.
+const bodyLimitFor = (path: string) => path === '/v1/files' ? 2_900_000 : path === '/v1/roster/import' ? 2_097_152
+  : path === '/v1/invitations/bulk' ? 262_144 : path.startsWith('/v1/routes/') ? 131_072 : 16_384;
 const internalOrigin = 'http://traqbus.internal';
 type Handler = (request: Request) => Promise<Response>;
 
-async function readBody(incoming: IncomingMessage): Promise<Uint8Array<ArrayBuffer> | undefined> {
+async function readBody(incoming: IncomingMessage, bodyLimit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const declaredLength = incoming.headers['content-length'];
   if (declaredLength && Number(declaredLength) > bodyLimit) return undefined;
 
   // Closing the connection after a 413 lets the response reach the client before the stream is destroyed.
-  let body: Uint8Array<ArrayBuffer> | undefined;
+  const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of incoming.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
     if (size + chunk.byteLength > bodyLimit) return undefined;
-    body ??= new Uint8Array(bodyLimit);
-    body.set(chunk, size);
+    chunks.push(chunk);
     size += chunk.byteLength;
   }
-  return body?.subarray(0, size) ?? new Uint8Array();
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
 }
 
 function writeError(outgoing: ServerResponse, status: number, message: string): void {
@@ -66,7 +71,12 @@ async function sendResponse(outgoing: ServerResponse, response: Response, method
   await pipeline(Readable.fromWeb(body), outgoing);
 }
 
-export function createHttpServer(handler: Handler) {
+// Files and student lists are read whole, so the sender is checked first, and only a few are held at once,
+// so a flood of them cannot use up the memory that tracking and SOS need.
+const LARGE = 300_000, MAX_LARGE = 20, LARGE_MS = 60_000;
+
+export function createHttpServer(handler: Handler, signedIn: (request: Request) => Promise<unknown> = async () => true) {
+  let large = 0;
   return createServer(async (incoming, outgoing) => {
     const abort = new AbortController();
     outgoing.once('close', () => {
@@ -79,7 +89,20 @@ export function createHttpServer(handler: Handler) {
         writeError(outgoing, 400, 'Invalid request target');
         return;
       }
-      const body = await readBody(incoming);
+      const limit = bodyLimitFor(target.split('?', 1)[0]), isLarge = limit > LARGE && method !== 'GET';
+      if (isLarge && large >= MAX_LARGE) {
+        writeError(outgoing, 503, 'Busy, try again');
+        return;
+      }
+      if (isLarge && !await signedIn(fetchRequest(incoming, target, method, new Uint8Array(0), abort.signal)).catch(() => false)) {
+        writeError(outgoing, 401, 'Sign-in required');
+        return;
+      }
+      let body;
+      if (isLarge) large++;
+      // A slow phone gets a minute; after that the place goes to someone else.
+      const late = isLarge ? setTimeout(() => incoming.destroy(), LARGE_MS) : undefined;
+      try { body = await readBody(incoming, limit); } finally { if (isLarge) large--; clearTimeout(late); }
       if (abort.signal.aborted || outgoing.destroyed) return;
       if (!body) {
         writeError(outgoing, 413, 'Request body too large');

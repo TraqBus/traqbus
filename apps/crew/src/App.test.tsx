@@ -114,8 +114,36 @@ describe('Crew console', () => {
     expect(await screen.findByText(/Trip ended/)).toBeTruthy();
   });
 
+  it('checks in, shows the stops, and sends an SOS with the last position', async () => {
+    const other = routedFetch();
+    const sos: unknown[] = [];
+    vi.stubGlobal('confirm', () => true);
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.endsWith('/v1/duty')) return { ok: true, json: async () => (init?.method === 'POST' ? { checkedInAt: '2026-12-20T01:30:00Z' } : { checkedInAt: null,
+        school: { name: 'DPS', phone: null, emergencyPhone: '9876543210' }, trips: [{ tripId: 'trip-1', stops: [{ id: 'p', name: 'Park Gate', time: '07:20' }] }] }) };
+      if (url.endsWith('/v1/incidents') && init?.method === 'POST') {
+        sos.push(JSON.parse(init.body!));
+        return sos.length > 1 ? { ok: true, json: async () => ({ incident: { id: 'i', presses: 1 } }) } : { ok: false, status: 500, json: async () => ({}) };
+      }
+      return other(url, init);
+    }));
+    render(<LangProvider><App /></LangProvider>);
+    expect(await screen.findByText('Park Gate, 07:20')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'I am on duty today' }));
+    expect(await screen.findByText(/On duty since/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /SOS/ })).toBeNull(); // only while a trip runs
+    await userEvent.click(screen.getByRole('button', { name: 'Start trip and share location' }));
+    const button = await screen.findByRole('button', { name: 'SOS: alert the school office' });
+    await act(async () => { geoSuccess?.({ coords: { latitude: 28.6, longitude: 77.2 }, timestamp: 1000 }); });
+    await userEvent.click(button);
+    expect(await screen.findByText(/the SOS may NOT have arrived/)).toBeTruthy();
+    await userEvent.click(button);
+    expect(await screen.findByText(/SOS sent/)).toBeTruthy();
+    expect(sos).toEqual([{ tripId: 'trip-1', latitude: 28.6, longitude: 77.2 }, { tripId: 'trip-1', latitude: 28.6, longitude: 77.2 }]);
+  });
+
   it('warns when the child has no trips that day', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ trips: [] }) }));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: !url.includes('/v1/duty'), json: async () => ({ trips: [] }) })));
     render(<LangProvider><App /></LangProvider>);
     expect(await screen.findByText(/No trips assigned/)).toBeTruthy();
   });

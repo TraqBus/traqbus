@@ -97,3 +97,37 @@ test('an unexpected handler failure is reported generically', async t => {
   assert.ok(result.body.length > 0);
   assert.ok(!result.body.includes(detail));
 });
+
+test('only a few large uploads are held at once; small requests go on', async t => {
+  const port = await listen(t, async () => new Response('ok'));
+  const open = Array.from({ length: 20 }, () => {
+    const upload = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/files', agent: false });
+    upload.on('error', () => {});
+    upload.write('x');
+    return upload;
+  });
+  t.after(() => open.forEach(u => u.destroy()));
+  let full;
+  for (let i = 0; i < 50 && full?.status !== 503; i++) full = await exchange(port, { method: 'POST', path: '/v1/files', chunks: ['x'] });
+  assert.equal(full.status, 503);
+  assert.equal((await exchange(port, { method: 'POST', path: '/v1/incidents', chunks: ['{}'] })).status, 200);
+  open.forEach(u => u.destroy());
+  let after;
+  for (let i = 0; i < 50 && after?.status !== 200; i++) after = await exchange(port, { method: 'POST', path: '/v1/files', chunks: ['x'] });
+  assert.equal(after.status, 200, 'a dropped upload gives its place back');
+});
+
+test('a large upload with no sign-in is refused before its body is read', async t => {
+  const server = createHttpServer(async () => new Response('ok'), async request => request.headers.has('authorization'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const port = server.address().port;
+  const status = await new Promise((resolve, reject) => {
+    const upload = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/files', agent: false }, r => { resolve(r.statusCode); upload.destroy(); });
+    upload.on('error', reject);
+    upload.write('x'); // never finished
+  });
+  assert.equal(status, 401);
+  assert.equal((await exchange(port, { method: 'POST', path: '/v1/files', headers: { authorization: 'x' }, chunks: ['x'] })).status, 200);
+});

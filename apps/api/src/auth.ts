@@ -24,24 +24,24 @@ function bearer(request: Request): string | undefined {
 // it is acting as (each app has a fixed role), so a multi-role account — a parent
 // who is also crew — resolves to the right actor rather than an arbitrary pick.
 async function resolveActor(pool: Pool, { userId, schoolId, role }: Identity): Promise<SchoolActor | undefined> {
-  const { rows } = await pool.query(
-    `SELECT 1 FROM school_members
+  const { rows } = await pool.query<{ office_role: SchoolActor['office'] }>(
+    `SELECT office_role FROM school_members
      WHERE school_id = $1 AND user_id = $2 AND role = $3 AND revoked_at IS NULL`,
     [schoolId, userId, role],
   );
-  return rows[0] ? { userId, schoolId, role } : undefined;
+  return rows[0] ? { userId, schoolId, role, ...(role === 'dispatcher' ? { office: rows[0].office_role } : {}) } : undefined;
 }
 
 // Map a verified (issuer, subject) to our internal user id and confirm membership in one
 // query. An unmapped subject is unauthenticated, never auto-provisioned.
 async function resolveIdentity(pool: Pool, issuer: string, subject: string, schoolId: string, role: SchoolActor['role']): Promise<SchoolActor | undefined> {
-  const { rows } = await pool.query<{ user_id: string }>(
-    `SELECT i.user_id FROM identities i
+  const { rows } = await pool.query<{ user_id: string; office_role: SchoolActor['office'] }>(
+    `SELECT i.user_id, m.office_role FROM identities i
      JOIN school_members m ON m.user_id = i.user_id
      WHERE i.issuer = $1 AND i.subject = $2 AND i.disabled_at IS NULL AND m.school_id = $3 AND m.role = $4 AND m.revoked_at IS NULL`,
     [issuer, subject, schoolId, role],
   );
-  return rows[0] ? { userId: rows[0].user_id, schoolId, role } : undefined;
+  return rows[0] ? { userId: rows[0].user_id, schoolId, role, ...(role === 'dispatcher' ? { office: rows[0].office_role } : {}) } : undefined;
 }
 
 export type OidcConfig = {
@@ -152,12 +152,12 @@ export function fixtureIdentify(): Identify {
 }
 
 // Active memberships for a user: the schools and roles the apps let them choose from.
-export async function membershipsFor(pool: Pool, userId: string): Promise<{ schoolId: string; role: SchoolActor['role'] }[]> {
-  const { rows } = await pool.query<{ school_id: string; role: SchoolActor['role'] }>(
-    'SELECT school_id, role FROM school_members WHERE user_id = $1 AND revoked_at IS NULL ORDER BY school_id COLLATE "C", role',
+export async function membershipsFor(pool: Pool, userId: string): Promise<{ schoolId: string; role: SchoolActor['role']; schoolName: string | null }[]> {
+  const { rows } = await pool.query<{ school_id: string; role: SchoolActor['role']; name: string | null }>(
+    'SELECT m.school_id, m.role, s.name FROM school_members m JOIN schools s ON s.id = m.school_id WHERE m.user_id = $1 AND m.revoked_at IS NULL ORDER BY m.school_id COLLATE "C", m.role',
     [userId],
   );
-  return rows.map(r => ({ schoolId: r.school_id, role: r.role }));
+  return rows.map(r => ({ schoolId: r.school_id, role: r.role, schoolName: r.name }));
 }
 
 // Dev/staging only. Trusts request headers for identity so client and backend

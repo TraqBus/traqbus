@@ -15,6 +15,7 @@
     "test:transport": "node --test --test-isolation=none tests/integration/http-server.test.mjs",
     "seed:staging": "node scripts/seed-staging.mjs",
     "smoke:staging": "node scripts/smoke-staging-trip.mjs",
+    "demo": "node --env-file-if-exists=.env.test.local scripts/demo.mjs",
     "gateway": "node apps/api/src/gateway/main.ts",
     "sim:ais140": "node scripts/ais140-sim.mjs",
     "verify:audit": "node scripts/verify-audit.mjs",

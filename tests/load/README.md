@@ -70,6 +70,24 @@ device-sourced position, so the reads exercised the real join, not an empty trip
 ingest p95 in the reduced run is unexplained (it ran first, on a cold database); repeat runs
 would tell whether it is warm-up.
 
+### Laptop run at pilot size, with routes and alerts (not capacity evidence)
+
+2026-12-20, same laptop and setup. Seed: 100 schools, 2,000 active trips, each on a 10-stop route, and
+20,000 guardians, one phone each. Buses drive their route, so arrival times, bus-near alerts and the push queue all run.
+Target rate (200 writes/s, 1,300 reads/s) for 2 minutes. Pushes go to the log, not to Expo.
+
+| | Ingest p95 | Snapshot p95 | Errors, dropped | Oldest arrival time at the end | Alert to push, p95 |
+|---|---|---|---|---|---|
+| `PG_POOL_MAX=10` | 14.2 ms | 15.8 ms | 0 | 17 s | 7.7 s |
+| `PG_POOL_MAX=20` | 9.4 ms | 11.9 ms | 0 | 13 s | 9.9 s |
+
+Before this run the arrival-time pass used one connection and took about 23 s for 2,000 trips, and the push
+queue moved 25 events a second against about 55 arriving. A fixed four connections for the pass, out of a
+pool of 10, pushed request p95 past 600 ms. It now takes at most one in five of the pool.
+
+A pass over 2,000 trips still takes longer than its 10 s tick, so a bus-near alert can be that much later. Past about
+1,000 trips running at once, raise `PG_POOL_MAX` to 20 if the database allows it.
+
 ### Staging
 
 Not run. Staging does not exist yet.
