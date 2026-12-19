@@ -152,10 +152,11 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
 
       {routes && routes.length === 0 && <p>{t('routes.none')}</p>}
       {routes && routes.length > 0 && (
-        <ul aria-label={t('routes.list')} style={{ paddingLeft: 18 }}>
+        <ul aria-label={t('routes.list')} className="rows">
           {routes.map(r => (
-            <li key={r.id} style={{ margin: '4px 0' }}>
-              <strong>{r.name}</strong> {t('routes.stopCount', { n: r.stops.length })}{' '}
+            <li key={r.id}>
+              <div className="row-main"><strong>{r.name}</strong> <span className="muted">{t('routes.stopCount', { n: r.stops.length })}</span>
+                <ol className="stop-line" aria-label={t('routes.stopsInOrder')}>{r.stops.map(stop => <li key={stop.id}>{stop.name}</li>)}</ol></div>
               <button type="button" onClick={() => open(toDraft(r))} aria-label={t('routes.editLabel', { name: r.name })}>{t('action.edit')}</button>{' '}
               <button type="button" onClick={() => void copyReturn(r)} disabled={busy} aria-label={t('routes.copyLabel', { name: r.name })}>{t('routes.copy')}</button>{' '}
               <button type="button" onClick={() => void remove(r)} disabled={busy} aria-label={t('routes.deleteLabel', { name: r.name })}>{t('action.delete')}</button>
@@ -163,7 +164,7 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
           ))}
         </ul>
       )}
-      <button type="button" onClick={() => open(emptyDraft())}>{t('routes.new')}</button>
+      <button type="button" className={draft ? undefined : 'primary'} onClick={() => open(emptyDraft())}>{t('routes.new')}</button>
 
       {draft && (
         <form aria-label={t('routes.editor')} onSubmit={e => { e.preventDefault(); void save(); }}

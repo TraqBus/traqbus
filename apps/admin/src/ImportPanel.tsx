@@ -69,7 +69,7 @@ export function ImportPanel({ identity, onImported }: { identity: Identity; onIm
       <p style={{ color: 'var(--muted)', marginTop: 0 }}>
         {t('import.help')} <a href={templateHref} download="traqbus-students.csv">{t('import.template')}</a>
       </p>
-      <label>{t('import.file')} <input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => void choose(e.target.files?.[0])} /></label>
+      <label className="field">{t('import.file')} <input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => void choose(e.target.files?.[0])} /></label>
       {busy && <p role="status">{t('import.checking')}</p>}
       {message && <p role="status" style={{ fontWeight: 600 }}>{show(t, message)}</p>}
       {fileError && <p role="alert" style={{ color: 'var(--bad)' }}>{fileError}</p>}

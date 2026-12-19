@@ -13,11 +13,15 @@ import { PeoplePanel } from './PeoplePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
 import { TripActions } from './TripActions.tsx';
 import { AttendancePanel } from './AttendancePanel.tsx';
+import { boardCounts, boardOrder, needOf, schoolClock } from './board-model.ts';
 import { CompliancePanel } from './CompliancePanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
 import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { AdminKey } from '../../../packages/i18n/src/admin.ts';
+
+const tripLabel = (trip: TripRow) => trip.routeName ?? trip.tripId.slice(0, 8);
+const BOARD_POLL_MS = 30_000;
 
 const STATUS_LABEL: Record<TripRow['status'], AdminKey> = {
   scheduled: 'trip.scheduled',
@@ -73,6 +77,9 @@ export function App() {
   const [repeating, setRepeating] = useState(false);
   const [pendingCopy, setPendingCopy] = useState<RepeatResult | null>(null);
   const [copyFrom, setCopyFrom] = useState(''); // empty: the last school day with trips
+  const [addOpen, setAddOpen] = useState<boolean | null>(null); // null: open only when the day is empty
+  const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [attendanceFor, setAttendanceFor] = useState<string | null>(null);
   const repeatSeq = useRef(0);
   const [crewId, setCrewId] = useState(import.meta.env.DEV ? 'crew-a' : '');
@@ -170,11 +177,11 @@ export function App() {
     }
     // Refresh the board only after a publish: loading it clears the error line, which would hide why
     // a publish was refused.
-    if (published) await loadBoard();
+    if (published) { setAddOpen(null); await loadBoard(); }
   }
 
   // The board follows the chosen date, so the office sees today without pressing Refresh.
-  useEffect(() => { setTrips(null); setRepeatNote([]); setPendingCopy(null); repeatSeq.current++; setRepeating(false); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTrips(null); setCheckedAt(null); setStale(false); setAddOpen(null); setRepeatNote([]); setPendingCopy(null); repeatSeq.current++; setRepeating(false); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Copy the last school day's trips onto the chosen date. First a preview the clerk confirms
   // (source day, count, trips already there); repeating twice copies nothing new. A reply for a
@@ -197,6 +204,7 @@ export function App() {
       } else {
         setPendingCopy(null);
         setRepeatNote([msg('board.repeated', { n: r.created, date: formatDate(r.fromDate, lang) }), ...skippedNote]);
+        setAddOpen(null);
         await loadBoard();
       }
     } catch (repeatError) {
@@ -216,7 +224,7 @@ export function App() {
     setError(null);
     try {
       const list = await listTrips(identity, serviceDate);
-      if (mine === boardLoad.current) setTrips(list);
+      if (mine === boardLoad.current) { setTrips(list); setCheckedAt(schoolClock()); setStale(false); }
     } catch (loadError) {
       if (mine === boardLoad.current) setError(errorMsg(loadError));
     } finally {
@@ -224,9 +232,38 @@ export function App() {
     }
   }
 
+  // Today's board refreshes by itself, so the status line is never an old answer. A failed refresh
+  // keeps the last board and says since when it has not updated.
+  useEffect(() => {
+    if (tab !== 'today' || serviceDate !== schoolToday()) return;
+    const timer = setInterval(() => {
+      if (document.hidden || loading) return;
+      const mine = ++boardLoad.current;
+      listTrips(identity, serviceDate).then(
+        list => { if (mine === boardLoad.current) { setTrips(list); setCheckedAt(schoolClock()); setStale(false); } },
+        () => { if (mine === boardLoad.current) setStale(true); },
+      );
+    }, BOARD_POLL_MS);
+    return () => clearInterval(timer);
+  }, [tab, serviceDate, loading, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const now = serviceDate === schoolToday() ? schoolClock() : null;
+  const counts = boardCounts(trips ?? [], now);
+  // An empty day opens the form, since adding trips is the only thing to do there.
+  const adding = addOpen ?? trips?.length === 0;
+  const firstStart = boardOrder((trips ?? []).filter(trip => trip.status === 'scheduled'), null)[0]?.plannedStart;
+  const firstNeed = boardOrder(trips ?? [], now).find(trip => needOf(trip, now));
+  const urgent = (trips ?? []).some(trip => needOf(trip, now) === 'lost');
+  const nowLine = !trips?.length ? t('board.empty')
+    : firstNeed ? (counts.needs > 1 ? t('board.now.needs', { n: counts.needs })
+      : t(needOf(firstNeed, now) === 'lost' ? 'board.now.lost' : 'board.now.late', { trip: tripLabel(firstNeed), time: firstNeed.plannedStart ?? '' }))
+      : counts.active ? t(counts.active === 1 ? 'board.now.active.one' : 'board.now.active', { n: counts.active })
+        : counts.scheduled ? (firstStart ? t('board.now.next', { time: firstStart }) : t('board.now.waiting'))
+          : t(counts.completed ? 'board.now.done' : 'board.now.cancelled');
+
   return (
-    <main style={{ maxWidth: 1200 }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+    <main>
+      <header>
         <h1>{t('app.title')}</h1>
         <LangPicker />
       </header>
@@ -239,98 +276,95 @@ export function App() {
             aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{t(TAB_LABEL[id])}</button>
         ))}
       </nav>
-      {import.meta.env.DEV && (
-        <section aria-label={t('dev.region')} style={{ background: 'var(--paper)', padding: 12, borderRadius: 8, marginBottom: 20 }}>
-          <strong>{t('dev.title')}</strong>{' '}
-          <label>{t('dev.school')} <input value={identity.school} onChange={e => setIdentity({ ...identity, school: e.target.value })} /></label>{' '}
-          <label>{t('dev.user')} <input value={identity.user} onChange={e => setIdentity({ ...identity, user: e.target.value })} /></label>{' '}
-          <label>{t('dev.role')}{' '}
-            <select value={identity.role} onChange={e => setIdentity({ ...identity, role: e.target.value as Identity['role'] })}>
-              <option value="dispatcher">dispatcher</option>
-              <option value="crew">crew</option>
-              <option value="guardian">guardian</option>
-            </select>
-          </label>
-        </section>
-      )}
-
       <div role="tabpanel" id="panel-today" aria-labelledby="tab-today" className="panel" hidden={tab !== 'today'}>
-      <section aria-label={t('publish.title')}>
-        <h2>{t('publish.title')}</h2>
-        <form onSubmit={onPublish}>
-          <label>{t('publish.date')} <input type="date" value={serviceDate} onChange={e => setServiceDate(e.target.value)} required /></label>{' '}
-          <label>{t('publish.time')} <input type="time" value={plannedStart} onChange={e => setPlannedStart(e.target.value)} /></label>{' '}
-          <label>{t('publish.route')}{' '}
-            <select value={routeId} onChange={e => { void chooseRoute(e.target.value); }}>
-              <option value="">{t('publish.noRoute')}</option>
-              {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </label>{' '}
-          {crew.length > 0 ? (
-            <label>{t('publish.crew')}{' '}
-              <select value={crewId} onChange={e => setCrewId(e.target.value)} required>
-                <option value="">{t('publish.chooseCrew')}</option>
-                {crewId && !crew.some(c => c.userId === crewId) && <option value={crewId}>{crewId}</option>}
-                {crew.map(c => <option key={c.userId} value={c.userId}>{c.name ? (crew.filter(o => o.name === c.name).length > 1 ? `${c.name} (${c.userId.slice(-4)})` : c.name) : c.userId}</option>)}
-              </select>
-            </label>
-          ) : (
-            <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required aria-describedby="crew-hint" /></label>
-          )}{' '}
-          {crew.length === 0 && <small id="crew-hint" className="muted" style={{ flexBasis: '100%' }}>{t(crewFailed ? 'publish.crewFailed' : 'publish.crewHint')}</small>}
-          <label>{t('publish.students')} <input value={studentIds} onChange={e => { routePick.current++; setStudentIds(e.target.value); }} required aria-describedby={routeId ? 'students-from-route' : undefined} /></label>{' '}
-          {routeId && <small id="students-from-route" className="muted" style={{ flexBasis: '100%' }}>{t('publish.fromRoute')}</small>}
-          <label>{t('publish.source')}{' '}
-            <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
-              <option value="phone">{t('publish.sourcePhone')}</option>
-              <option value="device" disabled={tracked.length === 0}>{t(tracked.length === 0 ? 'publish.sourceDeviceNone' : 'publish.sourceDevice')}</option>
-            </select>
-          </label>{' '}
-          {source === 'device' && (
-            <label>{t('publish.bus')}{' '}
-              <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} required>
-                <option value="">{t('publish.chooseBus')}</option>
-                {tracked.map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
-              </select>
-            </label>
-          )}{' '}
-          <button type="submit" disabled={publishing || (source === 'device' && !vehicleId)}>{t(publishing ? 'publish.busy' : 'publish.submit')}</button>
-        </form>
-        <p role="status" style={{ color: 'var(--ok)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
-      </section>
-
-      <section aria-label={t('board.region')}>
-        <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}{' '}
-          <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>{' '}
-          {!pendingCopy && <>
-            <label>{t('board.copyFrom')} <input type="date" value={copyFrom} max={serviceDate} onChange={e => setCopyFrom(e.target.value)} /></label>{' '}
-            <button type="button" onClick={() => onRepeat(false)} disabled={repeating}>{t(repeating ? 'board.repeating' : copyFrom ? 'board.repeatFrom' : 'board.repeat')}</button>
-          </>}
-        </h2>
+      <section aria-label={t('board.region')} className="board">
+        <div className="board-top">
+          <div className="board-now">
+            <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}</h2>
+            {trips && <p className={'now' + (urgent ? ' urgent' : counts.needs ? ' late' : '')}>{nowLine}</p>}
+            {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled })].filter(Boolean).join(', ')}</p>}
+            {checkedAt && <p className={stale ? 'stale-note' : 'muted'}>{t(stale ? 'board.notUpdating' : 'board.checked', { time: checkedAt })}</p>}
+          </div>
+          <div className="board-tools">
+            <label className="field">{t('publish.date')} <input type="date" value={serviceDate} onChange={e => { if (e.target.value) setServiceDate(e.target.value); }} required /></label>
+            <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>
+            <button type="button" className={adding ? undefined : 'primary'} aria-expanded={adding} aria-controls="add-trips" onClick={() => setAddOpen(!adding)}>{t(adding ? 'board.addClose' : 'board.add')}</button>
+          </div>
+        </div>
+        <p role="status" className="done-note">{show(t, message)}</p>
+        <p role="alert">{show(t, error)}</p>
+        <div id="add-trips" className="add-trips" hidden={!adding}>
+          <div className="add-copy">
+            <h3>{t('board.copyTitle')}</h3>
+            <p className="muted">{t('board.copyHint')}</p>
+            <label className="field">{t('board.copyFrom')} <input type="date" value={copyFrom} max={serviceDate} onChange={e => setCopyFrom(e.target.value)} /></label>
+            <button type="button" onClick={() => onRepeat(false)} disabled={repeating || pendingCopy !== null}>{t(repeating ? 'board.repeating' : copyFrom ? 'board.repeatFrom' : 'board.repeat')}</button>
+          </div>
+          <div className="add-new">
+            <h3>{t('publish.title')}</h3>
+            <form onSubmit={onPublish}>
+              <label>{t('publish.time')} <input type="time" value={plannedStart} onChange={e => setPlannedStart(e.target.value)} /></label>{' '}
+              <label>{t('publish.route')}{' '}
+                <select value={routeId} onChange={e => { void chooseRoute(e.target.value); }}>
+                  <option value="">{t('publish.noRoute')}</option>
+                  {routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </label>{' '}
+              {crew.length > 0 ? (
+                <label>{t('publish.crew')}{' '}
+                  <select value={crewId} onChange={e => setCrewId(e.target.value)} required>
+                    <option value="">{t('publish.chooseCrew')}</option>
+                    {crewId && !crew.some(c => c.userId === crewId) && <option value={crewId}>{crewId}</option>}
+                    {crew.map(c => <option key={c.userId} value={c.userId}>{c.name ? (crew.filter(o => o.name === c.name).length > 1 ? `${c.name} (${c.userId.slice(-4)})` : c.name) : c.userId}</option>)}
+                  </select>
+                </label>
+              ) : (
+                <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required aria-describedby="crew-hint" /></label>
+              )}{' '}
+              {crew.length === 0 && <small id="crew-hint" className="muted" style={{ flexBasis: '100%' }}>{t(crewFailed ? 'publish.crewFailed' : 'publish.crewHint')}</small>}
+              <label>{t('publish.students')} <input value={studentIds} onChange={e => { routePick.current++; setStudentIds(e.target.value); }} required aria-describedby={routeId ? 'students-from-route' : undefined} /></label>{' '}
+              {routeId && <small id="students-from-route" className="muted" style={{ flexBasis: '100%' }}>{t('publish.fromRoute')}</small>}
+              <label>{t('publish.source')}{' '}
+                <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
+                  <option value="phone">{t('publish.sourcePhone')}</option>
+                  <option value="device" disabled={tracked.length === 0}>{t(tracked.length === 0 ? 'publish.sourceDeviceNone' : 'publish.sourceDevice')}</option>
+                </select>
+              </label>{' '}
+              {source === 'device' && (
+                <label>{t('publish.bus')}{' '}
+                  <select value={vehicleId} onChange={e => setVehicleId(e.target.value)} required>
+                    <option value="">{t('publish.chooseBus')}</option>
+                    {tracked.map(v => <option key={v.id} value={v.id}>{v.registration}</option>)}
+                  </select>
+                </label>
+              )}{' '}
+              <button type="submit" disabled={publishing || (source === 'device' && !vehicleId)}>{t(publishing ? 'publish.busy' : 'publish.submit')}</button>
+            </form>
+          </div>
+        </div>
         {pendingCopy && pendingCopy.fromDate && (
-          <div role="group" aria-label={t('board.repeat')} className="field-row">
-            <p style={{ margin: '4px 0' }}>{t('board.repeatAsk', { n: pendingCopy.created, from: formatDate(pendingCopy.fromDate, lang), date: formatDate(serviceDate, lang) })}
+          <div role="group" aria-label={t('board.repeat')} className="confirm-row">
+            <p>{t('board.repeatAsk', { n: pendingCopy.created, from: formatDate(pendingCopy.fromDate, lang), date: formatDate(serviceDate, lang) })}
               {pendingCopy.existing > 0 && <> <strong>{t('board.repeatExisting', { n: pendingCopy.existing })}</strong></>}</p>
             <button type="button" className="primary" onClick={() => onRepeat(true)} disabled={repeating}>{t(repeating ? 'board.repeating' : 'board.repeatYes')}</button>{' '}
             <button type="button" onClick={() => setPendingCopy(null)} disabled={repeating}>{t('board.repeatBack')}</button>
           </div>
         )}
-        <p role="status" className="muted" style={{ margin: '4px 0' }}>{repeatNote.map(m => show(t, m)).join(' ')}</p>
-        <p role="alert" style={{ color: 'var(--bad)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
-        {trips && trips.length === 0 && <p>{t('board.empty')}</p>}
+        <p role="status" className="muted">{repeatNote.map(m => show(t, m)).join(' ')}</p>
         {trips && trips.length > 0 && (
           <table aria-labelledby="board-heading">
-            <caption style={{ textAlign: 'left' }}>{t('board.caption')}</caption>
+            <caption className="sr-only">{t('board.caption')}</caption>
             <thead><tr><th>{t('board.time')}</th><th>{t('board.trip')}</th><th>{t('publish.crew')}</th><th>{t('board.bus')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th><th>{t('actions.col')}</th></tr></thead>
             <tbody>
-              {trips.map(trip => { const label = trip.routeName ?? trip.tripId.slice(0, 8); const open = attendanceFor === trip.tripId; return (
+              {boardOrder(trips, now).map(trip => { const need = needOf(trip, now); const label = tripLabel(trip); const open = attendanceFor === trip.tripId; return (
                 <Fragment key={trip.tripId}>
-                <tr>
+                <tr className={need ? 'needs' : undefined}>
                   <td className="num">{trip.plannedStart ?? '-'}</td>
-                  <td>{trip.routeName ? <>{trip.routeName} <small className="muted">{trip.tripId.slice(0, 8)}</small></> : trip.tripId.slice(0, 8)}</td>
+                  <td className="trip-name" title={trip.tripId}>{label}</td>
                   <td>{trip.crewName ?? '-'}</td>
                   <td className={trip.vehicleRegistration ? 'reg' : undefined}>{trip.vehicleRegistration ?? t('board.phone')}</td>
-                  <td><span className={'badge ' + (trip.signalLost && trip.status === 'active' ? 'delayed' : STATUS_TONE[trip.status])}>{t(STATUS_LABEL[trip.status])}</span></td>
+                  <td><span className={'badge ' + (trip.signalLost && trip.status === 'active' ? 'delayed' : STATUS_TONE[trip.status])}>{t(STATUS_LABEL[trip.status])}</span>
+                    {need === 'notStarted' && <> <span className="badge warn">{t('board.notStarted')}</span></>}</td>
                   <td>{trip.studentCount ?? trip.studentIds.length}{' '}
                     <button type="button" aria-expanded={open} aria-controls={open ? 'attendance-' + trip.tripId : undefined} aria-label={t(open ? 'attendance.hideFor' : 'attendance.showFor', { trip: label })}
                       onClick={() => setAttendanceFor(open ? null : trip.tripId)}>{t(open ? 'attendance.hide' : 'attendance.show')}</button></td>
@@ -368,6 +402,20 @@ export function App() {
       <div role="tabpanel" id="panel-compliance" aria-labelledby="tab-compliance" className="panel" hidden={tab !== 'compliance'}>
       {identity.role === 'dispatcher' && <CompliancePanel identity={identity} />}
       </div>
+      {import.meta.env.DEV && (
+        <section aria-label={t('dev.region')} className="dev-bar">
+          <strong>{t('dev.title')}</strong>{' '}
+          <label>{t('dev.school')} <input value={identity.school} onChange={e => setIdentity({ ...identity, school: e.target.value })} /></label>{' '}
+          <label>{t('dev.user')} <input value={identity.user} onChange={e => setIdentity({ ...identity, user: e.target.value })} /></label>{' '}
+          <label>{t('dev.role')}{' '}
+            <select value={identity.role} onChange={e => setIdentity({ ...identity, role: e.target.value as Identity['role'] })}>
+              <option value="dispatcher">dispatcher</option>
+              <option value="crew">crew</option>
+              <option value="guardian">guardian</option>
+            </select>
+          </label>
+        </section>
+      )}
     </main>
   );
 }
