@@ -55,7 +55,7 @@ Product owner's choices, 19 Dec 2026. They replace the inland letter look (stamp
 Only when the state changes: the sentence, the ground and the bus on its line move together, with `cubic-bezier(0.22, 1, 0.36, 1)`. The morning plays once, can be paused, stops when a time is picked, and does not start with reduced motion. No scroll effects and no animation libraries.
 
 ## Honesty
-- Show a live value with its age. The office sentence is judged by the clock of the last good read; if reading fails, it says when that was. A lost bus is a silent crew phone (ADR 0017) or a fitted tracker silent on its own trip. A phone trip on a bus that also has a tracker is not watched, and the board names it.
+- Show a live value with its age. The office sentence is judged by the clock of the last good read; if reading fails, it says when that was. A lost bus is a silent crew phone (ADR 0017) or a tracker trip whose units are all silent or removed. On any bus with a working tracker a lost location can still be missed (a silent phone, or a unit reporting without a position), so the board names those trips.
 - Example data is labelled as example data. Screenshots are the real apps with test data, and say so.
 - No invented customers, numbers or quotes. Do not resemble traqbus.com, which is a different company.
 

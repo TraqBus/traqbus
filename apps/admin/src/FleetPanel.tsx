@@ -31,17 +31,13 @@ export function seenText(device: FleetDevice, now: number, lang: Lang = 'en'): {
 export const silentDevices = (vehicles: Vehicle[]) =>
   vehicles.flatMap(v => v.devices.filter(d => d.silentOnTrip).map(d => ({ id: d.id, registration: v.registration })));
 
-// The running trip whose every active unit on the bus has gone silent, if any.
-export const silentTrip = (v: Vehicle): string | null => {
-  const active = v.devices.filter(d => !d.revokedAt && d.activatedAt);
-  return active.length && active.every(d => d.silentOnTrip) ? active[0].silentOnTrip ?? null : null;
-};
+// A running tracker trip on this bus has nothing to follow: no working unit left, or every one silent.
+export const trackersLost = (v: Vehicle): boolean => v.devices.filter(d => !d.revokedAt && d.activatedAt).every(d => d.silentOnTrip);
 
 // A bus can be a trip source only with a confirmed, unrevoked unit.
 export const hasActiveDevice = (v: Vehicle) => v.devices.some(d => !d.revokedAt && d.activatedAt);
 
-// onVehicles gets null when a load fails, so the board can say its tracker news is old.
-export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVehicles?: (vehicles: Vehicle[] | null) => void }) {
+export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVehicles?: (vehicles: Vehicle[]) => void }) {
   const { t } = useLang();
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const [registration, setRegistration] = useState('');
@@ -57,7 +53,6 @@ export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVeh
       setVehicles(list);
       onVehicles?.(list);
     } catch (e) {
-      onVehicles?.(null);
       setError(errorMsg(e));
     }
   }

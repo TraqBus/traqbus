@@ -30,7 +30,7 @@ const en = {
   },
   screens: {
     title: 'When the bus goes quiet, both screens say so',
-    body: 'These are our own office and parent apps after a test bus stopped sending its location in the middle of a trip. The office sees which bus stopped reporting. The parent sees that the estimate may be old. One gap today: if the crew\'s phone tracks a bus that also has a fitted tracker, the office gets no warning when the phone goes quiet.',
+    body: 'These are our own office and parent apps after a test bus stopped sending its location in the middle of a trip. The office sees which bus stopped reporting. The parent sees that the estimate may be old. On a bus with a fitted tracker the office warning can still miss a lost location, and the office app says so.',
     office: 'School office app',
     officeAlt: 'School office app. The headline says the Park Gate bus location is not updating, above the list of today\'s trips.',
     parent: 'Parent app, web version',
@@ -173,7 +173,7 @@ const hi: Content = {
   },
   screens: {
     title: 'बस की खबर रुके, तो दोनों स्क्रीन बता देती हैं',
-    body: 'ये हमारे अपने ऑफ़िस और माता-पिता के ऐप हैं, यात्रा के बीच एक टेस्ट बस की लोकेशन आनी बंद होने के बाद। ऑफ़िस को दिखता है कि किस बस से जानकारी आना रुक गई। माता-पिता को दिखता है कि अनुमान पुराना हो सकता है। अभी एक कमी है: अगर लोकेशन क्रू के फ़ोन से आ रही हो और बस में ट्रैकर भी लगा हो, तो फ़ोन बंद होने पर ऑफ़िस को चेतावनी नहीं मिलती।',
+    body: 'ये हमारे अपने ऑफ़िस और माता-पिता के ऐप हैं, यात्रा के बीच एक टेस्ट बस की लोकेशन आनी बंद होने के बाद। ऑफ़िस को दिखता है कि किस बस से जानकारी आना रुक गई। माता-पिता को दिखता है कि अनुमान पुराना हो सकता है। जिस बस में ट्रैकर लगा है, वहाँ ऑफ़िस की चेतावनी से लोकेशन रुकना अभी छूट सकता है, और ऑफ़िस ऐप यह बताता है।',
     office: 'स्कूल ऑफ़िस ऐप',
     officeAlt: 'स्कूल ऑफ़िस ऐप। सबसे ऊपर लिखा है कि Park Gate की बस की लोकेशन अपडेट नहीं हो रही, नीचे आज की ट्रिप की सूची है।',
     parent: 'माता-पिता का ऐप, वेब पर',

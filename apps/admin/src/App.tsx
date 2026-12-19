@@ -2,9 +2,9 @@ import { SchoolPicker, useActiveSchool } from './auth-gate.tsx';
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
-import { listAssignments, listCrew, listRoster, listTrips, publishTrip, repeatTrips, type CrewMember, type Identity, type RepeatResult, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
+import { listAssignments, listCrew, listRoster, listTrips, listVehicles, publishTrip, repeatTrips, type CrewMember, type Identity, type RepeatResult, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
-import { FleetPanel, hasActiveDevice, silentTrip } from './FleetPanel.tsx';
+import { FleetPanel, hasActiveDevice, trackersLost } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
@@ -20,9 +20,16 @@ import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
 import { isLang, LANGS, locale, type Lang } from '../../../packages/i18n/src/index.ts';
 import type { AdminKey } from '../../../packages/i18n/src/admin.ts';
 
+function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TypeError('timeout')), ms); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
 const tripLabel = (trip: TripRow) => trip.routeName ?? trip.tripId.slice(0, 8);
 const BOARD_POLL_MS = 30_000;
 const BOARD_TIMEOUT_MS = 20_000;
+const FLEET_TIMEOUT_MS = 10_000;
 const BOARD_STALE_MS = 90_000;
 
 const STATUS_LABEL: Record<TripRow['status'], AdminKey> = {
@@ -140,7 +147,7 @@ export function App() {
   const [routes, setRoutes] = useState<Route[]>([]);
   const [routeId, setRouteId] = useState('');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [vehiclesFresh, setVehiclesFresh] = useState(false); // the last load of the bus list worked
+  const [fleet, setFleet] = useState<Vehicle[] | null>(null); // buses as read with the board; null: that read failed
   const [source, setSource] = useState<'phone' | 'device'>('phone');
   const [vehicleId, setVehicleId] = useState('');
   const tracked = vehicles.filter(hasActiveDevice);
@@ -238,13 +245,14 @@ export function App() {
     const at = view.current;
     pending.current = true;
     if (!quiet) { setLoading(true); setLoadError(null); }
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TypeError('timeout')), BOARD_TIMEOUT_MS); });
-      const list = await Promise.race([listTrips(at.identity, at.serviceDate), timeout]);
+      // Read together, so what the board says about trackers is never older than its trips. A failed
+      // bus list does not hold up the trips; the board says what it cannot tell.
+      const [list, buses] = await Promise.all([within(BOARD_TIMEOUT_MS, listTrips(at.identity, at.serviceDate)),
+        within(FLEET_TIMEOUT_MS, listVehicles(at.identity)).catch(() => null)]);
       if (mine !== boardLoad.current) return;
       lastOk.current = Date.now();
-      setTrips(list); setChecked({ date: schoolToday(), time: schoolClock() }); setStale(false); setLoadError(null);
+      setTrips(list); setFleet(buses); setChecked({ date: schoolToday(), time: schoolClock() }); setStale(false); setLoadError(null);
       // An empty day opens the form, since adding trips is the only thing to do there. Once open it
       // stays open, so a colleague's trip arriving does not close it on someone typing.
       setAddOpen(o => o ?? list.length === 0);
@@ -253,7 +261,6 @@ export function App() {
       setStale(true);
       if (!quiet) setLoadError(errorMsg(e));
     } finally {
-      clearTimeout(timer);
       if (mine === boardLoad.current) { pending.current = false; setLoading(false); }
     }
   }
@@ -275,8 +282,11 @@ export function App() {
 
   // The sentence describes the board as it was read, so it is judged by the clock of that reading.
   const now = checked?.date === serviceDate ? checked.time : null;
-  // A tracker trip is lost when the bus's trackers are silent, which comes with the bus list.
-  const board = (trips ?? []).map(trip => (trip.locationSource === 'device' && vehicles.some(v => silentTrip(v) === trip.tripId) ? { ...trip, signalLost: true } : trip));
+  const onBus = (trip: TripRow) => fleet?.find(v => v.id === trip.vehicleId);
+  const board = (trips ?? []).map(trip => {
+    const v = onBus(trip);
+    return trip.locationSource === 'device' && v && trackersLost(v) ? { ...trip, signalLost: true } : trip;
+  });
   const counts = boardCounts(board, now);
   const adding = addOpen ?? false;
   const ordered = boardOrder(board, now);
@@ -294,10 +304,10 @@ export function App() {
           : counts.scheduled ? (firstStart ? now && firstStart <= now ? t('board.now.due', { trip: tripLabel(next), time: firstStart }) : t(serviceDate > schoolToday() ? 'board.now.first' : 'board.now.next', { time: firstStart }) : t('board.now.noTime'))
             : t(!counts.completed ? 'board.now.cancelled' : counts.cancelled ? 'board.now.over' : 'board.now.done');
   const readAt = checked ? (checked.date === schoolToday() ? checked.time : `${formatDate(checked.date, lang)}, ${checked.time}`) : '';
-  // The server flags a silent phone only where the bus has no tracker (ADR 0017). Say which running
-  // trips that leaves out, so a calm sentence is not read as covering them.
-  const unwatched = ordered.filter(trip => trip.status === 'active' && trip.locationSource !== 'device' && needOf(trip, now) !== 'lost' && tracked.some(v => v.id === trip.vehicleId));
-  const trackersUnknown = !vehiclesFresh && ordered.some(trip => trip.status === 'active' && trip.vehicleId);
+  // On a bus with a tracker, a silent phone is not flagged (ADR 0017) and a unit that reports without
+  // a position counts as heard from. Name those trips, so a calm sentence is not read as covering them.
+  const unwatched = ordered.filter(trip => { const v = onBus(trip); return trip.status === 'active' && needOf(trip, now) !== 'lost' && v && hasActiveDevice(v); });
+  const trackersUnknown = fleet === null && ordered.some(trip => trip.status === 'active' && trip.vehicleId);
 
   return (
     <main>
@@ -426,8 +436,6 @@ export function App() {
       {rosterNote && <p role="status" style={{ color: 'var(--warn)' }}>{show(t, rosterNote)}</p>}
       <div role="tabpanel" id="panel-buses" aria-labelledby="tab-buses" className="panel" hidden={tab !== 'buses'}>
       <FleetPanel identity={identity} onVehicles={list => {
-        setVehiclesFresh(list !== null);
-        if (!list) return;
         setVehicles(list);
         if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');
       }} />

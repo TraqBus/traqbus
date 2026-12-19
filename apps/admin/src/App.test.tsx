@@ -186,6 +186,21 @@ describe('Admin app', () => {
       expect(screen.getAllByText(/Not updating. Last checked at 07:10/)).toHaveLength(2); // seen and announced
     });
 
+    it('drops what it said about a tracker once the bus list fails or hangs, and says so', async () => {
+      at('2026-12-19T08:00:00');
+      const unit = { id: 'u', kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null, silentOnTrip: 'a' };
+      const calls = api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }] }, '/v1/trips?': { trips: [trip({ status: 'active', locationSource: 'device', vehicleId: 'v1' })] } });
+      render(<App />);
+      await wait(0);
+      expect(now()).toBe('A: bus location is not updating');
+      const answer = globalThis.fetch;
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url === '/v1/vehicles' ? new Promise(() => {}) : answer(url, init))));
+      await wait(60_000);
+      expect(now()).toBe('1 trip on the road');
+      expect(screen.getByText(/Bus details did not load/)).toBeTruthy();
+      expect(calls.length).toBeGreaterThan(0);
+    });
+
     it('the form on an empty day stays open when a colleague adds a trip', async () => {
       at('2026-12-19T07:10:00');
       let trips: unknown[] = [];
@@ -250,11 +265,15 @@ describe('Admin app', () => {
       { ...row, tripId: 'c', routeName: 'C', vehicleId: 'v2', locationSource: 'device' }] } }); // C still has a working unit
     const { unmount } = render(<App />);
     await waitFor(() => expect(now()).toBe('A: bus location is not updating'));
-    expect(screen.getByText(/also has a fitted tracker: B$/)).toBeTruthy();
+    expect(screen.getByText(/may not show here: B, C$/)).toBeTruthy();
     unmount();
+    fleet = { vehicles: [{ ...bus, devices: [{ ...unit(null), revokedAt: '2026-12-19T01:00:00Z' }] }] }; // its only unit removed mid-trip
+    const second = render(<App />);
+    await waitFor(() => expect(now()).toBe('A: bus location is not updating'));
+    second.unmount();
     fleet = null;
     render(<App />);
-    expect(await screen.findByText(/a silent tracker may not show here/)).toBeTruthy();
+    expect(await screen.findByText(/Bus details did not load/)).toBeTruthy();
   });
 
   it('asks again when the day to copy from changes, so it never copies a day it did not name', async () => {
