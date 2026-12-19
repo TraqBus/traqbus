@@ -128,7 +128,7 @@ A cool postal palette: cobalt and pale blue paper, navy ink, with two small hot 
 - **Crease** (#9db0d6): fold creases, perforation rows, dashed rules.
 
 ### Named Rules
-**The One Job Rule.** Vermilion marks time and the main action; marigold marks place. If a red or yellow element is neither, it is wrong.
+**The One Job Rule.** Vermilion marks the main action and alarms; marigold marks place. If a red or yellow element is neither, it is wrong.
 
 **The Two Grounds Rule.** A surface is either blue ground or paper. No third tint, no gradient bands.
 
