@@ -13,7 +13,7 @@ const hi = await page('hi/index.html');
 
 test('every section and the primary call to action are present, in both languages', () => {
   for (const { html } of [en, hi]) {
-    for (const id of ['product', 'story', 'safety', 'hardware', 'compliance', 'status', 'open', 'faq', 'demo']) assert.match(html, new RegExp(`id="${id}"`));
+    for (const id of ['story', 'schools', 'status', 'faq', 'demo']) assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(en.text, /Every school bus, live/);
   // The demo action says what is true: booking once a contact is configured, otherwise "soon".

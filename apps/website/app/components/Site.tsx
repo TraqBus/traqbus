@@ -1,4 +1,4 @@
-import { CONTENT, type Lang } from '../content';
+import { CONTENT, type Content, type Lang } from '../content';
 import { Now } from './Now';
 
 // Contact comes from build config; we do not publish an address we have not set up.
@@ -17,10 +17,8 @@ export function Site({ lang }: { lang: Lang }) {
       <header className="nav" id="top">
         <a href="#top" className="logo" aria-label={c.nav.home}><span aria-hidden="true">Traqbus</span></a>
         <nav aria-label={c.nav.main}>
-          <a href="#product">{c.nav.product}</a>
           <a href="#story">{c.nav.story}</a>
-          <a href="#safety">{c.nav.safety}</a>
-          <a href="#parents">{c.nav.parents}</a>
+          <a href="#schools">{c.nav.schools}</a>
           <a href="#status">{c.nav.status}</a>
           <a href="#faq">{c.nav.faq}</a>
         </nav>
@@ -30,85 +28,40 @@ export function Site({ lang }: { lang: Lang }) {
       <main id="main" tabIndex={-1}>
         <Now hero={c.hero} action={demo} />
 
-        <section id="screens" className="sec" aria-labelledby="h-screens">
-          <div className="lead"><h2 id="h-screens">{c.screens.title}</h2><p>{c.screens.body}</p></div>
-          <div className="shots">
-            <figure>
-              <img src={`/screens/office-${lang}.webp`} width={1920} height={930} alt={c.screens.officeAlt} loading="lazy" />
-              <figcaption>{c.screens.office}</figcaption>
-            </figure>
-            <figure className="shot-phone">
-              <img src={`/screens/parent-${lang}.webp`} width={780} height={1240} alt={c.screens.parentAlt} loading="lazy" />
-              <figcaption>{c.screens.parent}</figcaption>
-            </figure>
-          </div>
-          <p className="fine">{c.screens.note}</p>
-        </section>
-
-        <section id="freshness" className="sec" aria-labelledby="h-fresh">
-          <div className="lead"><h2 id="h-fresh">{c.fresh.title}</h2><p>{c.fresh.body}</p></div>
-          <dl className="states">
-            {c.fresh.demo.map(s => <div key={s.label} data-tone={s.tone}><dt>{s.label}</dt><dd><b>{s.age}</b><span>{s.note}</span></dd></div>)}
-          </dl>
-          <ul className="plain three">{c.fresh.ticks.map(t => <li key={t}>{t}</li>)}</ul>
-        </section>
-
-        <section id="story" className="sec" aria-labelledby="h-story">
-          <div className="lead"><h2 id="h-story">{c.story.title}</h2></div>
-          <ol className="times">
-            {c.story.steps.map(s => (
-              <li key={s.time}>
-                <span className="t">{s.time}</span>
-                <div><h3>{s.title}</h3><p>{s.body}</p></div>
-                <p className={s.push ? 'says' : 'says none'}><small>{c.story.phoneSays}</small>{s.push || c.story.noPush}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section id="product" className="sec" aria-labelledby="h-product">
-          <div className="lead"><h2 id="h-product">{c.apps.title}</h2></div>
-          <div className="who">
-            {c.apps.items.map(a => (
-              <div key={a.tag}><h3>{a.tag}</h3><p>{a.title}</p><ul className="plain">{a.points.map(p => <li key={p}>{p}</li>)}</ul></div>
-            ))}
-          </div>
-        </section>
-
-        <section id="safety" className="sec split" aria-labelledby="h-safety">
-          <h2 id="h-safety">{c.safety.title}</h2>
-          <dl className="rules">{c.safety.items.map(s => <div key={s.title}><dt>{s.title}</dt><dd>{s.body}</dd></div>)}</dl>
-        </section>
-
-        <section id="parents" className="sec split" aria-labelledby="h-parents">
-          <div><h2 id="h-parents">{c.parents.title}</h2><p>{c.parents.body}</p></div>
-          <div>
-            <div className="alerts"><p lang="en">{c.languages.sampleEn}</p><p lang="hi">{c.languages.sampleHi}</p></div>
-            <h3>{c.languages.title}</h3><p>{c.languages.body}</p>
-          </div>
-        </section>
-
-        <section id="hardware" className="sec split" aria-labelledby="h-hw">
-          <h2 id="h-hw">{c.hardware.title}</h2>
-          <dl className="rules">{c.hardware.items.map(h => <div key={h.tag}><dt>{h.tag}: {h.title}</dt><dd>{h.body}</dd></div>)}</dl>
-        </section>
-
-        <section id="compliance" className="sec split" aria-labelledby="h-comp">
-          <h2 id="h-comp">{c.compliance.title}</h2>
-          <p>{c.compliance.body}</p>
-        </section>
-
-        <section id="status" className="sec" aria-labelledby="h-status">
-          <div className="lead"><h2 id="h-status">{c.status.title}</h2><p>{c.status.body}</p></div>
-          <div className="built">
-            {c.status.cols.map(col => <div key={col.label} data-tone={col.tone}><h3>{col.label}</h3><ul className="plain">{col.items.map(x => <li key={x}>{x}</li>)}</ul></div>)}
-          </div>
-          <div id="open" className="split open">
-            <div>
-              <h3>{c.open.title}</h3><p>{c.open.body}</p>
-              <dl className="rules one">{c.open.practices.map(p => <div key={p.k}><dt>{p.k}</dt><dd>{p.v}</dd></div>)}</dl>
+        <section id="story" aria-labelledby="h-story">
+          <h2 id="h-story" className="story-title">{c.story.title}</h2>
+          <Scene name="start" s={c.story.start} says={c.story.phoneSays} size={[1500, 1000]} />
+          <Scene name="ready" s={c.story.ready} says={c.story.phoneSays} size={[1200, 960]} />
+          <Scene name="board" s={c.story.board} says={c.story.phoneSays} size={[1500, 1000]} />
+          <div className="dead">
+            <Scene name="lost" s={c.story.lost} says={c.story.phoneSays} size={[1500, 833]} />
+            <div className="screens">
+              <figure className="shot-office">
+                <img src={`/screens/office-${lang}.webp`} width={1920} height={930} alt={c.screens.officeAlt} loading="lazy" />
+                <figcaption>{c.screens.office}</figcaption>
+              </figure>
+              <figure className="shot-phone">
+                <img src={`/screens/parent-${lang}.webp`} width={780} height={1240} alt={c.screens.parentAlt} loading="lazy" />
+                <figcaption>{c.screens.parent}</figcaption>
+              </figure>
+              <div className="screens-say"><h3>{c.screens.title}</h3><p>{c.screens.body}</p><p className="fine">{c.screens.note}</p></div>
             </div>
-            <div><h3>{c.open.timelineTitle}</h3><ol className="log">{c.open.timeline.map(t => <li key={t.date}><b>{t.date}</b><span>{t.text}</span></li>)}</ol></div>
+          </div>
+          <Scene name="end" s={c.story.end} says={c.story.phoneSays} size={[1500, 1000]} />
+        </section>
+
+        <section id="schools" className="sec schools" aria-labelledby="h-schools">
+          <div className="schools-top">
+            <h2 id="h-schools">{c.schools.title}</h2>
+            <img src="/art/kit.webp" width={1200} height={800} alt={c.schools.alt} loading="lazy" />
+          </div>
+          <dl className="rules">{c.schools.items.map(x => <div key={x.title}><dt>{x.title}</dt><dd>{x.body}</dd></div>)}</dl>
+        </section>
+
+        <section id="status" className="sec split" aria-labelledby="h-status">
+          <div><h2 id="h-status">{c.status.title}</h2><p>{c.status.body}</p></div>
+          <div className="built">
+            {c.status.cols.map(col => <div key={col.label} data-tone={col.tone}><h3>{col.label}</h3><ul>{col.items.map(x => <li key={x}>{x}</li>)}</ul></div>)}
           </div>
         </section>
 
@@ -118,9 +71,12 @@ export function Site({ lang }: { lang: Lang }) {
         </section>
 
         <section id="demo" className="end" aria-labelledby="h-demo">
-          <h2 id="h-demo">{c.demo.title}</h2>
-          <p>{c.demo.body}</p>
-          {CONTACT ? <a className="btn" href={mailto}>{c.nav.demo}</a> : <p className="soon">{c.demo.soon}</p>}
+          <div>
+            <h2 id="h-demo">{c.demo.title}</h2>
+            <p>{c.demo.body}</p>
+            {CONTACT ? <a className="btn" href={mailto}>{c.nav.demo}</a> : <p className="soon">{c.demo.soon}</p>}
+          </div>
+          <img src="/art/away.webp" width={1500} height={1000} alt={c.demo.alt} loading="lazy" />
         </section>
       </main>
 
@@ -129,5 +85,18 @@ export function Site({ lang }: { lang: Lang }) {
         <a className="link" href={c.nav.otherHref} hrefLang={other} lang={other}>{c.nav.other}</a>
       </footer>
     </>
+  );
+}
+
+// One moment of the morning: the picture, what happens, and the alert a parent gets.
+function Scene({ name, s, says, size: [width, height] }: { name: string; s: Content['story']['start']; says: string; size: [number, number] }) {
+  return (
+    <article className={'scene at-' + name}>
+      <div className="scene-art">
+        <img src={`/art/${name}.webp`} width={width} height={height} alt={s.alt} loading="lazy" />
+        <p className="push"><small>{says}</small>{s.push}</p>
+      </div>
+      <div className="scene-say"><p className="t">{s.time}</p><h3>{s.title}</h3><p>{s.body}</p></div>
+    </article>
   );
 }

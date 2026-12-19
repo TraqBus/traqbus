@@ -11,4 +11,4 @@ Scope: apps/website (Next.js, English at / and Hindi at /hi/). Mode: Persuade. A
 
 ## Direction contract
 
-The bus status is the page. One sentence fills the first screen and changes through one example morning: live on cobalt, lost on marigold, finished on pale. The route line under it carries the times, and each time can be picked. Below: the real office and parent apps at the moment a bus goes quiet, the four states, the morning by the clock, who does what, the rules, what is built and what is not. White, wide, no cards, no scroll effects. See DESIGN.md. This replaces the inland letter direction (19 Dec 2026).
+The bus status is the page. One sentence fills the first screen and changes through one example morning: live on cobalt, lost on marigold, finished on pale. Under it Bus 7 drives through a model of the Park Gate route; picking a time moves it. Below: the same morning in five pictures, with the real office and parent apps at the moment the signal goes, then what a school needs to know, what is not proved yet, three questions, and the demo. Each fact is said once. No cards, no scroll effects. See DESIGN.md.
