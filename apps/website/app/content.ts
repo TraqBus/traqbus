@@ -30,7 +30,7 @@ const en = {
   },
   screens: {
     title: 'When the bus goes quiet, both screens say so',
-    body: 'These are our own office and parent apps after a test bus stopped sending its location in the middle of a trip. The office sees which bus stopped reporting. The parent sees that the estimate may be old. The office warning covers buses tracked by the crew\'s phone; it does not watch fitted trackers yet.',
+    body: 'These are our own office and parent apps after a test bus stopped sending its location in the middle of a trip. The office sees which bus stopped reporting. The parent sees that the estimate may be old. One gap today: if the crew\'s phone tracks a bus that also has a fitted tracker, the office gets no warning when the phone goes quiet.',
     office: 'School office app',
     officeAlt: 'School office app. The headline says the Park Gate bus location is not updating, above the list of today\'s trips.',
     parent: 'Parent app, web version',
@@ -60,7 +60,7 @@ const en = {
   fresh: {
     title: 'Four states, and the age of every update',
     body: 'Most tracking apps keep showing the last point they received, so a bus stuck in a dead zone looks like a bus waiting at a signal. Traqbus shows every update with its age, and when updates stop, the status changes. Parents can see how much to trust the map.',
-    ticks: ['Live, Signal delayed, Waiting and Completed, nothing in between', 'Age on every update, counted on the server', 'No location before or after the trip'],
+    ticks: ['Live, Signal delayed, Waiting or Completed, and a cancelled trip says so', 'Age on every update, counted on the server', 'No location before or after the trip'],
     demo: [
       { label: 'Live', tone: 'live', age: 'Updated 4s ago', note: 'About 6 min to Park Gate' },
       { label: 'Signal delayed', tone: 'warn', age: 'Updated 41s ago', note: 'The bus may be in a low-signal area' },
@@ -173,7 +173,7 @@ const hi: Content = {
   },
   screens: {
     title: 'बस की खबर रुके, तो दोनों स्क्रीन बता देती हैं',
-    body: 'ये हमारे अपने ऑफ़िस और माता-पिता के ऐप हैं, यात्रा के बीच एक टेस्ट बस की लोकेशन आनी बंद होने के बाद। ऑफ़िस को दिखता है कि किस बस से जानकारी आना रुक गई। माता-पिता को दिखता है कि अनुमान पुराना हो सकता है। ऑफ़िस की यह चेतावनी क्रू के फ़ोन से चलने वाली बसों के लिए है; लगे हुए ट्रैकर पर यह अभी नज़र नहीं रखती।',
+    body: 'ये हमारे अपने ऑफ़िस और माता-पिता के ऐप हैं, यात्रा के बीच एक टेस्ट बस की लोकेशन आनी बंद होने के बाद। ऑफ़िस को दिखता है कि किस बस से जानकारी आना रुक गई। माता-पिता को दिखता है कि अनुमान पुराना हो सकता है। अभी एक कमी है: अगर लोकेशन क्रू के फ़ोन से आ रही हो और बस में ट्रैकर भी लगा हो, तो फ़ोन बंद होने पर ऑफ़िस को चेतावनी नहीं मिलती।',
     office: 'स्कूल ऑफ़िस ऐप',
     officeAlt: 'स्कूल ऑफ़िस ऐप। सबसे ऊपर लिखा है कि Park Gate की बस की लोकेशन अपडेट नहीं हो रही, नीचे आज की ट्रिप की सूची है।',
     parent: 'माता-पिता का ऐप, वेब पर',
@@ -203,7 +203,7 @@ const hi: Content = {
   fresh: {
     title: 'चार स्थितियाँ, और हर अपडेट का समय',
     body: 'ज़्यादातर ट्रैकिंग ऐप आखिरी मिली जगह दिखाते रहते हैं, इसलिए नेटवर्क न होने पर अटकी बस सिग्नल पर रुकी बस जैसी दिखती है। Traqbus हर अपडेट के साथ बताता है कि वह कितना पुराना है, और अपडेट रुकते ही स्थिति बदल जाती है। माता-पिता देख सकते हैं कि नक्शे पर कितना भरोसा करें।',
-    ticks: ['लाइव, सिग्नल में देरी, इंतज़ार और पूरी हुई, बीच में कुछ नहीं', 'हर अपडेट की उम्र, सर्वर पर गिनी गई', 'यात्रा से पहले या बाद में कोई लोकेशन नहीं'],
+    ticks: ['लाइव, सिग्नल में देरी, इंतज़ार या पूरी हुई, और रद्द यात्रा साफ़ बताई जाती है', 'हर अपडेट की उम्र, सर्वर पर गिनी गई', 'यात्रा से पहले या बाद में कोई लोकेशन नहीं'],
     demo: [
       { label: 'लाइव', tone: 'live', age: '4 सेकंड पहले अपडेट हुआ', note: 'पार्क गेट तक करीब 6 मिनट' },
       { label: 'सिग्नल में देरी', tone: 'warn', age: '41 सेकंड पहले अपडेट हुआ', note: 'बस शायद कम नेटवर्क वाली जगह पर है' },

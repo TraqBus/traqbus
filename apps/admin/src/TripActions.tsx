@@ -28,8 +28,8 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const [delayNote, setDelayNote] = useState('');
   const [crewId, setCrewId] = useState(trip.crewId ?? '');
   const [vehicleId, setVehicleId] = useState(trip.vehicleId ?? '');
-  // The trip as it was when the change form opened. The board refreshes underneath, and only what
-  // this person changed may be sent, or it would undo a colleague's change.
+  // The trip as it was when the change form opened. Its choices are only right for that trip: once
+  // the trip starts or a colleague moves it, saving them could undo or drop something unseen.
   const [opened, setOpened] = useState(trip);
 
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
@@ -97,7 +97,8 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const canChange = scheduled || (trip.status === 'active' && trip.locationSource === 'phone');
   // The board refreshes by itself. Close a form only when it no longer applies to the trip, and say so.
   const applies = mode === null || (mode === 'cancel' || mode === 'confirm' ? scheduled
-    : mode === 'end' || mode === 'endConfirm' ? trip.status === 'active' : mode === 'delay' ? canDelay : canChange);
+    : mode === 'end' || mode === 'endConfirm' ? trip.status === 'active' : mode === 'delay' ? canDelay
+      : canChange && trip.status === opened.status && trip.crewId === opened.crewId && trip.vehicleId === opened.vehicleId);
   useEffect(() => { if (!applies && !busy) { setMode(null); setNote(msg('actions.closed')); } }, [applies, busy]);
   const clearDelay = () => run(async () => {
     await reportDelay(identity, trip.tripId, 0);

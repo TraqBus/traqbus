@@ -36,12 +36,12 @@ Product owner's choices, 19 Dec 2026. They replace the inland letter look (stamp
 | Waiting | none, dashed outline | ink |
 
 - On the website these colours appear only where they mean the state, plus cobalt on the closing section and as the bars over built, being built and next. Everything else is white.
-- In the office app cobalt also marks the top bar, the open tab and the primary action. Red (#b8301f as text) is only for panic, a lost bus and destructive actions.
+- In the office app cobalt also marks the top bar, the open tab and the primary action. Red (#b8301f as text) is only for panic, a lost bus, errors, cancelled trips and destructive actions.
 - Colour never carries a state alone: the words are always there, and marks differ in shape (filled dot, hollow dot, dash, outline).
 
 ## Type
 - Anek for the sentence and headings, weight 500 on the website and 600 in the office app. Mukta for reading, 400 and 600. No heavier weights except the panic heading.
-- The website sentence runs at 88% width, up to 13.6vw. Hindi runs smaller with looser leading and no tracking.
+- The website sentence runs at 88% width, up to 13.6vw (17.5vw on phones). Hindi runs smaller with looser leading and no tracking.
 - Sentence case. No uppercase labels, no text above headings, no full stop on headings, labels or buttons.
 - Headings must say something only Traqbus would say.
 
@@ -55,7 +55,7 @@ Product owner's choices, 19 Dec 2026. They replace the inland letter look (stamp
 Only when the state changes: the sentence, the ground and the bus on its line move together, with `cubic-bezier(0.22, 1, 0.36, 1)`. The morning plays once, can be paused, stops when a time is picked, and does not start with reduced motion. No scroll effects and no animation libraries.
 
 ## Honesty
-- Show a live value with its age. The office sentence is judged by the clock of the last good read; if reading fails, it says when that was. Lost signal is only watched on trips tracked by the crew phone alone (ADR 0017), and the board names the running trips that leaves out.
+- Show a live value with its age. The office sentence is judged by the clock of the last good read; if reading fails, it says when that was. A lost bus is a silent crew phone (ADR 0017) or a fitted tracker silent on its own trip. A phone trip on a bus that also has a tracker is not watched, and the board names it.
 - Example data is labelled as example data. Screenshots are the real apps with test data, and say so.
 - No invented customers, numbers or quotes. Do not resemble traqbus.com, which is a different company.
 

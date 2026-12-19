@@ -4,7 +4,7 @@ import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 import { listAssignments, listCrew, listRoster, listTrips, publishTrip, repeatTrips, type CrewMember, type Identity, type RepeatResult, type Route, type Student, type TripRow, type Vehicle } from './api.ts';
 import { ApiError } from '../../../packages/api-client/src/index.ts';
-import { FleetPanel, hasActiveDevice } from './FleetPanel.tsx';
+import { FleetPanel, hasActiveDevice, silentTrip } from './FleetPanel.tsx';
 import { RoutesPanel } from './RoutesPanel.tsx';
 import { CardsPanel } from './CardsPanel.tsx';
 import { ImportPanel } from './ImportPanel.tsx';
@@ -139,10 +139,11 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [routeId, setRouteId] = useState('');
-  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null); // null: not loaded
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehiclesFresh, setVehiclesFresh] = useState(false); // the last load of the bus list worked
   const [source, setSource] = useState<'phone' | 'device'>('phone');
   const [vehicleId, setVehicleId] = useState('');
-  const tracked = (vehicles ?? []).filter(hasActiveDevice);
+  const tracked = vehicles.filter(hasActiveDevice);
   const [roster, setRoster] = useState<Student[]>([]);
   const [rosterNote, setRosterNote] = useState<Msg | null>(null);
   const [rosterVersion, setRosterVersion] = useState(0);
@@ -274,9 +275,11 @@ export function App() {
 
   // The sentence describes the board as it was read, so it is judged by the clock of that reading.
   const now = checked?.date === serviceDate ? checked.time : null;
-  const counts = boardCounts(trips ?? [], now);
+  // A tracker trip is lost when the bus's trackers are silent, which comes with the bus list.
+  const board = (trips ?? []).map(trip => (trip.locationSource === 'device' && vehicles.some(v => silentTrip(v) === trip.tripId) ? { ...trip, signalLost: true } : trip));
+  const counts = boardCounts(board, now);
   const adding = addOpen ?? false;
-  const ordered = boardOrder(trips ?? [], now);
+  const ordered = boardOrder(board, now);
   const named = (need: Need, key: AdminKey) => { const trip = ordered.find(x => needOf(x, now) === need)!; return t(key, { trip: tripLabel(trip), time: dueTime(trip) ?? '' }); };
   const needs = [
     counts.lost && (counts.lost === 1 ? named('lost', 'board.now.lost') : t('board.now.lostMany', { n: counts.lost })),
@@ -289,12 +292,12 @@ export function App() {
       : counts.active ? t(counts.active === 1 ? 'board.now.active.one' : 'board.now.active', { n: counts.active })
         : counts.scheduled && serviceDate < schoolToday() ? t('board.now.past', { n: counts.scheduled })
           : counts.scheduled ? (firstStart ? now && firstStart <= now ? t('board.now.due', { trip: tripLabel(next), time: firstStart }) : t(serviceDate > schoolToday() ? 'board.now.first' : 'board.now.next', { time: firstStart }) : t('board.now.noTime'))
-            : t(counts.completed ? 'board.now.done' : 'board.now.cancelled');
+            : t(!counts.completed ? 'board.now.cancelled' : counts.cancelled ? 'board.now.over' : 'board.now.done');
   const readAt = checked ? (checked.date === schoolToday() ? checked.time : `${formatDate(checked.date, lang)}, ${checked.time}`) : '';
-  // Lost signal is only watched on trips tracked by the crew phone alone (ADR 0017). Say which
-  // running trips that leaves out, so a calm sentence is not read as covering them.
-  const busesUnknown = vehicles === null && ordered.some(trip => trip.status === 'active' && trip.locationSource !== 'device' && trip.vehicleId);
-  const unwatched = ordered.filter(trip => trip.status === 'active' && (trip.locationSource === 'device' || tracked.some(v => v.id === trip.vehicleId)));
+  // The server flags a silent phone only where the bus has no tracker (ADR 0017). Say which running
+  // trips that leaves out, so a calm sentence is not read as covering them.
+  const unwatched = ordered.filter(trip => trip.status === 'active' && trip.locationSource !== 'device' && needOf(trip, now) !== 'lost' && tracked.some(v => v.id === trip.vehicleId));
+  const trackersUnknown = !vehiclesFresh && ordered.some(trip => trip.status === 'active' && trip.vehicleId);
 
   return (
     <main>
@@ -319,7 +322,7 @@ export function App() {
             {trips && <p className={'now' + (stale ? ' old' : counts.lost ? ' urgent' : counts.late ? ' late' : '')}>{stale ? t('board.asOf', { time: readAt, line }) : line}</p>}
             {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled }), counts.noTime && t('board.count.noTime', { n: counts.noTime })].filter(Boolean).join(', ')}</p>}
             {unwatched.length > 0 && <p className="muted">{t('board.unwatched', { trips: unwatched.map(tripLabel).join(', ') })}</p>}
-            {busesUnknown && <p className="muted">{t('board.unwatchedUnknown')}</p>}
+            {trackersUnknown && <p className="muted">{t('board.unwatchedUnknown')}</p>}
             {checked && <p className={stale ? 'stale-note' : 'muted'}>{t(stale ? 'board.notUpdating' : 'board.checked', { time: readAt })}</p>}
             {/* Announced when what needs attention changes, not on every refresh. */}
             <p role="status" className="sr-only">{[stale && checked && t('board.notUpdating', { time: readAt }), needs].filter(Boolean).join(' ')}</p>
@@ -423,6 +426,8 @@ export function App() {
       {rosterNote && <p role="status" style={{ color: 'var(--warn)' }}>{show(t, rosterNote)}</p>}
       <div role="tabpanel" id="panel-buses" aria-labelledby="tab-buses" className="panel" hidden={tab !== 'buses'}>
       <FleetPanel identity={identity} onVehicles={list => {
+        setVehiclesFresh(list !== null);
+        if (!list) return;
         setVehicles(list);
         if (vehicleId && !list.some(v => v.id === vehicleId && hasActiveDevice(v))) setVehicleId('');
       }} />

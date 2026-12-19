@@ -234,10 +234,27 @@ describe('Admin app', () => {
       at('2026-12-19T08:02:00');
       await wait(30_000);
       expect(now()).toBe('A is due to start, 08:00');
-      trips = [trip({ status: 'active', locationSource: 'device' })];
+      trips = [trip({ status: 'completed' }), trip({ tripId: 'b', status: 'cancelled' })];
       await wait(30_000);
-      expect(screen.getByText('Fitted tracker, so lost signal is not watched: A')).toBeTruthy();
+      expect(now()).toBe('All trips are finished or cancelled');
     });
+  });
+
+  it('leads with a silent fitted tracker, and names the phone trips nobody watches', async () => {
+    const unit = (silentOnTrip: string | null) => ({ id: 'u' + silentOnTrip, kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null, silentOnTrip });
+    const row = { status: 'active', studentIds: [], plannedStart: '07:10' };
+    let fleet: unknown = { vehicles: [{ ...bus, devices: [unit('a')] }, { ...bus, id: 'v2', devices: [unit('c'), unit(null)] }] };
+    api({ ...base, '/v1/vehicles': () => (fleet ? { body: fleet } : { status: 500, body: {} }), '/v1/trips?': { trips: [
+      { ...row, tripId: 'a', routeName: 'A', vehicleId: 'v1', locationSource: 'device' },
+      { ...row, tripId: 'b', routeName: 'B', vehicleId: 'v1', locationSource: 'phone' },
+      { ...row, tripId: 'c', routeName: 'C', vehicleId: 'v2', locationSource: 'device' }] } }); // C still has a working unit
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(now()).toBe('A: bus location is not updating'));
+    expect(screen.getByText(/also has a fitted tracker: B$/)).toBeTruthy();
+    unmount();
+    fleet = null;
+    render(<App />);
+    expect(await screen.findByText(/a silent tracker may not show here/)).toBeTruthy();
   });
 
   it('asks again when the day to copy from changes, so it never copies a day it did not name', async () => {
