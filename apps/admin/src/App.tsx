@@ -110,18 +110,18 @@ export function App() {
   // The field empties first, and it is required, so the previous route's list can never be
   // published on this one. Only the latest choice may fill it.
   const routePick = useRef(0);
-  const [routeFill, setRouteFill] = useState<'loading' | 'filled' | 'failed' | null>(null);
+  const [routeFill, setRouteFill] = useState<'loading' | 'filled' | 'empty' | 'failed' | null>(null);
   async function chooseRoute(id: string) {
     setRouteId(id);
     const mine = ++routePick.current;
     setRouteFill(id ? 'loading' : null);
-    if (!id) return;
     setStudentIds('');
+    if (!id) return;
     try {
       const assigned = await listAssignments(identity, id);
       if (mine !== routePick.current) return;
       setStudentIds(assigned.map(a => a.studentId).join(', '));
-      setRouteFill('filled');
+      setRouteFill(assigned.length ? 'filled' : 'empty');
     } catch { if (mine === routePick.current) setRouteFill('failed'); }
   }
   const [crew, setCrew] = useState<CrewMember[]>([]);
@@ -379,9 +379,9 @@ export function App() {
                 <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required aria-describedby="crew-hint" /></label>
               )}{' '}
               {crew.length === 0 && <small id="crew-hint" className="muted" style={{ flexBasis: '100%' }}>{t(crewFailed ? 'publish.crewFailed' : 'publish.crewHint')}</small>}
-              <label>{t('publish.students')} <input value={studentIds} onChange={e => { routePick.current++; setStudentIds(e.target.value); setRouteFill(f => (f === 'loading' ? null : f)); }} required aria-describedby={routeFill ? 'students-from-route' : undefined} /></label>{' '}
+              <label>{t('publish.students')} <input value={studentIds} onChange={e => { routePick.current++; setStudentIds(e.target.value); setRouteFill(f => (f === 'filled' ? f : null)); /* typed by hand: no note, and no Retry to wipe it */ }} required aria-describedby={routeFill ? 'students-from-route' : undefined} /></label>{' '}
               <small id="students-from-route" role="status" className={routeFill === 'failed' ? 'stale-note' : 'muted'} style={{ flexBasis: '100%' }}>
-                {routeFill && t(routeFill === 'loading' ? 'status.loading' : routeFill === 'failed' ? 'publish.routeFailed' : 'publish.fromRoute')}
+                {routeFill && t(routeFill === 'loading' ? 'status.loading' : routeFill === 'failed' ? 'publish.routeFailed' : routeFill === 'empty' ? 'publish.routeEmpty' : 'publish.fromRoute')}
                 {routeFill === 'failed' && <> <button type="button" onClick={() => void chooseRoute(routeId)}>{t('action.retry')}</button></>}
               </small>
               <label>{t('publish.source')}{' '}
@@ -450,7 +450,7 @@ export function App() {
       }} />
       </div>
       <div role="tabpanel" id="panel-routes" aria-labelledby="tab-routes" className="panel" hidden={tab !== 'routes'}>
-      <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) setRouteId(''); }} />
+      <RoutesPanel identity={identity} students={roster} onRoutes={list => { setRoutes(list); if (routeId && !list.some(r => r.id === routeId)) void chooseRoute(''); }} />
       </div>
       <div role="tabpanel" id="panel-students" aria-labelledby="tab-students" className="panel" hidden={tab !== 'students'}>
       <ImportPanel identity={identity} onImported={() => setRosterVersion(v => v + 1)} />

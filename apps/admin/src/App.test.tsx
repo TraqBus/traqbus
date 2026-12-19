@@ -295,6 +295,13 @@ describe('Admin app', () => {
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(students.value).toBe('k2'));
+    fireEvent.change(route, { target: { value: '' } });
+    expect(students.value).toBe(''); // no route keeps no route's students
+    fail = true;
+    fireEvent.change(route, { target: { value: 'r2' } });
+    await screen.findByText(/students did not load/);
+    fireEvent.change(students, { target: { value: 'typed' } });
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull(); // nothing left to wipe what was typed
   });
 
   it('copies the day the question named, even when the clerk left the day to the server', async () => {
