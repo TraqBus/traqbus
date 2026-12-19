@@ -74,7 +74,8 @@ export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
       let held = false;
       let seen = false;
       const sync = () => { if (seen && !held) tl.play(); else tl.pause(); };
-      tl.call(() => { note(0); bus.classList.remove('ghost'); fill.style.strokeDashoffset = '0'; fill.style.opacity = '0'; })
+      tl.set(stamps, { opacity: 0 }, 0)
+        .call(() => { note(0); bus.classList.remove('ghost'); fill.style.strokeDashoffset = '0'; fill.style.opacity = '0'; })
         .set(state, { t: 0 })
         .to(state, { t: GAP[0], duration: 3.4, ease: 'sine.inOut', onUpdate: () => place(state.t) })
         .add(stampIn(stamps[0]), 0.7)
@@ -94,7 +95,7 @@ export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
       toggle.current = () => {
         held = !held;
         setMotion(held ? 'paused' : 'playing');
-        if (!held && tl.totalProgress() === 1) { gsap.set(stamps, { opacity: 0 }); tl.restart(); }
+        if (!held && tl.totalProgress() === 1) tl.restart();
         sync();
       };
       kill = () => { io.disconnect(); tl.kill(); };

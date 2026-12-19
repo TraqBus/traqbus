@@ -30,8 +30,10 @@ test('no unverified or invented claims ship', () => {
     assert.doesNotMatch(html, /@traqbus\.|lorem ipsum/i, 'no made-up contact addresses');
     assert.doesNotMatch(text, /[—–]/, 'plain copy: no dashes');
   }
-  // The panic flow is not built yet: the page must say so wherever it is mentioned.
-  assert.match(en.text, /panic button is pressed\?\s*We are building this now/);
+  // Not live anywhere yet, and panic is untried on real units: the page must say so.
+  assert.match(en.text, /built but not yet tried on real panic units/);
+  assert.match(en.text, /not running at a school yet/);
+  assert.match(hi.text, /अभी किसी स्कूल में नहीं चल रहा/);
 });
 
 test('accessibility basics', () => {
