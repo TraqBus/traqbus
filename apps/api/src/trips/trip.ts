@@ -2,6 +2,7 @@ export type SchoolActor = {
   userId: string;
   schoolId: string;
   role: 'dispatcher' | 'crew' | 'guardian';
+  office?: 'admin' | 'transport' | 'viewer'; // dispatchers only (ADR 0019)
 };
 
 export type GuardianLink = {

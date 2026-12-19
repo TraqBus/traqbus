@@ -48,7 +48,7 @@ test('retention purge: old location goes in batches, open panics and running tri
   await assert.rejects(purgeLocations(setup, { days: '-1' }), /whole number/);
 
   const counts = await purgeLocations(setup, { days: '90', batchSize: 2 });
-  assert.deepEqual(counts, { location_fixes: 10, vehicle_positions: 7, invite_claim_failures: 1, ingest_budgets: 1 });
+  assert.deepEqual(counts, { location_fixes: 10, vehicle_positions: 7, trip_alerts: 0, invite_claim_failures: 1, ingest_budgets: 1 });
   const fixes = (await setup.query('SELECT trip_id, count(*)::int AS n FROM location_fixes GROUP BY trip_id ORDER BY trip_id')).rows;
   assert.deepEqual(fixes.map(r => [r.trip_id, r.n]), [[DONE, 3], [RUNNING, 5], [PANIC, 5]],
     'recent fixes stay; a running trip and a trip with an open panic keep theirs; a resolved panic does not hold data');
@@ -58,5 +58,5 @@ test('retention purge: old location goes in batches, open panics and running tri
   // A shorter window from the environment; a second run finds nothing more.
   const shorter = await purgeLocations(setup, { days: '5', batchSize: 1000 });
   assert.equal(shorter.location_fixes, 3);
-  assert.deepEqual(await purgeLocations(setup, { days: '5' }), { location_fixes: 0, vehicle_positions: 0, invite_claim_failures: 0, ingest_budgets: 0 });
+  assert.deepEqual(await purgeLocations(setup, { days: '5' }), { location_fixes: 0, vehicle_positions: 0, trip_alerts: 0, invite_claim_failures: 0, ingest_budgets: 0 });
 });

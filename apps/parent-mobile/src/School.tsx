@@ -3,8 +3,9 @@
 // shortcut: no photo with a complaint here (the web page has it); add expo-image-picker if parents ask.
 import { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { COMPLAINT_CATEGORIES, studentName, type ComplaintCategory, type Student } from '../../../packages/api-client/src/index.ts';
+import { ApiError, COMPLAINT_CATEGORIES, studentName, type ComplaintCategory, type PastTrip, type Student } from '../../../packages/api-client/src/index.ts';
 import { errorMsg } from '../../../packages/api-client/src/present.ts';
+import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { locale, type Msg } from '../../../packages/i18n/src/index.ts';
 import { api, guardianSession } from './api.ts';
 import { useLang } from './lang.tsx';
@@ -45,8 +46,11 @@ export function Messages({ school, user }: Who) {
   );
 }
 
+const useDate = () => { const { lang } = useLang(); return (day: string) => new Date(day.slice(0, 10) + 'T00:00:00').toLocaleDateString(locale(lang), { weekday: 'short', day: 'numeric', month: 'short' }); };
+
 export function Transport({ school, user, student }: Who & { student: Student }) {
   const { t } = useLang();
+  const date = useDate();
   const { data, failed } = useLoad(() => api.getTransport(guardianSession(school, user), student.studentId));
   const phones = [data?.school.phone && (['contact.office', data.school.phone] as const), data?.school.emergencyPhone && (['contact.emergency', data.school.emergencyPhone] as const)].filter(p => !!p);
   return (
@@ -58,10 +62,12 @@ export function Transport({ school, user, student }: Who & { student: Student })
       {data?.routes.map(r => (
         <View key={r.routeId} style={styles.card}>
           <Text style={styles.strong}>{r.name}</Text>
+          {r.stopId === null && <Text accessibilityLiveRegion="polite" style={ui.error}>{t('transport.noStop')}</Text>}
+          {r.changes?.map((c, i) => <Text key={i} style={styles.strong}>{t('transport.change', { from: date(c.from), to: date(c.to), note: c.note })}</Text>)}
           {r.registration && <Text style={styles.muted}>{t('transport.usualBus', { bus: r.registration })}</Text>}
           {r.stops.map(s => (
             <Text key={s.id} style={[styles.text, s.id === r.stopId && { color: color.accent, fontWeight: '700' }]}>
-              {s.time ?? t('transport.noTime')}  {s.name}{s.id === r.stopId ? ` (${t('transport.yourStop')})` : ''}</Text>
+              {s.time ?? t('transport.noTime')}  {s.name}{s.id === r.stopId ? ` (${t('transport.yourStop')})` : ''}{s.skipped ? ` (${t('transport.skipped')})` : ''}</Text>
           ))}
         </View>
       ))}
@@ -101,7 +107,11 @@ export function Complaints({ school, user, students }: Who & { students: Student
       setBody(''); setId(newId()); setOpen(false);
       setNote({ msg: { key: 'complaint.sent' }, bad: false });
       await load();
-    } catch (e) { setNote({ msg: errorMsg(e), bad: true }); } finally { setBusy(false); }
+    } catch (e) {
+      const before = e instanceof ApiError && e.status === 409; // an earlier version of this text did arrive
+      if (before) { setId(newId()); void load(); }
+      setNote({ msg: before ? { key: 'error.sentBefore' } : errorMsg(e), bad: true });
+    } finally { setBusy(false); }
   };
   return (
     <View style={styles.block}>
@@ -125,6 +135,67 @@ export function Complaints({ school, user, students }: Who & { students: Student
           <Button label={t('complaint.send')} busy={busy} disabled={!body.trim()} onPress={() => void send()} />
         </View>
       )}
+    </View>
+  );
+}
+
+// A parent tells the school their child will not ride today or on one of the next days.
+export function NotRiding({ school, user, student }: Who & { student: Student }) {
+  const { t } = useLang();
+  const date = useDate();
+  const { data, load } = useLoad(() => api.listAbsences(guardianSession(school, user)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Msg | null>(null);
+  const days = Array.from({ length: 7 }, (_, i) => schoolToday(new Date(Date.now() + i * 86_400_000)));
+  const told = new Set(data?.filter(a => a.studentId === student.studentId).map(a => a.day));
+  const toggle = async (day: string) => {
+    if (busy) return;
+    setBusy(true); setError(null);
+    try { await api.setAbsence(guardianSession(school, user), { studentId: student.studentId, day, absent: !told.has(day) }); await load(); } catch (e) { setError(errorMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <View style={styles.block}>
+      <Text accessibilityRole="header" style={ui.title}>{t('absence.title')}</Text>
+      <Text style={styles.muted}>{studentName(student) ?? t('child.roll', { roll: student.rosterNumber })}</Text>
+      <Text style={styles.muted}>{t('absence.hint')}</Text>
+      <View style={styles.chips}>{days.map(d => (
+        <Pressable key={d} accessibilityRole="checkbox" accessibilityState={{ checked: told.has(d), busy }} onPress={() => void toggle(d)} style={[styles.chip, told.has(d) && styles.chipOn]}>
+          <Text style={[styles.text, told.has(d) && { color: color.accentText }]}>{date(d)}</Text>
+        </Pressable>
+      ))}</View>
+      {error && <Text accessibilityRole="alert" style={ui.error}>{t(error.key, error.vars)}</Text>}
+    </View>
+  );
+}
+
+export function Holidays({ school, user }: Who) {
+  const { t } = useLang();
+  const date = useDate();
+  const { data } = useLoad(() => api.listHolidays(guardianSession(school, user)));
+  if (!data?.length) return null;
+  return (
+    <View style={styles.block}>
+      <Text accessibilityRole="header" style={ui.title}>{t('holiday.title')}</Text>
+      <View style={styles.card}>{data.slice(0, 10).map(h => <Text key={h.day} style={styles.text}>{date(h.day)}: {h.name}</Text>)}</View>
+    </View>
+  );
+}
+
+export function History({ school, user, student }: Who & { student: Student }) {
+  const { t, lang } = useLang();
+  const date = useDate();
+  const { data, failed } = useLoad(() => api.getHistory(guardianSession(school, user), student.studentId));
+  const [open, setOpen] = useState(false);
+  const at = (ms: number) => new Date(ms).toLocaleTimeString(locale(lang), { hour: 'numeric', minute: '2-digit' });
+  const marks = (x: PastTrip) => x.status === 'cancelled' ? t('history.cancelled') : x.absent ? t('history.absent')
+    : [x.boardedAt && t('history.boarded', { time: at(x.boardedAt) }), x.droppedAt && t('history.dropped', { time: at(x.droppedAt) })].filter(Boolean).join(', ') || t('history.unmarked');
+  if (!open) return <Button tone="quiet" label={`${t('history.title')}: ${studentName(student) ?? t('child.roll', { roll: student.rosterNumber })}`} onPress={() => setOpen(true)} />;
+  return (
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.strong}>{t('history.title')}</Text>
+      {failed && <Text style={styles.muted}>{t('history.failed')}</Text>}
+      {data?.length === 0 && <Text style={styles.muted}>{t('history.none')}</Text>}
+      {data?.map(x => <Text key={x.tripId} style={styles.text}>{date(x.date)}{x.routeName ? `, ${x.routeName}` : ''}: {marks(x)}</Text>)}
     </View>
   );
 }

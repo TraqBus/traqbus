@@ -33,7 +33,10 @@ export function BusMap({ pins, line = false, label, onPick, onMove }: {
         view = new gl.Map({ container: box.current, style: STYLE, center: INDIA, zoom: 3.6, attributionControl: { compact: true }, cooperativeGestures: true });
         view.addControl(new gl.NavigationControl({ showCompass: false }), 'top-right');
         view.on('click', e => on.current.onPick?.({ lat: +e.lngLat.lat.toFixed(6), lng: +e.lngLat.lng.toFixed(6) }));
-        view.on('load', () => { if (live) setMap(view); });
+        let loaded = false;
+        view.on('load', () => { loaded = true; if (live) setMap(view); });
+        // A failed tile later is only a gap; an error before the first load means no map at all.
+        view.on('error', () => { if (live && !loaded) setFailed(true); });
       } catch { if (live) setFailed(true); }
     })();
     return () => { live = false; markers.current.clear(); view?.remove(); setMap(null); };

@@ -32,7 +32,8 @@ const clock = (iso: string) => schoolClock(new Date(iso));
 export function LiveAlerts({ identity, state: { live, reload } }: { identity: Identity; state: LiveState }) {
   const { t } = useLang();
   const [failed, setFailed] = useState(false);
-  if (!live || live.alerts.length + live.issues.length === 0) return null;
+  const faults = live?.onDuty.filter(d => d.faults?.length) ?? [];
+  if (!live || live.alerts.length + live.issues.length + faults.length === 0) return null;
   const resolve = (id: string) => { setFailed(false); ops.resolveIssue(identity, id).then(reload, () => setFailed(true)); };
   return (
     <section aria-label={t('live.needs')} className="needs">
@@ -42,6 +43,9 @@ export function LiveAlerts({ identity, state: { live, reload } }: { identity: Id
           <li key={i.id}><span className="badge delayed">{t(`issue.${i.category}`)}</span>
             <span className="row-main"><strong>{bus(i)}</strong> {i.note} <small>{t('live.reported', { who: i.reportedBy ?? '-', time: clock(i.createdAt) })}</small><FileLinks identity={identity} files={i.files} /></span>
             <button type="button" onClick={() => resolve(i.id)} aria-label={t('live.resolveLabel', { bus: bus(i) })}>{t('live.resolve')}</button></li>
+        ))}
+        {faults.map(d => (
+          <li key={d.userId}><span className="badge delayed">{t('live.faults')}</span><span className="row-main">{t('live.faultsDetail', { name: d.name, list: d.faults!.map(f => t(`check.${f}`)).join(', ') })}</span></li>
         ))}
         {live.alerts.map(a => (
           <li key={a.id}><span className="badge warn">{t(`alert.${a.kind}`)}</span>

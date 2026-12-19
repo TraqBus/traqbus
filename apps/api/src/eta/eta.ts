@@ -163,11 +163,10 @@ export function tripAlerts(stops: Stop[], samples: Sample[], joined: boolean, sp
       alerts.push({ kind: 'off_route', value: Math.round(offsets[0]) });
     }
   }
-  // Standing still, except at the last stop, where the bus waits for the trip to end.
-  const last = stops[stops.length - 1];
+  // Standing still, except at either end of the route, where the bus loads or waits for the trip to end.
   const moved = s.findIndex(p => haversine(p, s[0]) > LONG_STOP_RADIUS_M);
   const still = s[0].at - s[moved < 0 ? s.length - 1 : moved - 1].at;
-  if (still >= LONG_STOP_MS && !(last && haversine(last, s[0]) <= 150)) alerts.push({ kind: 'long_stop', value: Math.round(still / 60_000) });
+  if (still >= LONG_STOP_MS && !(stops.length && [stops[0], stops[stops.length - 1]].some(end => haversine(end, s[0]) <= 150))) alerts.push({ kind: 'long_stop', value: Math.round(still / 60_000) });
   // Three legs in a row over the limit, each long enough that GPS jitter cannot make the speed.
   const legs: number[] = [];
   for (let i = 0, j = 1; j < s.length && legs.length < 3; j++) {

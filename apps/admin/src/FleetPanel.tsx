@@ -1,7 +1,8 @@
 // Vehicles and tracking devices (#94). Hardware is optional: a school without trackers never
 // needs this panel, and trips default to the crew phone. A device secret is shown once.
 import { useEffect, useState } from 'react';
-import { addDevice, listVehicles, putVehicle, revokeDevice, type DeviceKind, type FleetDevice, type Identity, type Route, type Vehicle } from './api.ts';
+import { addDevice, listVehicles, ops, putVehicle, revokeDevice, type DeviceKind, type FleetDevice, type Identity, type Route, type Service, type Vehicle } from './api.ts';
+import { Maintenance } from './PlanningPanels.tsx';
 import { Papers } from './Files.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
@@ -41,6 +42,9 @@ export const hasActiveDevice = (v: Vehicle) => v.devices.some(d => !d.revokedAt 
 export function FleetPanel({ identity, routes = [], onVehicles }: { identity: Identity; routes?: Route[]; onVehicles?: (vehicles: Vehicle[]) => void }) {
   const { t } = useLang();
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
+  const [services, setServices] = useState<Service[]>([]);
+  const loadServices = () => { ops.listServices(identity).then(setServices, () => {}); };
+  useEffect(() => { setServices([]); loadServices(); }, [identity]); // eslint-disable-line react-hooks/exhaustive-deps
   const [registration, setRegistration] = useState('');
   const [secret, setSecret] = useState<{ deviceId: string; registration: string; value: string } | null>(null);
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no');
@@ -118,13 +122,13 @@ export function FleetPanel({ identity, routes = [], onVehicles }: { identity: Id
       </form>
 
       {vehicles && vehicles.length === 0 && <p>{t('fleet.none')}</p>}
-      {vehicles?.map(v => <VehicleRow key={v.id} vehicle={v} routes={routes} busy={busy} run={run} identity={identity} onSecret={setSecret} />)}
+      {vehicles?.map(v => <VehicleRow key={v.id} services={services} onServices={loadServices} vehicle={v} routes={routes} busy={busy} run={run} identity={identity} onSecret={setSecret} />)}
     </section>
   );
 }
 
-function VehicleRow({ vehicle, routes, busy, run, identity, onSecret }: {
-  vehicle: Vehicle; routes: Route[]; busy: boolean; identity: Identity;
+function VehicleRow({ services, onServices, vehicle, routes, busy, run, identity, onSecret }: {
+  services: Service[]; onServices: () => void; vehicle: Vehicle; routes: Route[]; busy: boolean; identity: Identity;
   run: (action: () => Promise<Msg | void>, conflict?: AdminKey) => Promise<void>;
   onSecret: (s: { deviceId: string; registration: string; value: string }) => void;
 }) {
@@ -181,6 +185,7 @@ function VehicleRow({ vehicle, routes, busy, run, identity, onSecret }: {
       )}
 
       <Papers identity={identity} kind="vehicle" ownerId={vehicle.id} name={vehicle.registration} />
+      <Maintenance identity={identity} vehicleId={vehicle.id} services={services} onSaved={onServices} />
       <details>
       <summary>{t('fleet.addTracker')}</summary>
       <form aria-label={t('fleet.addTracker.form', { reg: vehicle.registration })} onSubmit={e => {

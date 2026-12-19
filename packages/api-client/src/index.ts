@@ -11,7 +11,7 @@ export type Session = { school: string; user: string; role: Role };
 export type TripStatus = 'scheduled' | 'active' | 'completed' | 'cancelled';
 export type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 export type LocationSource = 'phone' | 'device';
-export type Membership = { schoolId: string; role: Role };
+export type Membership = { schoolId: string; role: Role; schoolName?: string | null };
 // name and class (ADR 0017): null when the school's roster gave none.
 export type Student = { studentId: string; rosterNumber: string; name?: string | null; class?: string | null };
 // "Name (Class)", or null when there is no name (callers then show the roll number).

@@ -12,6 +12,7 @@ Bus locations are child-linked: they show where a child was on a trip. They are 
 |---|---|---|
 | Phone fixes (`location_fixes`) | 90 days from receipt | `scripts/purge-locations.mjs` |
 | Device positions (`vehicle_positions`) | 90 days from receipt | `scripts/purge-locations.mjs` |
+| Off route, long stop and too fast alerts (`trip_alerts`) | 90 days from opening | `scripts/purge-locations.mjs` |
 | Device health packets (`device_events`, kind health) | 30 days | gateway purge loop |
 | Raw gateway captures (`gateway_captures`) | 7 days | gateway purge loop |
 | Panic incidents and emergency packets | Kept, no deletion path yet | ADR 0011, open question |

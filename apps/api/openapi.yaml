@@ -1040,6 +1040,8 @@ paths:
           $ref: '#/components/responses/Error403'
         '409':
           $ref: '#/components/responses/Error409'
+        '422':
+          $ref: '#/components/responses/Error422'
         '500':
           $ref: '#/components/responses/Error500'
   /v1/vehicles/{vehicleId}/devices:
@@ -2009,7 +2011,11 @@ paths:
         '200':
           description: 'The file, always as an attachment.'
           content:
-            application/octet-stream:
+            application/pdf:
+              schema: { type: string, format: binary }
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
               schema: { type: string, format: binary }
         '401':
           $ref: '#/components/responses/Error401'
@@ -2063,7 +2069,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [id, kind, body, target], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [general, emergency, route_change] }, body: { type: string, maxLength: 500 }, target: { type: string, enum: [all, route, vehicle, student] }, targetId: { $ref: '#/components/schemas/Identifier' } } }
+            schema: { type: object, required: [id, kind, body, target], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [general, emergency, route_change, holiday] }, body: { type: string, maxLength: 500 }, target: { type: string, enum: [all, route, vehicle, student] }, targetId: { $ref: '#/components/schemas/Identifier' }, sendAt: { type: string, format: date-time, description: Send then instead of now; at most 60 days ahead. } } }
       responses:
         '200':
           description: The result.
@@ -2163,6 +2169,328 @@ paths:
           $ref: '#/components/responses/Error413'
         '500':
           $ref: '#/components/responses/Error500'
+  /v1/route-changes:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listRouteChanges
+      summary: Temporary route changes, now and to come (dispatcher)
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [changes], properties: { changes: { type: array, items: { $ref: '#/components/schemas/RouteChange' } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+    post:
+      operationId: addRouteChange
+      summary: Change a route for some days and tell its parents (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, routeId, from, to, note], properties: { id: { type: string, format: uuid }, routeId: { $ref: '#/components/schemas/Identifier' }, stopId: { $ref: '#/components/schemas/Identifier' }, useStopId: { $ref: '#/components/schemas/Identifier' }, from: { type: string, format: date }, to: { type: string, format: date }, note: { type: string, maxLength: 500 } } }
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [change, recipients], properties: { change: { $ref: '#/components/schemas/RouteChange' }, recipients: { type: integer } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/route-changes/{id}/cancel:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: cancelRouteChange
+      summary: Go back to the usual route and tell its parents (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [messageId, note], properties: { messageId: { type: string, format: uuid }, note: { type: string, maxLength: 500 } } }
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [recipients], properties: { recipients: { type: integer } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/holidays:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listHolidays
+      summary: Holidays from today on (dispatcher, guardian, crew)
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [holidays], properties: { holidays: { type: array, items: { type: object, required: [day, name], properties: { day: { type: string, format: date }, name: { type: string, maxLength: 80 } } } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/holidays/{id}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: id, in: path, required: true, schema: { type: string, format: date } }
+    put:
+      operationId: putHoliday
+      summary: Add or rename a holiday (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 80 } } }
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [day, name], properties: { day: { type: string, format: date }, name: { type: string, maxLength: 80 } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+    delete:
+      operationId: deleteHoliday
+      summary: Remove a holiday (dispatcher)
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [deleted], properties: { deleted: { type: boolean } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/absences:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listAbsences
+      summary: Children whose parents said they will not ride (dispatcher, guardian)
+      parameters:
+      - { name: day, in: query, description: 'Dispatcher only; today if left out.', schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [absences], properties: { absences: { type: array, items: { type: object, required: [studentId, day, toldAt], properties: { studentId: { type: string }, day: { type: string, format: date }, toldAt: { type: string, format: date-time } } } } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+    put:
+      operationId: putAbsence
+      summary: Say a child will not ride on a day, or take it back (guardian)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [studentId, day, absent], properties: { studentId: { $ref: '#/components/schemas/Identifier' }, day: { type: string, format: date }, absent: { type: boolean } } }
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [studentId, day, absent], properties: { studentId: { type: string }, day: { type: string, format: date }, absent: { type: boolean } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/history:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: getHistory
+      summary: A child's trips of the last 30 days (guardian)
+      parameters:
+      - { name: studentId, in: query, required: true, schema: { $ref: '#/components/schemas/Identifier' } }
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [trips], properties: { trips: { type: array, items: { type: object, required: [tripId, date, routeName, registration, status, boardedAt, droppedAt, absent], properties: { tripId: { type: string, format: uuid }, date: { type: string, format: date }, routeName: { type: [string, 'null'] }, registration: { type: [string, 'null'] }, status: { type: string, enum: [completed, cancelled, active] }, boardedAt: { type: [integer, 'null'] }, droppedAt: { type: [integer, 'null'] }, absent: { type: boolean } } } } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/services:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listServices
+      summary: Bus maintenance, open and from the last year (dispatcher)
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [services], properties: { services: { type: array, items: { $ref: '#/components/schemas/BusService' } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/services/{id}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: putService
+      summary: Save one piece of bus maintenance (dispatcher)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BusService' }
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [service], properties: { service: { $ref: '#/components/schemas/BusService' } } }
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '413':
+          $ref: '#/components/responses/Error413'
+        '422':
+          $ref: '#/components/responses/Error422'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/office:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: getOffice
+      summary: Office accounts of this school and what each may do (dispatcher)
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [you, plan, seats, people], properties: { you: { type: string, enum: [admin, transport, viewer] }, plan: { type: [string, 'null'], enum: [essential, pro, enterprise, null] }, seats: { type: [integer, 'null'] }, people: { type: array, items: { type: object, required: [you, name, officeRole], properties: { you: { type: boolean }, name: { type: [string, 'null'] }, officeRole: { type: string, enum: [admin, transport, viewer] } } } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/campuses:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    get:
+      operationId: listCampuses
+      summary: Today in every school this person has an office account in (dispatcher)
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [campuses], properties: { campuses: { type: array, items: { type: object, required: [schoolId, name, running, toStart, finished, openComplaints, openAlarms], properties: { schoolId: { type: string }, name: { type: string }, running: { type: integer }, toStart: { type: integer }, finished: { type: integer }, openComplaints: { type: integer }, openAlarms: { type: integer } } } } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+  /v1/announcements/{id}:
+    parameters:
+    - $ref: '#/components/parameters/School'
+    - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: cancelAnnouncement
+      summary: Take back a message whose time has not come (dispatcher)
+      responses:
+        '200':
+          description: The result.
+          content:
+            application/json:
+              schema: { type: object, required: [deleted], properties: { deleted: { type: boolean } } }
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
   /v1/duty:
     parameters:
     - $ref: '#/components/parameters/School'
@@ -2174,7 +2502,7 @@ paths:
           description: The result.
           content:
             application/json:
-              schema: { type: object, required: [school, checkedInAt, trips], properties: { school: { $ref: '#/components/schemas/SchoolContact' }, checkedInAt: { type: [string, 'null'], format: date-time }, trips: { type: array, items: { type: object, required: [tripId, stops], properties: { tripId: { type: string, format: uuid }, stops: { type: array, items: { $ref: '#/components/schemas/TimedStop' } } } } } } }
+              schema: { type: object, required: [school, checkedInAt, faults, trips], properties: { school: { $ref: '#/components/schemas/SchoolContact' }, checkedInAt: { type: [string, 'null'], format: date-time }, faults: { type: [array, 'null'], items: { $ref: '#/components/schemas/VehicleCheck' } }, trips: { type: array, items: { type: object, required: [tripId, stops, notes, notRiding], properties: { notes: { type: array, description: 'Temporary route changes today.', items: { type: string } }, notRiding: { type: array, description: 'Children whose parents said they will not ride today.', items: { type: string } }, tripId: { type: string, format: uuid }, stops: { type: array, items: { $ref: '#/components/schemas/TimedStop' } } } } } } }
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -2184,13 +2512,19 @@ paths:
     post:
       operationId: checkIn
       summary: On duty today (crew)
-      description: 'Once a day; the first time stands.'
+      description: 'Once a day; the first time stands. Sending faults again replaces the list.'
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { faults: { type: array, items: { $ref: '#/components/schemas/VehicleCheck' } } } }
       responses:
         '200':
           description: The result.
           content:
             application/json:
-              schema: { type: object, required: [checkedInAt], properties: { checkedInAt: { type: string, format: date-time } } }
+              schema: { type: object, required: [checkedInAt, faults], properties: { checkedInAt: { type: string, format: date-time }, faults: { type: [array, 'null'], items: { $ref: '#/components/schemas/VehicleCheck' } } } }
+        '400':
+          $ref: '#/components/responses/Error400'
         '401':
           $ref: '#/components/responses/Error401'
         '403':
@@ -2292,7 +2626,7 @@ paths:
   /v1/reports/{id}:
     parameters:
     - $ref: '#/components/parameters/School'
-    - { name: id, in: path, required: true, schema: { type: string, enum: [trips, routes, attendance, missed, delays, issues, complaints] } }
+    - { name: id, in: path, required: true, schema: { type: string, enum: [trips, routes, attendance, missed, delays, issues, complaints, complaintSummary, buses, crew, students, staff, fleet, stops] } }
     get:
       operationId: getReport
       summary: A report over up to 92 days (dispatcher)
@@ -2513,15 +2847,18 @@ components:
       properties:
         error: { type: string }
         reason: { type: string, enum: [invalid, expired, used, cancelled, loginDisabled, tooManyTries, phoneRequired, phoneMismatch] }
-    School: { type: object, required: [name, address, phone, emergencyPhone, sessionName, sessionStart, sessionEnd], properties: { name: { type: [string, 'null'], maxLength: 120 }, address: { type: [string, 'null'], maxLength: 300 }, phone: { type: [string, 'null'], maxLength: 24 }, emergencyPhone: { type: [string, 'null'], maxLength: 24 }, sessionName: { type: [string, 'null'], maxLength: 40 }, sessionStart: { type: [string, 'null'], format: date }, sessionEnd: { type: [string, 'null'], format: date } } }
+    School: { type: object, required: [name, address, phone, emergencyPhone, sessionName, sessionStart, sessionEnd], properties: { pushOff: { type: array, description: 'Parent notifications the school turned off; left out of a PUT, unchanged.', items: { type: string, enum: [trip_started, trip_ended, student_boarded, student_dropped, student_absent] } }, name: { type: [string, 'null'], maxLength: 120 }, address: { type: [string, 'null'], maxLength: 300 }, phone: { type: [string, 'null'], maxLength: 24 }, emergencyPhone: { type: [string, 'null'], maxLength: 24 }, sessionName: { type: [string, 'null'], maxLength: 40 }, sessionStart: { type: [string, 'null'], format: date }, sessionEnd: { type: [string, 'null'], format: date } } }
     SchoolContact: { type: object, required: [name, phone, emergencyPhone], properties: { name: { type: [string, 'null'] }, phone: { type: [string, 'null'] }, emergencyPhone: { type: [string, 'null'] } } }
     StaffRecord: { type: object, required: [kind, name], properties: { kind: { type: string, enum: [driver, conductor] }, name: { type: string, maxLength: 80 }, phone: { type: [string, 'null'], maxLength: 20 }, emergencyName: { type: [string, 'null'], maxLength: 80 }, emergencyPhone: { type: [string, 'null'], maxLength: 20 }, vehicleId: { type: [string, 'null'], description: The bus they usually work on. }, userId: { type: [string, 'null'], description: 'Their crew app sign-in, at most one record each.' }, active: { type: boolean } } }
     StudentRecord: { type: object, required: [studentId, rosterNumber, name, class, phones], properties: { studentId: { $ref: '#/components/schemas/Identifier' }, rosterNumber: { type: string, maxLength: 40 }, name: { type: [string, 'null'], maxLength: 100 }, class: { type: [string, 'null'], maxLength: 20 }, phones: { type: array, items: { type: string } } } }
     StoredFile: { type: object, required: [id, ownerKind, ownerId, label, contentType, size, uploadedAt], properties: { id: { type: string, format: uuid }, ownerKind: { type: string }, ownerId: { type: string }, label: { type: string, maxLength: 120 }, contentType: { type: string, enum: [application/pdf, image/jpeg, image/png] }, size: { type: integer }, uploadedAt: { type: string, format: date-time } } }
     FileRef: { type: object, required: [id, label], properties: { id: { type: string, format: uuid }, label: { type: string } } }
     Announcement: { type: object, required: [id, kind, body, createdAt], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [general, emergency, route_change] }, body: { type: string, maxLength: 500 }, createdAt: { type: string, format: date-time }, target: { type: string }, targetLabel: { type: [string, 'null'] }, recipients: { type: integer } } }
-    Complaint: { type: object, required: [id, category, body, status, response, createdAt, firstResponseAt, resolvedAt, studentId, studentName, rosterNumber, files], properties: { id: { type: string, format: uuid }, category: { type: string, enum: [late, driving, behaviour, bus, app, other] }, body: { type: string, maxLength: 1000 }, status: { type: string, enum: [open, in_progress, resolved] }, response: { type: [string, 'null'], maxLength: 1000 }, createdAt: { type: string, format: date-time }, firstResponseAt: { type: [string, 'null'], format: date-time }, resolvedAt: { type: [string, 'null'], format: date-time }, studentId: { type: [string, 'null'] }, studentName: { type: [string, 'null'] }, rosterNumber: { type: [string, 'null'] }, files: { type: array, items: { $ref: '#/components/schemas/FileRef' } } } }
+    Complaint: { type: object, required: [id, category, body, status, response, createdAt, firstResponseAt, resolvedAt, studentId, studentName, rosterNumber, parent, files], properties: { parent: { type: [string, 'null'], description: 'Who wrote it: their name, or the phone their invite was sent to.' }, id: { type: string, format: uuid }, category: { type: string, enum: [late, driving, behaviour, bus, app, stop_change, other] }, body: { type: string, maxLength: 1000 }, status: { type: string, enum: [open, in_progress, resolved] }, response: { type: [string, 'null'], maxLength: 1000 }, createdAt: { type: string, format: date-time }, firstResponseAt: { type: [string, 'null'], format: date-time }, resolvedAt: { type: [string, 'null'], format: date-time }, studentId: { type: [string, 'null'] }, studentName: { type: [string, 'null'] }, rosterNumber: { type: [string, 'null'] }, files: { type: array, items: { $ref: '#/components/schemas/FileRef' } } } }
     BusIssue: { type: object, required: [id, tripId, registration, routeName, reportedBy, category, note, createdAt, resolvedAt, files], properties: { id: { type: string, format: uuid }, tripId: { type: string, format: uuid }, registration: { type: [string, 'null'] }, routeName: { type: [string, 'null'] }, reportedBy: { type: [string, 'null'] }, category: { type: string, enum: [breakdown, tyre, brakes, accident, other] }, note: { type: [string, 'null'], maxLength: 500 }, createdAt: { type: string, format: date-time }, resolvedAt: { type: [string, 'null'], format: date-time }, files: { type: array, items: { $ref: '#/components/schemas/FileRef' } } } }
+    VehicleCheck: { type: string, enum: [brakes, tyres, lights, doors, first_aid, extinguisher] }
+    RouteChange: { type: object, required: [id, routeId, routeName, stopName, useStopName, from, to, note], properties: { id: { type: string, format: uuid }, routeId: { type: string }, routeName: { type: string }, stopName: { type: [string, 'null'] }, useStopName: { type: [string, 'null'] }, from: { type: string, format: date }, to: { type: string, format: date }, note: { type: string, maxLength: 500 } } }
+    BusService: { type: object, required: [vehicleId, dueOn, note], properties: { id: { type: string, format: uuid }, vehicleId: { $ref: '#/components/schemas/Identifier' }, dueOn: { type: string, format: date }, note: { type: string, maxLength: 200 }, doneOn: { type: [string, 'null'], format: date } } }
     TimedStop: { type: object, required: [id, name, time, lat, lng], properties: { id: { $ref: '#/components/schemas/Identifier' }, name: { type: string }, time: { type: [string, 'null'], description: Planned HH:MM in school time. }, lat: { type: number }, lng: { type: number } } }
     Incident:
       type: object

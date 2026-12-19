@@ -69,9 +69,11 @@ export const options = {
 };
 
 export function ingest() {
-  const device = devices[exec.scenario.iterationInTest % devices.length];
+  const n = exec.scenario.iterationInTest % devices.length, device = devices[n];
+  // Each bus drives its seeded route at about 8 m/s, starting at its own place on it.
+  const done = ((Date.now() / 1000 + n * 7) % 1100) / 1100;
   const body = JSON.stringify({ positions: [{
-    capturedAt: Date.now(), latitude: 26.9 + Math.random() / 100, longitude: 75.8 + Math.random() / 100,
+    capturedAt: Date.now(), latitude: 12.9 + done * 0.081, longitude: 77.5 + Math.random() / 10000,
   }] });
   const res = http.post(`${BASE_URL}/v1/devices/${device.id}/positions`, body, {
     headers: { authorization: 'Bearer ' + device.secret, 'content-type': 'application/json' },

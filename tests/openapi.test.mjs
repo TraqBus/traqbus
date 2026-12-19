@@ -16,7 +16,7 @@ test('openapi.yaml parses, every $ref resolves, and every routed path is documen
     '/v1/vehicles', '/v1/vehicles/{vehicleId}', '/v1/vehicles/{vehicleId}/devices', '/v1/vehicles/{vehicleId}/devices/{deviceId}/revoke', '/v1/trips/{tripId}/attendance', '/v1/roster/import',
     '/v1/trips/repeat', '/v1/trips/{tripId}/cancel', '/v1/trips/{tripId}/delay', '/v1/trips/{tripId}/reassign', '/v1/trips/{tripId}/office-end',
     '/v1/compliance', '/v1/compliance/settings', '/v1/compliance/vehicles/{vehicleId}', '/v1/compliance/report', '/v1/compliance/vehicles/{vehicleId}/vahan', '/v1/compliance/audit', '/v1/compliance/audit/export', '/v1/school', '/v1/staff', '/v1/staff/{id}', '/v1/students/{id}', '/v1/files', '/v1/files/{id}', '/v1/announcements', '/v1/complaints', '/v1/complaints/{id}',
-    '/v1/duty', '/v1/issues', '/v1/issues/{id}/resolve', '/v1/live', '/v1/transport', '/v1/reports/{id}', '/v1/members', '/v1/members/{userId}/{role}/remove', '/v1/members/{userId}/{role}/restore']) {
+    '/v1/duty', '/v1/route-changes', '/v1/route-changes/{id}/cancel', '/v1/holidays', '/v1/holidays/{id}', '/v1/absences', '/v1/history', '/v1/services', '/v1/services/{id}', '/v1/office', '/v1/campuses', '/v1/announcements/{id}', '/v1/issues', '/v1/issues/{id}/resolve', '/v1/live', '/v1/transport', '/v1/reports/{id}', '/v1/members', '/v1/members/{userId}/{role}/remove', '/v1/members/{userId}/{role}/restore']) {
     assert.ok(doc.paths[path], 'documented: ' + path);
   }
   // Sections appear once (a bad text edit once pasted a second copy of components into paths).

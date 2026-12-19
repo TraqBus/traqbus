@@ -81,7 +81,7 @@ test('invitations: a parent claims a code and gets exactly that student, once', 
   const { rows: links } = await setup.query('SELECT school_id, student_id FROM guardian_links WHERE guardian_id = $1', [actor.userId]);
   assert.deepEqual(links, [{ school_id: 's1', student_id: 'stu1' }], 'linked to that one student only');
   assert.notEqual(actor.userId, 'user_mum', 'the Traqbus user id is ours, not the provider subject');
-  assert.deepEqual(await membershipsFor(pool, actor.userId), [{ schoolId: 's1', role: 'guardian' }]);
+  assert.deepEqual(await membershipsFor(pool, actor.userId), [{ schoolId: 's1', role: 'guardian', schoolName: null }]);
   assert.equal(await actingAs('user_mum', 's1', 'crew'), undefined);
 
   // Single use, for anyone.

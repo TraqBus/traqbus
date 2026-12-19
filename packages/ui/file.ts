@@ -14,7 +14,10 @@ export async function readyFile(file: File): Promise<{ label: string; contentTyp
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(image.width * scale);
     canvas.height = Math.round(image.height * scale);
-    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const paint = canvas.getContext('2d')!;
+    paint.fillStyle = '#fff'; // a JPEG has no transparency: a see-through scan would turn black
+    paint.fillRect(0, 0, canvas.width, canvas.height);
+    paint.drawImage(image, 0, 0, canvas.width, canvas.height);
     const shrunk = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.8));
     if (!shrunk) return null;
     blob = shrunk;

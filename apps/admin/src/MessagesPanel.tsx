@@ -1,6 +1,6 @@
 // Messages to parents, and complaints from them (ADR 0018).
 import { useCallback, useEffect, useState } from 'react';
-import { MESSAGE_KINDS, studentName } from '../../../packages/api-client/src/index.ts';
+import { ApiError, MESSAGE_KINDS, studentName } from '../../../packages/api-client/src/index.ts';
 import { locale } from '../../../packages/i18n/src/index.ts';
 import { ops, type Announcement, type Complaint, type ComplaintStatus, type Identity, type MessageKind, type MessageTarget, type Route, type Student, type Vehicle } from './api.ts';
 import { FileLinks } from './Files.tsx';
@@ -19,6 +19,7 @@ export function AnnouncementsPanel({ identity, routes, vehicles, students }: { i
   const [target, setTarget] = useState<MessageTarget>('all');
   const [targetId, setTargetId] = useState('');
   const [body, setBody] = useState('');
+  const [sendAt, setSendAt] = useState(''); // the school's clock; empty: now
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Msg | null>(null);
   const [error, setError] = useState<Msg | null>(null);
@@ -31,11 +32,15 @@ export function AnnouncementsPanel({ identity, routes, vehicles, students }: { i
     if (busy || !window.confirm(t('message.confirm', { to }))) return;
     setBusy(true); setError(null); setNote(null);
     try {
-      const { recipients } = await ops.sendAnnouncement(identity, { id, kind, body: body.trim(), target, ...(target === 'all' ? {} : { targetId }) });
-      setNote(msg('message.sent', { n: recipients }));
-      setBody(''); setId(crypto.randomUUID());
+      const { recipients } = await ops.sendAnnouncement(identity, { id, kind, body: body.trim(), target, ...(target === 'all' ? {} : { targetId }), ...(sendAt ? { sendAt: new Date(sendAt + ':00+05:30').toISOString() } : {}) });
+      setNote(msg(sendAt ? 'message.scheduled' : 'message.sent', { n: recipients }));
+      setBody(''); setSendAt(''); setId(crypto.randomUUID());
       await load();
-    } catch (e) { setError(errorMsg(e)); } finally { setBusy(false); }
+    } catch (e) {
+      const before = e instanceof ApiError && e.status === 409; // an earlier version of this text did go out
+      if (before) { setId(crypto.randomUUID()); await load(); }
+      setError(before ? msg('message.sentBefore') : errorMsg(e));
+    } finally { setBusy(false); }
   }
   return (
     <section aria-label={t('message.title')}>
@@ -45,15 +50,19 @@ export function AnnouncementsPanel({ identity, routes, vehicles, students }: { i
         <label>{t('message.to')} <select value={target} onChange={e => { setTarget(e.target.value as MessageTarget); setTargetId(''); }}>{TARGETS.map(x => <option key={x} value={x}>{t(`message.target.${x}`)}</option>)}</select></label>
         {target !== 'all' && <label>{t(`message.target.${target}`)} <select value={targetId} required onChange={e => setTargetId(e.target.value)}><option value="">{t('panic.choose')}</option>{options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}</select></label>}
         <label className="full">{t('message.body')} <textarea value={body} required maxLength={500} rows={3} onChange={e => setBody(e.target.value)} /></label>
+        <label>{t('message.when')} <input type="datetime-local" value={sendAt} onChange={e => setSendAt(e.target.value)} /></label>
         <button type="submit" disabled={busy || !body.trim()}>{t(busy ? 'message.sending' : 'message.send')}</button>
       </form>
       <small>{t('message.hint')}</small>
       <p role="status" className="done-note">{show(t, note)}</p>
       {error && <p role="alert">{show(t, error)}</p>}
+      {!sent && !error && <p>{t('status.loading')}</p>}
       {sent && sent.length > 0 && <><h3>{t('message.recent')}</h3>
         <ul className="rows">{sent.map(a => (
           <li key={a.id}><span className="row-main"><strong>{t(`message.kind.${a.kind}`)}</strong> <span className="long">{a.body}</span>
-            <br /><small>{t('message.line', { to: a.targetLabel ?? t('message.target.all'), n: a.recipients ?? 0, time: time(a.createdAt) })}</small></span></li>
+            <br /><small>{t('message.line', { to: a.targetLabel ?? t('message.target.all'), n: a.recipients ?? 0, time: time(a.sendAt ?? a.createdAt) })}</small></span>
+            {a.sendAt && new Date(a.sendAt) > new Date() && <><span className="badge info">{t('message.waiting', { time: time(a.sendAt) })}</span>
+              <button type="button" onClick={() => { setError(null); ops.cancelAnnouncement(identity, a.id).catch(e => setError(errorMsg(e))).finally(() => void load()); }}>{t('message.takeBack')}</button></>}</li>
         ))}</ul></>}
     </section>
   );
@@ -70,6 +79,7 @@ export function ComplaintsPanel({ identity }: { identity: Identity }) {
     <section aria-label={t('complaint.title')}>
       <h2>{t('complaint.title')}</h2>
       {error && <p role="alert">{show(t, error)}</p>}
+      {!list && !error && <p>{t('status.loading')}</p>}
       {list && open.length === 0 && <p className="empty">{t('complaint.none')}</p>}
       {open.map(c => <ComplaintRow key={c.id} identity={identity} complaint={c} onSaved={put} />)}
       {closed.length > 0 && <details><summary>{t('complaint.closed', { n: closed.length })}</summary>{closed.map(c => <ComplaintRow key={c.id} identity={identity} complaint={c} onSaved={put} />)}</details>}
@@ -84,13 +94,15 @@ function ComplaintRow({ identity, complaint: c, onSaved }: { identity: Identity;
   const [response, setResponse] = useState(c.response ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Msg | null>(null);
+  const waited = c.firstResponseAt ? 0 : Math.floor((Date.now() - Date.parse(c.createdAt)) / 86_400_000); // days with no reply
   async function save() {
     setBusy(true); setError(null);
     try { onSaved(await ops.answerComplaint(identity, c.id, { status, response: response.trim() || null })); } catch (e) { setError(errorMsg(e)); } finally { setBusy(false); }
   }
   return (
     <article className="bus-row" aria-label={t(`category.${c.category}`)}>
-      <h3>{t(`category.${c.category}`)} <small>{[c.rosterNumber && (studentName({ name: c.studentName }) ?? t('student.roll', { roll: c.rosterNumber })), time(c.createdAt)].filter(Boolean).join(', ')}</small></h3>
+      <h3>{t(`category.${c.category}`)} <small>{[c.rosterNumber && (studentName({ name: c.studentName }) ?? t('student.roll', { roll: c.rosterNumber })), c.parent, time(c.createdAt)].filter(Boolean).join(', ')}</small>
+        {waited >= 2 && <> <span className="badge warn">{t('complaint.overdue', { n: waited })}</span></>}</h3>
       <p className="long">{c.body}</p>
       <FileLinks identity={identity} files={c.files} />
       <form onSubmit={e => { e.preventDefault(); void save(); }}>

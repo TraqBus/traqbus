@@ -58,7 +58,7 @@ test('attendance: crew marks, guardians told once per change, offline retries de
   const kinds = sent.filter(m => m.to === 'tok-a').map(m => m.data.kind).sort();
   // kidA boarded then got off within the hold: only the latest state is pushed.
   assert.deepEqual(kinds, ['student_dropped', 'trip_started'], 'one push for the state that held');
-  assert.ok(!sent.some(m => m.to === 'tok-b' && m.data.kind.startsWith('student_')), 'absent is not pushed');
+  assert.deepEqual(sent.filter(m => m.to === 'tok-b' && m.data.kind.startsWith('student_')).map(m => m.data.kind), ['student_absent'], 'a child marked absent is told once');
   assert.ok(sent.every(m => !m.body.includes('kidA') && !m.title.includes('kidA')), 'no child id in push copy');
 
   // A wrong tap undone within the hold sends nothing.

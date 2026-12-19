@@ -4,10 +4,12 @@ import { studentName } from '../../../packages/api-client/src/index.ts';
 import { ops, type CrewMember, type Identity, type School, type Staff, type StaffKind, type Student, type StudentRecord, type Vehicle } from './api.ts';
 import { Papers } from './Files.tsx';
 import { useLang } from './lang.tsx';
+import { PushSettings } from './PlanningPanels.tsx';
 import { errorMsg, show, type Msg } from './messages.ts';
 import { RecordForm, type Field } from './RecordForm.tsx';
 
-const SCHOOL: Field<keyof School>[] = [
+type SchoolField = Exclude<keyof School, 'pushOff'>;
+const SCHOOL: Field<SchoolField>[] = [
   { name: 'name', label: 'school.name', max: 120, required: true }, { name: 'address', label: 'school.address', max: 300 },
   { name: 'phone', label: 'school.phone', type: 'tel', max: 20 }, { name: 'emergencyPhone', label: 'school.emergencyPhone', type: 'tel', max: 20 },
   { name: 'sessionName', label: 'school.session', max: 40 }, { name: 'sessionStart', label: 'school.sessionStart', type: 'date' }, { name: 'sessionEnd', label: 'school.sessionEnd', type: 'date' },
@@ -17,18 +19,19 @@ export function SchoolPanel({ identity }: { identity: Identity }) {
   const [school, setSchool] = useState<School | null>(null);
   const [error, setError] = useState<Msg | null>(null);
   useEffect(() => { ops.getSchool(identity).then(setSchool, e => setError(errorMsg(e))); }, [identity]);
-  return (
+  return <>
     <section aria-label={t('school.title')}>
       <h2>{t('school.title')}</h2>
       <p className="muted">{t('school.intro')}</p>
       {error && <p role="alert">{show(t, error)}</p>}
-      {school ? <RecordForm label={t('school.title')} fields={SCHOOL} value={school} save={v => ops.saveSchool(identity, v)} /> : !error && <p>{t('status.loading')}</p>}
+      {school ? <RecordForm<SchoolField> label={t('school.title')} fields={SCHOOL} value={school} save={async v => setSchool(await ops.saveSchool(identity, v))} /> : !error && <p>{t('status.loading')}</p>}
     </section>
-  );
+    {school && <PushSettings identity={identity} school={school} onSaved={setSchool} />}
+  </>;
 }
 
 const toForm = (s: Staff) => ({ ...s, phone: s.phone?.slice(3) ?? null, emergencyPhone: s.emergencyPhone?.slice(3) ?? null, active: s.active ? 'yes' : 'no' });
-export function StaffPanel({ identity, staff, vehicles, crew, onSaved }: { identity: Identity; staff: Staff[] | null; vehicles: Vehicle[]; crew: CrewMember[]; onSaved: () => void }) {
+export function StaffPanel({ identity, failed, staff, vehicles, crew, onSaved }: { identity: Identity; failed: boolean; staff: Staff[] | null; vehicles: Vehicle[]; crew: CrewMember[]; onSaved: () => void }) {
   const { t } = useLang();
   const [open, setOpen] = useState<Staff | null>(null);
   const bus = (id: string | null) => vehicles.find(v => v.id === id)?.registration;
@@ -44,6 +47,7 @@ export function StaffPanel({ identity, staff, vehicles, crew, onSaved }: { ident
     <section aria-label={t('staff.title')}>
       <h2>{t('staff.title')}</h2>
       <p className="muted">{t('staff.intro')}</p>
+      {!staff && (failed ? <p role="alert">{t('error.offline')}</p> : <p>{t('status.loading')}</p>)}
       {staff?.length === 0 && <p className="empty">{t('staff.none')}</p>}
       {staff && staff.length > 0 && (
         <ul className="rows">{staff.map(s => (

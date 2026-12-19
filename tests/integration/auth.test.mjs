@@ -25,7 +25,7 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
   // Fixture mode: identity + acting role from headers, membership from the DB.
   const fx = fixtureAuthenticate(pool);
   const fixReq = (user, school, role) => req({ 'x-test-user': user, 'x-test-school': school, 'x-test-role': role });
-  assert.deepEqual(await fx(fixReq('acct-1', 's1', 'dispatcher')), { userId: 'acct-1', schoolId: 's1', role: 'dispatcher' });
+  assert.deepEqual(await fx(fixReq('acct-1', 's1', 'dispatcher')), { userId: 'acct-1', schoolId: 's1', role: 'dispatcher', office: 'admin' });
   assert.equal(await fx(fixReq('acct-1', 's1', 'crew')), undefined, 'role not held is denied');
   assert.equal(await fx(fixReq('acct-2', 's1', 'crew')), undefined, 'revoked member denied');
   assert.equal(await fx(fixReq('nobody', 's1', 'crew')), undefined, 'unknown account denied');
@@ -48,7 +48,7 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
     req({ authorization: `Bearer ${token}`, 'traqbus-school': school, 'traqbus-role': role });
   const token = await sign({ sub: 'acct-1' });
 
-  assert.deepEqual(await auth(bearer(token)), { userId: 'acct-1', schoolId: 's1', role: 'dispatcher' }, 'valid token');
+  assert.deepEqual(await auth(bearer(token)), { userId: 'acct-1', schoolId: 's1', role: 'dispatcher', office: 'admin' }, 'valid token');
   assert.equal(await auth(bearer(token, 's1', 'crew')), undefined, 'role not held denied');
   assert.equal(await auth(bearer(token, 's2')), undefined, 'no membership in requested school');
   assert.equal(await auth(bearer('not-a-jwt')), undefined, 'malformed token');
@@ -66,7 +66,7 @@ test('authenticate resolves the exact DB role and validates OIDC tokens', async 
   // Issuer isolation: the same subject under another issuer uses that issuer's rows only.
   const other = oidcAuthenticate(pool, { issuer: 'https://other-idp.test', audience, jwksUri: 'unused' }, jwks);
   assert.deepEqual(await other(bearer(await sign({ sub: 'acct-1' }, { iss: 'https://other-idp.test' }))),
-    { userId: 'acct-1', schoolId: 's1', role: 'dispatcher' }, 'second issuer resolves via its own mapping');
+    { userId: 'acct-1', schoolId: 's1', role: 'dispatcher', office: 'admin' }, 'second issuer resolves via its own mapping');
   assert.equal(await other(bearer(await sign({ sub: 'user_2abcClerk' }, { iss: 'https://other-idp.test' }), 's1', 'guardian')),
     undefined, 'first issuer mapping does not leak to the second');
   // identify: who is calling, without a school header.
@@ -98,7 +98,7 @@ test('oidcAuthenticate verifies azp when authorizedParties is set (Clerk no-aud 
   const sign = azp => new SignJWT({ sub: 'acct-1', ...(azp ? { azp } : {}) })
     .setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(issuer).setExpirationTime('5m').sign(a.privateKey);
   const bearer = token => new Request('http://x', { headers: { authorization: `Bearer ${token}`, 'traqbus-school': 's1', 'traqbus-role': 'dispatcher' } });
-  assert.deepEqual(await auth(bearer(await sign('https://app.traqbus'))), { userId: 'acct-1', schoolId: 's1', role: 'dispatcher' }, 'allowed azp');
+  assert.deepEqual(await auth(bearer(await sign('https://app.traqbus'))), { userId: 'acct-1', schoolId: 's1', role: 'dispatcher', office: 'admin' }, 'allowed azp');
   assert.equal(await auth(bearer(await sign('https://evil.app'))), undefined, 'wrong azp denied');
   assert.equal(await auth(bearer(await sign(undefined))), undefined, 'missing azp denied');
 });

@@ -47,8 +47,8 @@ export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs =
     return { title: t('push.crewChanged'), body: t('push.changedBody') };
   }
   // The words themselves stay in the app: a message may name a child, and pushes pass through Expo.
-  if (kind === 'announcement') return { title: t(data.messageKind === 'emergency' ? 'push.messageUrgent' : data.messageKind === 'route_change' ? 'push.messageRoute' : 'push.message'), body: t('push.messageBody') };
-  if (kind === 'complaint_update') return { title: t('push.complaint'), body: t('push.messageBody') };
+  if (kind === 'announcement') return { title: t(data.messageKind === 'emergency' ? 'push.messageUrgent' : data.messageKind === 'route_change' ? 'push.messageRoute' : data.messageKind === 'holiday' ? 'push.messageHoliday' : 'push.message'), body: t('push.messageBody') };
+  if (kind === 'complaint_update') return { title: t(data.replied ? 'push.complaint' : 'push.complaintStatus'), body: t('push.messageBody') };
   if (kind === 'student_absent') return { title: t('push.absent'), body: t('push.absentBody') };
   if (kind === 'student_boarded' || kind === 'student_dropped') {
     const at = typeof data.at === 'number' ? t('push.at', { time: clock(data.at, lang) }) + ' ' : '';
@@ -63,6 +63,7 @@ export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs =
   return { title: t('push.about', { n: raw, stop }), body: t('push.tapLive') };
 }
 export const CHUNK = 100;
+const FAN_OUT = 100;
 export const MAX_ATTEMPTS = 6;
 export const LEASE_SECONDS = 60;
 // A "bus has started" alert this late is noise; expire it instead of sending.
@@ -81,26 +82,29 @@ async function fanOut(pool: Pool): Promise<number> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string | null; kind: OutboxKind; payload: Record<string, unknown> }>(
-      `SELECT id, school_id, trip_id, kind, payload FROM notification_outbox
+    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string | null; kind: OutboxKind; payload: Record<string, unknown>; off: boolean }>(
+      `SELECT id, school_id, trip_id, kind, payload,
+         EXISTS (SELECT 1 FROM schools s WHERE s.id = school_id AND kind = ANY(s.push_off)) AS off FROM notification_outbox
        WHERE fanned_out_at IS NULL AND (not_before IS NULL OR not_before <= now())
          AND (kind NOT IN ('student_boarded', 'student_dropped', 'student_absent') OR created_at <= now() - make_interval(secs => $1))
-       ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
-      [ATTENDANCE_HOLD_SECONDS],
+       ORDER BY (kind = 'bus_near') DESC, id LIMIT $2 FOR UPDATE SKIP LOCKED`,
+      [ATTENDANCE_HOLD_SECONDS, FAN_OUT],
     );
     for (const row of rows) {
+      // The school turned this kind of push off (ADR 0019).
+      if (row.off) { await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]); continue; }
       if (row.kind === 'announcement' || row.kind === 'complaint_update') {
         // No trip: the parents fixed when the message was sent, or the one who wrote the complaint.
-        const { announcementId = null, guardianId = null, messageKind = null } = row.payload as Record<string, string | undefined>;
+        const { announcementId = null, guardianId = null, messageKind = null, replied = null } = row.payload as { announcementId?: string; guardianId?: string; messageKind?: string; replied?: boolean };
         await client.query(
           `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
-           SELECT $1, p.token, p.user_id, jsonb_strip_nulls(jsonb_build_object('kind', $3::text, 'schoolId', $2::text, 'messageKind', $6::text))
+           SELECT $1, p.token, p.user_id, jsonb_strip_nulls(jsonb_build_object('kind', $3::text, 'schoolId', $2::text, 'messageKind', $6::text, 'replied', $7::boolean))
            FROM school_members m JOIN push_tokens p ON p.user_id = m.user_id
            WHERE m.school_id = $2 AND m.role = 'guardian' AND m.revoked_at IS NULL
              AND (m.user_id = $5 OR EXISTS (SELECT 1 FROM announcement_recipients r
                WHERE r.school_id = $2 AND r.announcement_id = $4::uuid AND r.guardian_id = m.user_id))
            ON CONFLICT (outbox_id, token) DO NOTHING`,
-          [row.id, row.school_id, row.kind, announcementId, guardianId, messageKind]);
+          [row.id, row.school_id, row.kind, announcementId, guardianId, messageKind, replied]);
         await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
         continue;
       }
@@ -145,7 +149,7 @@ async function fanOut(pool: Pool): Promise<number> {
            JOIN school_members m ON m.school_id = g.school_id AND m.user_id = g.guardian_id
              AND m.role = 'guardian' AND m.revoked_at IS NULL
            JOIN push_tokens p ON p.user_id = g.guardian_id
-           WHERE ts.school_id = $2 AND ts.trip_id = $3::uuid AND ss.stop_id = $4 AND g.guardian_id = $6
+           WHERE ts.school_id = $2 AND ts.trip_id = $3::uuid AND stop_on(ss.school_id, ss.route_id, ss.stop_id, (now() AT TIME ZONE 'Asia/Kolkata')::date) = $4 AND g.guardian_id = $6
            GROUP BY p.token, p.user_id
            ON CONFLICT (outbox_id, token) DO NOTHING`,
           [row.id, row.school_id, String(row.trip_id), stopId, stopName, guardianId, etaMinutes, phase],
@@ -208,7 +212,8 @@ export async function dispatchDue(pool: Pool, notifier: Notifier): Promise<Dispa
      WHERE d.outbox_id = o.id AND d.id IN (
        SELECT id FROM notification_deliveries
        WHERE status = 'pending' AND next_attempt_at <= now() AND (locked_until IS NULL OR locked_until < now())
-       ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
+       -- A message to the whole school must not hold up a bus that is minutes away.
+       ORDER BY (data ->> 'kind' = 'bus_near') DESC NULLS LAST, id LIMIT $1 FOR UPDATE SKIP LOCKED)
      RETURNING d.id, d.token, d.data, d.attempts, o.kind, (extract(epoch FROM (now() - o.created_at)) * 1000)::bigint AS age_ms,
        -- Read at send time, so a language chosen after the event still applies.
        (SELECT gp.language FROM guardian_alert_preferences gp WHERE gp.school_id = o.school_id AND gp.guardian_id = d.user_id) AS language`,
@@ -316,8 +321,14 @@ export function startDispatcher(pool: Pool, notifier: Notifier, onResult: (r: Di
     running = true;
     // Receipts about once a minute: a receipt is not ready for 15 minutes anyway.
     const receipts = passes++ % 30 === 0;
-    dispatchDue(pool, notifier)
-      .then(r => { if (r.fannedOut || r.sent || r.retrying || r.failed || r.expired) onResult(r); })
+    // A full batch means more is waiting (a school run starting, a message to every parent), so go on at once.
+    (async () => {
+      for (let more = true, n = 0; more && n < 20; n++) {
+        const r = await dispatchDue(pool, notifier);
+        if (r.fannedOut || r.sent || r.retrying || r.failed || r.expired) onResult(r);
+        more = r.fannedOut === FAN_OUT || r.sent === CHUNK;
+      }
+    })()
       .catch(onError)
       .then(() => receipts ? checkReceipts(pool, notifier) : null)
       .then(c => { if (c?.checked) onResult(c); })

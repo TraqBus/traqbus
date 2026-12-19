@@ -418,7 +418,7 @@ export function postgresTrips(pool: Pool) {
         stop_id: string | null; stop_name: string | null; stop_eta: { etaSeconds: number; basis: 'route' | 'direct' } | null; eval_age_ms: string | null;
         mark_kind: string | null; mark_at: string | null; delay_minutes: number | null; delay_reported_at: Date | null; cancel_reason_code: string | null } & Omit<FixRow, 'sequence'>>(
         `SELECT t.status, t.delay_minutes, t.delay_reported_at, t.cancel_reason_code, latest.sequence, latest.latitude, latest.longitude, latest.captured_at, latest.age_ms, latest.source,
-                ss.stop_id, rs.name AS stop_name, tp.etas -> ss.stop_id AS stop_eta,
+                rs.id AS stop_id, rs.name AS stop_name, tp.etas -> rs.id AS stop_eta,
                 (extract(epoch FROM (now() - tp.evaluated_at)) * 1000)::bigint AS eval_age_ms,
                 mark.kind AS mark_kind, mark.recorded_at AS mark_at
          FROM trips t
@@ -446,7 +446,7 @@ export function postgresTrips(pool: Pool) {
          ) latest ON true
          -- The child's stop on this trip's route, and the evaluator's latest ETA for it.
          LEFT JOIN student_stops ss ON ss.school_id = t.school_id AND ss.route_id = t.route_id AND ss.student_id = roster.student_id
-         LEFT JOIN route_stops rs ON rs.school_id = ss.school_id AND rs.route_id = ss.route_id AND rs.id = ss.stop_id
+         LEFT JOIN route_stops rs ON rs.school_id = ss.school_id AND rs.route_id = ss.route_id AND rs.id = stop_on(ss.school_id, ss.route_id, ss.stop_id, t.service_date)
          LEFT JOIN trip_progress tp ON tp.school_id = t.school_id AND tp.trip_id = t.id
          -- The child's latest boarding mark on this trip (ADR 0012).
          LEFT JOIN LATERAL (

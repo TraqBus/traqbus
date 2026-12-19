@@ -5,79 +5,43 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Authenticate } from '../auth.ts';
-import { normalizePhone } from '../roster/plan.ts';
 import { readBody, respond } from '../trips/http.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import type { SchoolActor } from '../trips/trip.ts';
-import { isId, isServiceDate, isUuid } from '../trips/validation.ts';
+import { isId, isUuid } from '../trips/validation.ts';
+import { bad, day, line, missing, mobile, need, office, optionalId, path, pick, text, TODAY, transaction, type Row } from './input.ts';
+import { MESSAGES } from './messages.ts';
+import { PLANNING } from './planning.ts';
 import { report } from './reports.ts';
 
 export const FILE_BYTES = 2_097_152;
 // Base64 is a third larger, plus the JSON around it.
 export const FILE_BODY_LIMIT = 2_900_000;
-const CATEGORIES = ['late', 'driving', 'behaviour', 'bus', 'app', 'other'];
+const CATEGORIES = ['late', 'driving', 'behaviour', 'bus', 'app', 'stop_change', 'other'];
+const CHECKS = ['brakes', 'tyres', 'lights', 'doors', 'first_aid', 'extinguisher'];
+// Parent pushes a school may turn off (ADR 0019). Cancelled, late, changed and lost-signal pushes always go.
+const OPTIONAL_PUSHES = ['trip_started', 'trip_ended', 'student_boarded', 'student_dropped', 'student_absent'];
 const ISSUES = ['breakdown', 'tyre', 'brakes', 'accident', 'other'];
-const TARGETS = ['all', 'route', 'vehicle', 'student'];
-const MESSAGE_KINDS = ['general', 'emergency', 'route_change'];
 const MAGIC: Record<string, string> = { 'application/pdf': '25504446', 'image/jpeg': 'ffd8ff', 'image/png': '89504e470d0a1a0a' };
 // A parent may send this many complaints a day, and attach this many photos to one.
 const COMPLAINTS_A_DAY = 10, PHOTOS = 3, PAPERS = 30;
-const TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
-
-type Body = Record<string, unknown>;
-function bad(message: string): never { throw new TripProblem(400, message); }
-const missing = (): never => { throw new TripProblem(404, 'Not found'); };
-// Trimmed text, or null when empty. Newlines are kept only where a paragraph makes sense.
-function text(value: unknown, label: string, max: number): string | null {
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'string' || value.length > max || /[\u0000-\u0008\u000b-\u001f\u007f]/u.test(value.replaceAll('\r\n', '\n'))) return bad(`${label} must be text of at most ${max} characters`);
-  return value.trim() || null;
-}
-const need = (value: unknown, label: string, max: number) => text(value, label, max) ?? bad(`${label} is required`);
-function pick(value: unknown, options: string[], label: string): string {
-  return typeof value === 'string' && options.includes(value) ? value : bad(`${label} must be one of: ${options.join(', ')}`);
-}
-function mobile(value: unknown, label: string): string | null {
-  const raw = text(value, label, 20);
-  return raw === null ? null : normalizePhone(raw) ?? bad(`${label} must be a 10-digit Indian mobile number`);
-}
-// A school line can be a landline or a short number, so only its shape is checked.
-function line(value: unknown, label: string): string | null {
-  const raw = text(value, label, 24)?.replace(/[\s\-().]/g, '') ?? null;
-  return raw === null || /^\+?\d{3,15}$/.test(raw) ? raw : bad(`${label} must be a phone number`);
-}
-function day(value: unknown, label: string): string | null {
-  if (value === undefined || value === null || value === '') return null;
-  return isServiceDate(value) ? value : bad(`${label} must be a date (YYYY-MM-DD)`);
-}
-const optionalId = (value: unknown, label: string): string | null =>
-  value === undefined || value === null || value === '' ? null : isId(value) ? value : bad(`Invalid ${label}`);
-
-async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const value = await work(client);
-    await client.query('COMMIT');
-    return value;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    throw error;
-  } finally {
-    client.release();
-  }
-}
+// Photos live in the same database as tracking, so one person can add only so many in a day.
+const PHOTOS_A_DAY = 10, ISSUES_A_DAY = 20;
+const CHANGED = 'An earlier version of this was already sent';
 
 const SCHOOL = `SELECT name, address, phone, emergency_phone AS "emergencyPhone", session_name AS "sessionName",
-  to_char(session_start, 'YYYY-MM-DD') AS "sessionStart", to_char(session_end, 'YYYY-MM-DD') AS "sessionEnd" FROM schools WHERE id = $1`;
+  to_char(session_start, 'YYYY-MM-DD') AS "sessionStart", to_char(session_end, 'YYYY-MM-DD') AS "sessionEnd", push_off AS "pushOff" FROM schools WHERE id = $1`;
 const STAFF = `SELECT id, kind, name, phone, emergency_name AS "emergencyName", emergency_phone AS "emergencyPhone",
   vehicle_id AS "vehicleId", user_id AS "userId", active FROM staff`;
 const FILE = `SELECT id, owner_kind AS "ownerKind", owner_id AS "ownerId", label, content_type AS "contentType",
   octet_length(bytes) AS size, uploaded_at AS "uploadedAt" FROM files`;
 const STOPS = `(SELECT coalesce(json_agg(json_build_object('id', rs.id, 'name', rs.name, 'time', to_char(rs.planned_time, 'HH24:MI'),
-  'lat', rs.latitude, 'lng', rs.longitude) ORDER BY rs.position), '[]') FROM route_stops rs WHERE rs.school_id = r.school_id AND rs.route_id = r.id)`;
+  'lat', rs.latitude, 'lng', rs.longitude, 'skipped', stop_on(rs.school_id, rs.route_id, rs.id, ${TODAY}) IS DISTINCT FROM rs.id) ORDER BY rs.position), '[]') FROM route_stops rs WHERE rs.school_id = r.school_id AND rs.route_id = r.id)`;
+// The office sees who wrote: their name if known, otherwise the phone their invite was sent to.
 const COMPLAINT = `SELECT c.id, c.category, c.body, c.status, c.response, c.created_at AS "createdAt", c.first_response_at AS "firstResponseAt",
   c.resolved_at AS "resolvedAt", c.student_id AS "studentId", s.name AS "studentName", s.roster_number AS "rosterNumber",
+  coalesce((SELECT m.display_name FROM school_members m WHERE (m.school_id, m.user_id, m.role) = (c.school_id, c.guardian_id, 'guardian')),
+    (SELECT i.phone FROM invitations i WHERE i.school_id = c.school_id AND i.claimed_by = c.guardian_id AND i.role = 'guardian' ORDER BY i.claimed_at DESC LIMIT 1)) AS parent,
   (SELECT coalesce(json_agg(json_build_object('id', f.id, 'label', f.label) ORDER BY f.uploaded_at), '[]') FROM files f
     WHERE f.school_id = c.school_id AND f.owner_kind = 'complaint' AND f.owner_id = c.id::text) AS files
   FROM complaints c LEFT JOIN students s ON (s.school_id, s.id) = (c.school_id, c.student_id)`;
@@ -109,39 +73,17 @@ async function mayUseFiles(db: Pool | PoolClient, actor: SchoolActor, kind: stri
   return false;
 }
 
-// The guardians a message goes to. A bus means the children on its usual route and on its trips today.
-const RECIPIENTS: Record<string, string> = {
-  all: 'SELECT user_id AS g FROM school_members WHERE school_id = $1 AND role = \'guardian\' AND $2::text IS NULL',
-  student: 'SELECT guardian_id AS g FROM guardian_links WHERE school_id = $1 AND student_id = $2',
-  route: `SELECT g.guardian_id AS g FROM student_stops ss JOIN guardian_links g ON (g.school_id, g.student_id) = (ss.school_id, ss.student_id)
-    WHERE ss.school_id = $1 AND ss.route_id = $2`,
-  vehicle: `SELECT g.guardian_id AS g FROM guardian_links g WHERE g.school_id = $1 AND (
-    EXISTS (SELECT 1 FROM vehicles v JOIN student_stops ss ON (ss.school_id, ss.route_id) = (v.school_id, v.route_id)
-      WHERE v.school_id = $1 AND v.id = $2 AND ss.student_id = g.student_id)
-    OR EXISTS (SELECT 1 FROM trips t JOIN trip_students ts ON (ts.school_id, ts.trip_id) = (t.school_id, t.id)
-      WHERE t.school_id = $1 AND t.vehicle_id = $2 AND t.status <> 'cancelled' AND t.service_date = ${TODAY} AND ts.student_id = g.student_id))`,
-};
-const TARGET_LABEL: Record<string, string> = {
-  route: 'SELECT name AS label FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL',
-  vehicle: 'SELECT registration AS label FROM vehicles WHERE school_id = $1 AND id = $2',
-  student: 'SELECT coalesce(name, roster_number) AS label FROM students WHERE school_id = $1 AND id = $2',
-};
-
-type Call = { pool: Pool; actor: SchoolActor; id: string; request: Request; query: URLSearchParams };
-type Row = [method: string, path: RegExp, roles: SchoolActor['role'][], run: (c: Call) => Promise<unknown>];
-const office: SchoolActor['role'][] = ['dispatcher'];
-const ID = '([A-Za-z0-9_-]{1,100})';
-const path = (p: string) => new RegExp(`^/v1/${p.replace(':id', ID)}$`);
-
 const ROWS: Row[] = [
   ['GET', path('school'), office, async ({ pool, actor }) => (await pool.query(SCHOOL, [actor.schoolId])).rows[0]],
   ['PUT', path('school'), office, async ({ pool, actor, request }) => {
     const b = await readBody(request);
     const start = day(b.sessionStart, 'Session start'), end = day(b.sessionEnd, 'Session end');
     if (start && end && end <= start) bad('Session end must be after its start');
-    await pool.query(`UPDATE schools SET name = $2, address = $3, phone = $4, emergency_phone = $5, session_name = $6, session_start = $7, session_end = $8 WHERE id = $1`,
+    const off = b.pushOff ?? null; // left out: unchanged
+    if (off !== null && (!Array.isArray(off) || !off.every(k => OPTIONAL_PUSHES.includes(k as string)))) bad('These notifications cannot be turned off');
+    await pool.query(`UPDATE schools SET name = $2, address = $3, phone = $4, emergency_phone = $5, session_name = $6, session_start = $7, session_end = $8, push_off = coalesce($9::text[], push_off) WHERE id = $1`,
       [actor.schoolId, need(b.name, 'School name', 120), text(b.address, 'Address', 300), line(b.phone, 'School phone'),
-        line(b.emergencyPhone, 'Emergency phone'), text(b.sessionName, 'Session', 40), start, end]);
+        line(b.emergencyPhone, 'Emergency phone'), text(b.sessionName, 'Session', 40), start, end, off]);
     return (await pool.query(SCHOOL, [actor.schoolId])).rows[0];
   }],
 
@@ -214,6 +156,11 @@ const ROWS: Row[] = [
       if (!await mayUseFiles(db, actor, kind, ownerId, true)) missing();
       const { rows: [{ n }] } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM files WHERE school_id = $1 AND owner_kind = $2 AND owner_id = $3', [actor.schoolId, kind, ownerId]);
       if (n >= (actor.role === 'dispatcher' ? PAPERS : PHOTOS)) throw new TripProblem(409, 'No more files can be added here');
+      if (actor.role !== 'dispatcher') {
+        await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`photos:${actor.schoolId}:${actor.userId}`]);
+        const { rows: [today] } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM files WHERE school_id = $1 AND uploaded_by = $2 AND uploaded_at > now() - interval '1 day'", [actor.schoolId, actor.userId]);
+        if (today.n >= PHOTOS_A_DAY) throw new TripProblem(429, 'Too many photos today');
+      }
       const id = randomUUID();
       await db.query(`INSERT INTO files (school_id, id, owner_kind, owner_id, label, content_type, bytes, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [actor.schoolId, id, kind, ownerId, label, type, bytes, actor.userId]);
@@ -233,45 +180,6 @@ const ROWS: Row[] = [
     return gone ? { deleted: true } : missing();
   }],
 
-  // Messages. A parent reads the ones sent to them; the office sees them all with how many they reached.
-  ['GET', path('announcements'), ['dispatcher', 'guardian'], async ({ pool, actor }) => ({ announcements: (await pool.query(
-    actor.role === 'dispatcher'
-      ? `SELECT a.id, a.kind, a.body, a.target, a.target_label AS "targetLabel", a.created_at AS "createdAt",
-           (SELECT count(*)::int FROM announcement_recipients r WHERE (r.school_id, r.announcement_id) = (a.school_id, a.id)) AS recipients
-         FROM announcements a WHERE a.school_id = $1 ORDER BY a.created_at DESC LIMIT 100`
-      : `SELECT a.id, a.kind, a.body, a.created_at AS "createdAt" FROM announcements a
-         JOIN announcement_recipients r ON (r.school_id, r.announcement_id) = (a.school_id, a.id)
-         WHERE a.school_id = $1 AND r.guardian_id = $2 AND a.created_at > now() - interval '90 days' ORDER BY a.created_at DESC LIMIT 30`,
-    actor.role === 'dispatcher' ? [actor.schoolId] : [actor.schoolId, actor.userId])).rows })],
-  // The id comes from the sender, so a retry after a lost answer does not message everyone twice.
-  ['POST', path('announcements'), office, async ({ pool, actor, request }) => {
-    const b = await readBody(request);
-    const { id } = b;
-    if (!isUuid(id)) return bad('id must be a UUID');
-    const kind = pick(b.kind, MESSAGE_KINDS, 'Kind'), body = need(b.body, 'Message', 500), target = pick(b.target, TARGETS, 'Target');
-    const targetId = target === 'all' ? null : optionalId(b.targetId, 'target') ?? bad('Choose who to send it to');
-    return transaction(pool, async db => {
-      const label = targetId === null ? null : (await db.query<{ label: string }>(TARGET_LABEL[target], [actor.schoolId, targetId])).rows[0]?.label;
-      if (label === undefined) throw new TripProblem(422, 'That route, bus or student is not in this school');
-      const made = await db.query(`INSERT INTO announcements (school_id, id, kind, body, target, target_id, target_label, created_by)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, [actor.schoolId, id, kind, body, target, targetId, label, actor.userId]);
-      if (!made.rowCount) {
-        const { rows: [old] } = await db.query<{ same: boolean; n: number }>(`SELECT (kind, body, target, target_id) IS NOT DISTINCT FROM ($3::text, $4::text, $5::text, $6::text) AS same,
-          (SELECT count(*)::int FROM announcement_recipients WHERE school_id = $1 AND announcement_id = $2) AS n FROM announcements WHERE school_id = $1 AND id = $2`,
-          [actor.schoolId, id, kind, body, target, targetId]);
-        if (!old?.same) throw new TripProblem(409, 'A different message was already sent with this id');
-        return { id, recipients: old.n };
-      }
-      const sent = await db.query(`INSERT INTO announcement_recipients (school_id, announcement_id, guardian_id)
-        SELECT DISTINCT $1, $3::uuid, x.g FROM (${RECIPIENTS[target]}) x JOIN school_members m
-          ON m.school_id = $1 AND m.user_id = x.g AND m.role = 'guardian' AND m.revoked_at IS NULL`, [actor.schoolId, targetId, id]);
-      if (!sent.rowCount) throw new TripProblem(422, 'No parent with access would get this message');
-      await db.query(`INSERT INTO notification_outbox (school_id, kind, dedupe_key, payload) VALUES ($1, 'announcement', $2, $3)`,
-        [actor.schoolId, 'announcement:' + id, { announcementId: id, messageKind: kind }]);
-      return { id, recipients: sent.rowCount };
-    });
-  }],
-
   ['GET', path('complaints'), ['dispatcher', 'guardian'], async ({ pool, actor }) => ({ complaints: (await pool.query(
     `${COMPLAINT} WHERE c.school_id = $1 AND ($2::text IS NULL OR c.guardian_id = $2)
      ORDER BY (c.status = 'resolved'), CASE WHEN c.status = 'resolved' THEN NULL ELSE c.created_at END, c.created_at DESC LIMIT 200`,
@@ -283,31 +191,33 @@ const ROWS: Row[] = [
     if (!isUuid(id)) return bad('id must be a UUID');
     return transaction(pool, async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`complaint:${actor.schoolId}:${actor.userId}`]);
-      const { rows: [seen] } = await db.query<{ n: number; mine: boolean | null }>(`SELECT count(*) FILTER (WHERE guardian_id = $2 AND created_at > now() - interval '1 day')::int AS n,
-        bool_or(guardian_id = $2) FILTER (WHERE id = $3) AS mine FROM complaints WHERE school_id = $1`, [actor.schoolId, actor.userId, id]);
-      if (seen.mine === null) {
+      const { rows: [seen] } = await db.query<{ n: number; same: boolean | null }>(`SELECT count(*) FILTER (WHERE guardian_id = $2 AND created_at > now() - interval '1 day')::int AS n,
+        bool_or((guardian_id, category, body, student_id) IS NOT DISTINCT FROM ($2, $4::text, $5::text, $6::text)) FILTER (WHERE id = $3) AS same FROM complaints WHERE school_id = $1`, [actor.schoolId, actor.userId, id, category, body, studentId]);
+      if (seen.same === null) {
         if (seen.n >= COMPLAINTS_A_DAY) throw new TripProblem(429, 'Too many complaints today. Please call the school.');
         if (studentId && !(await db.query('SELECT 1 FROM guardian_links WHERE school_id = $1 AND student_id = $2 AND guardian_id = $3', [actor.schoolId, studentId, actor.userId])).rowCount) missing();
         await db.query('INSERT INTO complaints (school_id, id, guardian_id, student_id, category, body) VALUES ($1, $2, $3, $4, $5, $6)', [actor.schoolId, id, actor.userId, studentId, category, body]);
-      } else if (!seen.mine) throw new TripProblem(409, 'Send it again');
+      } else if (!seen.same) throw new TripProblem(409, CHANGED);
       return { complaint: (await db.query(`${COMPLAINT} WHERE c.school_id = $1 AND c.id = $2`, [actor.schoolId, id])).rows[0] };
     });
   }],
   ['PUT', path('complaints/:id'), office, async ({ pool, actor, id, request }) => {
     const b = await readBody(request);
-    const status = pick(b.status, ['open', 'in_progress', 'resolved'], 'Status'), response = text(b.response, 'Reply', 1000);
+    const status = pick(b.status, ['open', 'in_progress', 'resolved'], 'Status'), reply = text(b.response, 'Reply', 1000);
     if (!isUuid(id)) return missing();
     return transaction(pool, async db => {
       const { rows: [was] } = await db.query<{ guardian_id: string; status: string; response: string | null }>(
         'SELECT guardian_id, status, response FROM complaints WHERE school_id = $1 AND id = $2 FOR UPDATE', [actor.schoolId, id]);
       if (!was) missing();
+      const response = b.response === undefined ? was.response : reply; // left out: unchanged
       await db.query(`UPDATE complaints SET status = $3, response = $4, responded_by = $5,
           first_response_at = coalesce(first_response_at, CASE WHEN $3 <> 'open' OR $4::text IS NOT NULL THEN now() END),
           resolved_at = CASE WHEN $3 = 'resolved' THEN coalesce(resolved_at, now()) END WHERE school_id = $1 AND id = $2`,
         [actor.schoolId, id, status, response, actor.userId]);
-      if (was.status !== status || (response && was.response !== response)) {
+      const replied = !!response && was.response !== response;
+      if (was.status !== status || replied) {
         await db.query(`INSERT INTO notification_outbox (school_id, kind, dedupe_key, payload) VALUES ($1, 'complaint_update', $2, $3)`,
-          [actor.schoolId, `complaint:${id}:${randomUUID()}`, { complaintId: id, guardianId: was.guardian_id }]);
+          [actor.schoolId, `complaint:${id}:${randomUUID()}`, { complaintId: id, guardianId: was.guardian_id, replied }]);
       }
       return { complaint: (await db.query(`${COMPLAINT} WHERE c.school_id = $1 AND c.id = $2`, [actor.schoolId, id])).rows[0] };
     });
@@ -317,26 +227,39 @@ const ROWS: Row[] = [
   ['GET', path('duty'), ['crew'], async ({ pool, actor }) => {
     const [school, checkin, trips] = await Promise.all([
       pool.query('SELECT name, phone, emergency_phone AS "emergencyPhone" FROM schools WHERE id = $1', [actor.schoolId]),
-      pool.query<{ at: Date }>(`SELECT at FROM crew_checkins WHERE school_id = $1 AND user_id = $2 AND service_date = ${TODAY}`, [actor.schoolId, actor.userId]),
-      pool.query(`SELECT t.id AS "tripId", ${STOPS} AS stops FROM trips t JOIN routes r ON (r.school_id, r.id) = (t.school_id, t.route_id)
+      pool.query<{ at: Date; faults: string[] | null }>(`SELECT at, faults FROM crew_checkins WHERE school_id = $1 AND user_id = $2 AND service_date = ${TODAY}`, [actor.schoolId, actor.userId]),
+      pool.query(`SELECT t.id AS "tripId", ${STOPS} AS stops,
+          ARRAY(SELECT c.note FROM route_changes c WHERE c.school_id = t.school_id AND c.route_id = t.route_id AND c.cancelled_at IS NULL AND ${TODAY} BETWEEN c.from_date AND c.to_date ORDER BY c.created_at) AS notes,
+          -- Parents said these children will not ride today. Only the crew's own mark counts as absent.
+          ARRAY(SELECT coalesce(s.name || coalesce(' (' || s.class || ')', ''), s.roster_number) FROM student_absences a JOIN trip_students ts ON (ts.school_id, ts.student_id) = (a.school_id, a.student_id)
+            JOIN students s ON (s.school_id, s.id) = (a.school_id, a.student_id)
+            WHERE ts.school_id = t.school_id AND ts.trip_id = t.id AND a.day = ${TODAY}) AS "notRiding"
+        FROM trips t LEFT JOIN routes r ON (r.school_id, r.id) = (t.school_id, t.route_id)
         WHERE t.school_id = $1 AND t.crew_id = $2 AND t.service_date = ${TODAY}`, [actor.schoolId, actor.userId]),
     ]);
-    return { school: school.rows[0], checkedInAt: checkin.rows[0]?.at ?? null, trips: trips.rows };
+    return { school: school.rows[0], checkedInAt: checkin.rows[0]?.at ?? null, faults: checkin.rows[0]?.faults ?? null, trips: trips.rows };
   }],
-  ['POST', path('duty'), ['crew'], async ({ pool, actor }) => {
-    await pool.query(`INSERT INTO crew_checkins (school_id, user_id, service_date) VALUES ($1, $2, ${TODAY}) ON CONFLICT DO NOTHING`, [actor.schoolId, actor.userId]);
-    return { checkedInAt: (await pool.query<{ at: Date }>(`SELECT at FROM crew_checkins WHERE school_id = $1 AND user_id = $2 AND service_date = ${TODAY}`, [actor.schoolId, actor.userId])).rows[0].at };
+  // Checking in, with what the crew found wrong on the bus (an empty list: all fine).
+  ['POST', path('duty'), ['crew'], async ({ pool, actor, request }) => {
+    const { faults = null } = request.body ? await readBody(request) : {};
+    if (faults !== null && (!Array.isArray(faults) || !faults.every(f => CHECKS.includes(f as string)))) bad('faults must be a list of: ' + CHECKS.join(', '));
+    const { rows: [row] } = await pool.query<{ at: Date; faults: string[] | null }>(`INSERT INTO crew_checkins (school_id, user_id, service_date, faults) VALUES ($1, $2, ${TODAY}, $3)
+      ON CONFLICT (school_id, user_id, service_date) DO UPDATE SET faults = coalesce(EXCLUDED.faults, crew_checkins.faults) RETURNING at, faults`, [actor.schoolId, actor.userId, faults]);
+    return { checkedInAt: row.at, faults: row.faults };
   }],
 
   ['POST', path('issues'), ['crew'], async ({ pool, actor, request }) => {
     const b = await readBody(request);
     const category = pick(b.category, ISSUES, 'Category'), note = text(b.note, 'Note', 500);
     if (!isUuid(b.id) || !isUuid(b.tripId)) return bad('id and tripId must be UUIDs');
-    const made = await pool.query(`INSERT INTO vehicle_issues (school_id, id, trip_id, vehicle_id, reported_by, category, note)
+    const { rows: [seen] } = await pool.query<{ n: number }>("SELECT count(*)::int AS n FROM vehicle_issues WHERE school_id = $1 AND reported_by = $2 AND created_at > now() - interval '1 day' AND id <> $3", [actor.schoolId, actor.userId, b.id]);
+    if (seen.n >= ISSUES_A_DAY) throw new TripProblem(429, 'Too many reports today. Please call the school.');
+    await pool.query(`INSERT INTO vehicle_issues (school_id, id, trip_id, vehicle_id, reported_by, category, note)
       SELECT school_id, $4, id, vehicle_id, crew_id, $5, $6 FROM trips WHERE school_id = $1 AND id = $2 AND crew_id = $3
       ON CONFLICT DO NOTHING`, [actor.schoolId, b.tripId, actor.userId, b.id, category, note]);
     const { rows: [issue] } = await pool.query(`${ISSUE} WHERE i.school_id = $1 AND i.id = $2 AND i.reported_by = $3`, [actor.schoolId, b.id, actor.userId]);
-    return made.rowCount || issue ? { issue } : missing();
+    if (issue && (issue.category !== category || issue.note !== note || issue.tripId !== b.tripId)) throw new TripProblem(409, CHANGED);
+    return issue ? { issue } : missing();
   }],
   ['POST', path('issues/:id/resolve'), office, async ({ pool, actor, id }) => {
     if (!isUuid(id)) return missing();
@@ -368,7 +291,7 @@ const ROWS: Row[] = [
         LEFT JOIN routes r ON (r.school_id, r.id) = (t.school_id, t.route_id) LEFT JOIN vehicles v ON (v.school_id, v.id) = (t.school_id, t.vehicle_id)
         WHERE a.school_id = $1 AND t.status = 'active' AND a.closed_at IS NULL ORDER BY a.opened_at DESC LIMIT 50`, [actor.schoolId]),
       pool.query(`${ISSUE} WHERE i.school_id = $1 AND i.resolved_at IS NULL ORDER BY i.created_at DESC LIMIT 50`, [actor.schoolId]),
-      pool.query(`SELECT c.user_id AS "userId", coalesce(m.display_name, c.user_id) AS name, c.at FROM crew_checkins c
+      pool.query(`SELECT c.user_id AS "userId", coalesce(m.display_name, c.user_id) AS name, c.at, c.faults FROM crew_checkins c
         JOIN school_members m ON (m.school_id, m.user_id, m.role) = (c.school_id, c.user_id, 'crew')
         WHERE c.school_id = $1 AND c.service_date = ${TODAY} ORDER BY c.at`, [actor.schoolId]),
     ]);
@@ -382,7 +305,9 @@ const ROWS: Row[] = [
     if (!(await pool.query('SELECT 1 FROM guardian_links WHERE school_id = $1 AND student_id = $2 AND guardian_id = $3', [actor.schoolId, studentId, actor.userId])).rowCount) missing();
     const [school, routes] = await Promise.all([
       pool.query('SELECT name, phone, emergency_phone AS "emergencyPhone" FROM schools WHERE id = $1', [actor.schoolId]),
-      pool.query(`SELECT r.id AS "routeId", r.name, ss.stop_id AS "stopId", ${STOPS} AS stops,
+      pool.query(`SELECT r.id AS "routeId", r.name, stop_on(ss.school_id, ss.route_id, ss.stop_id, ${TODAY}) AS "stopId", ${STOPS} AS stops,
+          ARRAY(SELECT json_build_object('note', c.note, 'from', c.from_date, 'to', c.to_date) FROM route_changes c WHERE c.school_id = r.school_id AND c.route_id = r.id
+            AND c.cancelled_at IS NULL AND c.to_date >= ${TODAY} ORDER BY c.from_date, c.created_at) AS changes,
           (SELECT string_agg(v.registration, ', ' ORDER BY v.registration) FROM vehicles v WHERE v.school_id = r.school_id AND v.route_id = r.id AND v.active) AS registration
         FROM student_stops ss JOIN routes r ON (r.school_id, r.id) = (ss.school_id, ss.route_id) AND r.archived_at IS NULL
         WHERE ss.school_id = $1 AND ss.student_id = $2 ORDER BY r.name`, [actor.schoolId, studentId]),
@@ -391,6 +316,7 @@ const ROWS: Row[] = [
   }],
 
   ['GET', path('reports/:id'), office, ({ pool, actor, id, query }) => report(pool, actor.schoolId, id, query.get('from'), query.get('to'))],
+  ...MESSAGES, ...PLANNING,
 ];
 
 async function student(pool: Pool, schoolId: string, id: string) {

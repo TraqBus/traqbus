@@ -136,7 +136,7 @@ describe('Crew console', () => {
     const button = await screen.findByRole('button', { name: 'SOS: alert the school office' });
     await act(async () => { geoSuccess?.({ coords: { latitude: 28.6, longitude: 77.2 }, timestamp: 1000 }); });
     await userEvent.click(button);
-    expect(await screen.findByText(/The SOS was NOT sent/)).toBeTruthy();
+    expect(await screen.findByText(/the SOS may NOT have arrived/)).toBeTruthy();
     await userEvent.click(button);
     expect(await screen.findByText(/SOS sent/)).toBeTruthy();
     expect(sos).toEqual([{ tripId: 'trip-1', latitude: 28.6, longitude: 77.2 }, { tripId: 'trip-1', latitude: 28.6, longitude: 77.2 }]);

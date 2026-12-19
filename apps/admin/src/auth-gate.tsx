@@ -82,7 +82,7 @@ export function SchoolPicker() {
   return (
     <label>{t('school.label')}{' '}
       <select value={schools.school} onChange={e => schools.setSchool(e.target.value)}>
-        {schools.memberships.map(m => <option key={m.schoolId} value={m.schoolId}>{m.schoolId}</option>)}
+        {schools.memberships.map(m => <option key={m.schoolId} value={m.schoolId}>{m.schoolName ?? m.schoolId}</option>)}
       </select>
     </label>
   );

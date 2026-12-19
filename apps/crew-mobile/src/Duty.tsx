@@ -4,7 +4,7 @@
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ISSUE_CATEGORIES, type Duty, type IssueCategory, type TripRow } from '../../../packages/api-client/src/index.ts';
+import { ApiError, directionsTo, ISSUE_CATEGORIES, VEHICLE_CHECKS, type Duty, type IssueCategory, type TripRow, type VehicleCheck, watchSos } from '../../../packages/api-client/src/index.ts';
 import { locale } from '../../../packages/i18n/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { useLang } from './lang.tsx';
@@ -36,19 +36,36 @@ export function DutyCard({ school, user, state: { duty, failed, setDuty }, trips
   const { t, lang } = useLang();
   const [checkFailed, setCheckFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [faults, setFaults] = useState<VehicleCheck[]>([]);
   if (!duty) return failed ? <Text style={styles.muted}>{t('duty.failed')}</Text> : null;
-  const checkIn = () => { setBusy(true); setCheckFailed(false); api.checkIn(crewSession(school, user)).then(r => setDuty({ ...duty, ...r }), () => setCheckFailed(true)).finally(() => setBusy(false)); };
+  const checkIn = () => { setBusy(true); setCheckFailed(false); api.checkIn(crewSession(school, user), faults).then(r => setDuty({ ...duty, ...r }), () => setCheckFailed(true)).finally(() => setBusy(false)); };
   const { phone, emergencyPhone } = duty.school;
   return (
     <View style={{ gap: space(1.5) }}>
       {duty.checkedInAt ? <Text accessibilityLiveRegion="polite" style={styles.text}>{t('duty.checkedIn', { time: new Date(duty.checkedInAt).toLocaleTimeString(locale(lang), { hour: 'numeric', minute: '2-digit' }) })}</Text>
-        : <Button tone="quiet" busy={busy} label={t('duty.checkIn')} onPress={checkIn} />}
+        : <>
+          <Text style={styles.text}>{t('duty.check')}</Text>
+          <View style={styles.chips}>{VEHICLE_CHECKS.map(c => { const on = faults.includes(c); return (
+            <Pressable key={c} accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => setFaults(f => on ? f.filter(x => x !== c) : [...f, c])} style={[styles.chip, on && styles.chipOn]}>
+              <Text style={[styles.text, on && { color: color.accentText }]}>{t(`duty.check.${c}`)}</Text>
+            </Pressable>
+          ); })}</View>
+          <Button tone="quiet" busy={busy} label={t('duty.checkIn')} onPress={checkIn} />
+        </>}
+      {duty.checkedInAt && !!duty.faults?.length && <Text style={styles.text}>{t('duty.faults', { list: duty.faults.map(c => t(`duty.check.${c}`)).join(', ') })}</Text>}
       {checkFailed && <Text accessibilityRole="alert" style={ui.error}>{t('error.offline')}</Text>}
-      {trips.map(trip => { const stops = duty.trips.find(x => x.tripId === trip.tripId)?.stops ?? []; return stops.length > 0 && (
+      {trips.map(trip => { const today = duty.trips.find(x => x.tripId === trip.tripId), stops = today?.stops ?? []; return (stops.length > 0 || !!today?.notRiding?.length) && (
         <View key={trip.tripId} style={styles.card}>
           <Text accessibilityRole="header" style={styles.strong}>{t('duty.stops')}{trip.routeName ? `: ${trip.routeName}` : ''}</Text>
           {trip.vehicleRegistration && <Text style={styles.muted}>{t('duty.bus', { bus: trip.vehicleRegistration })}</Text>}
-          {stops.map((s, i) => <Text key={s.id} style={styles.text}>{i + 1}. {s.name}{s.time ? `, ${s.time}` : ''}</Text>)}
+          {today?.notes?.map((n, i) => <Text key={i} style={styles.strong}>{n}</Text>)}
+          {!!today?.notRiding?.length && <Text style={styles.strong}>{t('duty.notRiding', { list: today.notRiding.join(', ') })}</Text>}
+          {stops.map((s, i) => (
+            <Pressable key={s.id} accessibilityRole="link" accessibilityLabel={`${s.name}. ${t('duty.directions')}`} disabled={s.skipped} onPress={() => void Linking.openURL(directionsTo(s))} style={styles.stop}>
+              <Text style={[styles.text, { flex: 1 }]}>{i + 1}. {s.name}{s.time ? `, ${s.time}` : ''}</Text>
+              <Text style={s.skipped ? styles.strong : styles.muted}>{t(s.skipped ? 'duty.skipped' : 'duty.directions')}</Text>
+            </Pressable>
+          ))}
         </View>
       ); })}
       {phone && <Button tone="quiet" label={t('contact.office', { phone })} onPress={() => dial(phone)} />}
@@ -60,22 +77,19 @@ export function DutyCard({ school, user, state: { duty, failed, setDuty }, trips
 export function Sos({ school, user, tripId, duty }: Who & { tripId: string; duty: Duty | null }) {
   const { t } = useLang();
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
-  const send = async () => {
+  const send = () => {
     setState('sending');
-    try {
-      // The last position the phone already has: an SOS never waits for a new one.
-      const at = await Location.getLastKnownPositionAsync().catch(() => null);
-      await api.raiseSos(crewSession(school, user), tripId, at && { latitude: at.coords.latitude, longitude: at.coords.longitude });
-      setState('sent');
-    } catch { setState('failed'); }
+    // The last position the phone already has: an SOS never waits for a new one.
+    watchSos(Location.getLastKnownPositionAsync().catch(() => null).then(at =>
+      api.raiseSos(crewSession(school, user), tripId, at && { latitude: at.coords.latitude, longitude: at.coords.longitude })), setState);
   };
-  const ask = () => Alert.alert(t('sos.title'), t('sos.confirm'), [{ text: t('sos.cancel'), style: 'cancel' }, { text: t('sos.send'), style: 'destructive', onPress: () => void send() }]);
+  const ask = () => Alert.alert(t('sos.title'), t('sos.confirm'), [{ text: t('sos.cancel'), style: 'cancel' }, { text: t('sos.send'), style: 'destructive', onPress: send }]);
   const phone = duty?.school.emergencyPhone ?? duty?.school.phone;
   return (
     <View style={{ gap: space(1) }}>
       <Button tone="danger" label={t('sos.button')} busy={state === 'sending'} onPress={ask} />
-      {(state === 'sent' || state === 'failed') && <>
-        <Text accessibilityRole="alert" style={ui.error}>{t(`sos.${state}`)}</Text>
+      {state !== 'idle' && <>
+        {state !== 'sending' && <Text accessibilityRole="alert" style={ui.error}>{t(`sos.${state}`)}</Text>}
         <Button tone="quiet" label="112" onPress={() => dial('112')} />
         {phone && <Button tone="quiet" label={t('contact.emergency', { phone })} onPress={() => dial(phone)} />}
       </>}
@@ -89,13 +103,13 @@ export function IssueReport({ school, user, tripId }: Who & { tripId: string }) 
   const [id, setId] = useState(newId); // kept through a failed send, so a retry is the same report
   const [category, setCategory] = useState<IssueCategory>('breakdown');
   const [note, setNote] = useState('');
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'changed'>('idle');
   const send = async () => {
     setState('sending');
     try {
       await api.reportIssue(crewSession(school, user), { id, tripId, category, ...(note.trim() ? { note: note.trim() } : {}) });
       setState('sent'); setOpen(false); setNote(''); setId(newId());
-    } catch { setState('failed'); }
+    } catch (e) { if (e instanceof ApiError && e.status === 409) { setId(newId()); setState('changed'); } else setState('failed'); }
   };
   return (
     <View style={{ gap: space(1) }}>
@@ -112,13 +126,14 @@ export function IssueReport({ school, user, tripId }: Who & { tripId: string }) 
         <Button tone="quiet" label={t('issue.close')} onPress={() => setOpen(false)} />
       </>}
       {state === 'sent' && <Text accessibilityLiveRegion="polite" style={styles.text}>{t('issue.sent')}</Text>}
-      {state === 'failed' && <Text accessibilityRole="alert" style={ui.error}>{t('error.offline')}</Text>}
+      {(state === 'failed' || state === 'changed') && <Text accessibilityRole="alert" style={ui.error}>{t(state === 'failed' ? 'error.offline' : 'error.sentBefore')}</Text>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: { gap: 4, backgroundColor: color.surface, borderRadius: radius.lg, padding: space(2), borderWidth: 1, borderColor: color.line },
+  stop: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space(1) },
   strong: { color: color.text, fontSize: type.body, fontWeight: '700' },
   text: { color: color.text, fontSize: type.body },
   muted: { color: color.muted, fontSize: type.small },

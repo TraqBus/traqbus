@@ -81,3 +81,13 @@ GRANT SELECT, INSERT ON announcements, announcement_recipients TO traqbus_runtim
 GRANT SELECT, INSERT, DELETE ON files TO traqbus_runtime;
 GRANT SELECT, INSERT, UPDATE (value, closed_at) ON trip_alerts TO traqbus_runtime;
 GRANT USAGE ON SEQUENCE trip_alerts_id_seq TO traqbus_runtime;
+-- Must-haves (030). plan and office_role are set by an operator only (scripts/office.mjs).
+GRANT UPDATE (push_off) ON schools TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, id, route_id, stop_id, use_stop_id, from_date, to_date, note, created_by), UPDATE (cancelled_at) ON route_changes TO traqbus_runtime;
+GRANT SELECT, INSERT, UPDATE (name), DELETE ON holidays TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, student_id, day, told_by), DELETE ON student_absences TO traqbus_runtime;
+GRANT SELECT, INSERT, UPDATE (due_on, note, done_on) ON vehicle_services TO traqbus_runtime;
+GRANT INSERT (faults), UPDATE (faults) ON crew_checkins TO traqbus_runtime;
+-- Taking back a scheduled message; the API checks its time has not come.
+GRANT DELETE ON announcement_recipients TO traqbus_runtime;
+GRANT UPDATE (send_at), DELETE ON announcements TO traqbus_runtime; -- UPDATE: for FOR UPDATE

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { fixtureAuthenticate } from '../../apps/api/src/auth.ts';
 import { evaluateTrips } from '../../apps/api/src/eta/evaluator.ts';
+import { fleetStore } from '../../apps/api/src/devices/fleet.ts';
 import { incidentHttp, incidentStore } from '../../apps/api/src/incidents/incidents.ts';
 import { dispatchDue } from '../../apps/api/src/notifications/outbox.ts';
 import { isOperations, operationsHttp } from '../../apps/api/src/school/operations.ts';
@@ -54,7 +55,7 @@ test('school operations: records, files, messages, complaints, duty, issues, SOS
   assert.equal((await office('PUT', 'school', { name: ' ' })).status, 400);
   assert.equal((await office('PUT', 'school', { name: 'DPS', sessionStart: '2026-04-01', sessionEnd: '2026-03-01' })).status, 400);
   const school = { name: 'DPS', address: 'Sector 4', phone: '0124 400-1234', emergencyPhone: '98765 43210', sessionName: '2026-27', sessionStart: '2026-04-01', sessionEnd: '2027-03-31' };
-  assert.deepEqual((await office('PUT', 'school', school)).body, { ...school, phone: '01244001234', emergencyPhone: '9876543210' });
+  assert.deepEqual((await office('PUT', 'school', school)).body, { ...school, pushOff: [], phone: '01244001234', emergencyPhone: '9876543210' });
   assert.equal((await office2('GET', 'school')).body.name, null, 'the other school is untouched');
   const ramesh = { kind: 'driver', name: 'Ramesh', phone: '9876543210', emergencyName: 'Wife', emergencyPhone: '9876543211', vehicleId: 'bus', userId: 'crew' };
   assert.deepEqual((await office('PUT', 'staff/d1', ramesh)).body.staff, { id: 'd1', ...ramesh, phone: '+919876543210', emergencyPhone: '+919876543211', active: true });
@@ -159,6 +160,7 @@ test('school operations: records, files, messages, complaints, duty, issues, SOS
 
   // Live: both running trips, one with a position. Then an alert that opens, keeps its worst and closes.
   const crewActor = { schoolId: 's1', userId: 'crew', role: 'crew' };
+  await setup.query("UPDATE trips SET started_at = now() - interval '10 minutes' WHERE id = $1", [trip]);
   let seq = 0;
   const now = Date.now();
   const fixes = async (list) => { for (const [lat, lng, ago] of list) await setup.query(
@@ -198,4 +200,88 @@ test('school operations: records, files, messages, complaints, duty, issues, SOS
   // A bus out of use cannot go on a new trip.
   await setup.query("UPDATE vehicles SET active = false WHERE school_id = 's1'");
   await assert.rejects(store.publish(disp, randomUUID(), 'crew', ['a'], today, { locationSource: 'phone', vehicleId: 'bus' }), { status: 422 });
+});
+
+test('retries that changed, daily limits, alerts that end, and report numbers', async t => {
+  const { setup, pool } = await runtimeSchema(t);
+  const today = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
+  const [late, never, cancelled, parked] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await setup.query(`INSERT INTO schools (id) VALUES ('s1');
+    INSERT INTO school_members (school_id, user_id, role, display_name) VALUES ('s1','disp','dispatcher',NULL), ('s1','crew','crew','Ramesh'), ('s1','mum','guardian',NULL);
+    INSERT INTO students (school_id, id, roster_number, name) VALUES ('s1','a','1','Asha');
+    INSERT INTO guardian_links (school_id, student_id, guardian_id) VALUES ('s1','a','mum');
+    INSERT INTO invitations (school_id, id, role, student_id, phone, code_hash, created_by, expires_at, claimed_at, claimed_by) VALUES ('s1','${randomUUID()}','guardian','a','+919876543210','${'0'.repeat(64)}','disp',now() + interval '1 day',now(),'mum');
+    INSERT INTO push_tokens (token, user_id, platform) VALUES ('t-mum','mum','android');
+    INSERT INTO routes (school_id, id, name) VALUES ('s1','r','Park Gate'), ('s1','old','Old');
+    UPDATE routes SET archived_at = now() WHERE id = 'old';
+    INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude) VALUES ('s1','r','p1',0,'Gate',28.60,77.20), ('s1','r','p2',1,'School',28.65,77.20);
+    INSERT INTO vehicles (school_id, id, registration) VALUES ('s1','bus','HR26A1');
+    INSERT INTO tracking_devices (id, school_id, vehicle_id, kind, secret_sha256) VALUES ('gps-1','s1','bus','other',repeat('0', 64))`).catch(e => { throw new Error(e.message + ' ' + (e.detail ?? ''), { cause: e }); });
+  const handler = operationsHttp(pool, fixtureAuthenticate(pool), error => { throw error; });
+  const as = (user, role) => async (method, path, body) => {
+    const res = await handler(new Request('http://x/v1/' + path, { method, body: body && JSON.stringify(body), headers: { 'x-test-user': user, 'x-test-school': 's1', 'x-test-role': role } }));
+    return { status: res.status, body: await res.json() };
+  };
+  const office = as('disp', 'dispatcher'), mum = as('mum', 'guardian'), crew = as('crew', 'crew');
+  const disp = { schoolId: 's1', userId: 'disp', role: 'dispatcher' };
+
+  // An edited retry is refused, never dropped in silence; the office sees who wrote.
+  const c = { id: randomUUID(), category: 'late', body: 'Bus was late', studentId: 'a' };
+  assert.equal((await mum('POST', 'complaints', c)).status, 200);
+  assert.equal((await mum('POST', 'complaints', c)).status, 200);
+  assert.equal((await mum('POST', 'complaints', { ...c, body: 'Driver hit a car' })).status, 409);
+  assert.equal((await office('GET', 'complaints')).body.complaints[0].parent, '+919876543210');
+  const titles = async () => { const out = []; await dispatchDue(pool, { send: async m => { out.push(...m); return m.map(() => ({ ok: true })); } }); return out.map(m => m.title); };
+  await office('PUT', 'complaints/' + c.id, { status: 'open', response: 'We are sorry' });
+  assert.deepEqual(await titles(), ['The school replied to your complaint']);
+  assert.equal((await office('PUT', 'complaints/' + c.id, { status: 'resolved' })).body.complaint.response, 'We are sorry', 'a status change keeps the reply');
+  assert.deepEqual(await titles(), ['There is an update on your complaint']);
+
+  // Photos and reports have a daily limit per person.
+  await setup.query(`INSERT INTO files (school_id, id, owner_kind, owner_id, label, content_type, bytes, uploaded_by)
+    SELECT 's1', gen_random_uuid(), 'complaint', gen_random_uuid()::text, 'x', 'image/png', '\\x89504e47', 'mum' FROM generate_series(1, 10)`);
+  const open = { ...c, id: randomUUID() };
+  await mum('POST', 'complaints', open);
+  assert.equal((await mum('POST', 'files', { ownerKind: 'complaint', ownerId: open.id, label: 'p.png', contentType: 'image/png', data: PNG })).status, 429);
+
+  // A message about a child is hidden once the parent is no longer linked to that child.
+  await office('POST', 'announcements', { id: randomUUID(), kind: 'general', body: 'Asha forgot her bag', target: 'student', targetId: 'a' });
+  assert.equal((await mum('GET', 'announcements')).body.announcements.length, 1);
+  await setup.query("DELETE FROM guardian_links WHERE guardian_id = 'mum'");
+  assert.equal((await mum('GET', 'announcements')).body.announcements.length, 0);
+
+  // A refused bus change leaves nothing half saved.
+  const fleet = fleetStore(pool);
+  await assert.rejects(fleet.putVehicle(disp, 'bus', 'HR99Z9', { routeId: 'old' }), { status: 422 });
+  await assert.rejects(fleet.putVehicle(disp, 'new', 'HR88Z8', { routeId: 'nope' }), { status: 422 });
+  await fleet.putVehicle(disp, 'bus', 'HR26A1', { capacity: 40, routeId: 'r' });
+  await fleet.putVehicle(disp, 'bus', 'HR26A2');
+  assert.deepEqual((await setup.query('SELECT registration, capacity, route_id, active FROM vehicles')).rows, [{ registration: 'HR26A2', capacity: 40, route_id: 'r', active: true }]);
+
+  // Only a trip that started and had a planned time counts towards late and on time.
+  const trip = (id, status, planned, started, vehicle = null) => setup.query(`INSERT INTO trips (school_id, id, service_date, crew_id, status, location_source, route_id, planned_start, started_at, vehicle_id, capture_session, final_sequence, cancelled_at, cancelled_by, cancel_reason)
+    VALUES ('s1', $1, $2, 'crew', $3, $4, 'r', $5, $6, $7, $8, CASE WHEN $3 = 'completed' THEN 0 END, CASE WHEN $3 = 'cancelled' THEN now() END, CASE WHEN $3 = 'cancelled' THEN 'disp' END, CASE WHEN $3 = 'cancelled' THEN 'weather' END)`, [id, today, status, vehicle ? 'device' : 'phone', planned, started, vehicle, started ? randomUUID() : null]);
+  await trip(late, 'completed', '00:00', new Date(Date.parse(today + 'T00:30:00+05:30')));
+  await trip(never, 'scheduled', '00:00', null);
+  await trip(cancelled, 'cancelled', '00:00', null);
+  const { rows: [numbers] } = (await office('GET', `reports/routes?from=${today}&to=${today}`)).body;
+  assert.deepEqual([numbers.trips, numbers.onTimePercent, numbers.averageLate], [3, 0, 30]);
+  assert.deepEqual((await office('GET', `reports/delays?from=${today}&to=${today}`)).body.rows.map(r => r.lateStart), [30]);
+
+  // A bus parked with its tracker on is not "standing still" the moment its trip starts; a fast
+  // tracker still shows a real long stop; and the alert ends with the trip.
+  const now = Date.now();
+  await trip(parked, 'active', null, new Date(now - 5000), 'bus');
+  await setup.query(`INSERT INTO vehicle_positions (school_id, vehicle_id, device_id, latitude, longitude, captured_at)
+    SELECT 's1', 'bus', 'gps-1', 28.62, 77.2, $1::bigint - s * 1000 FROM generate_series(0, 690) s`, [now]);
+  await evaluateTrips(pool, e => { throw e; });
+  const alerts = async () => (await setup.query('SELECT kind, closed_at IS NULL AS open FROM trip_alerts')).rows;
+  assert.deepEqual(await alerts(), []);
+  await setup.query("UPDATE trips SET started_at = now() - interval '20 minutes' WHERE id = $1", [parked]);
+  await setup.query('DELETE FROM trip_progress');
+  await evaluateTrips(pool, e => { throw e; });
+  assert.deepEqual(await alerts(), [{ kind: 'long_stop', open: true }]);
+  await setup.query("UPDATE trips SET status = 'completed', final_sequence = 0, ended_at = now() WHERE id = $1", [parked]);
+  await evaluateTrips(pool, e => { throw e; });
+  assert.deepEqual(await alerts(), [{ kind: 'long_stop', open: false }]);
 });

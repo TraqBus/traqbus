@@ -1,12 +1,12 @@
 import { SchoolPicker, useActiveSchool, useReloadSchools } from './auth-gate.tsx';
 import { ClaimForm } from './claim.tsx';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { getAlertPreferences, getSnapshot, listStudents, listTrips, setAlertPreferences, setLanguage, type Freshness, type Identity, type Snapshot, type Student } from './api.ts';
 import { studentName } from '../../../packages/api-client/src/index.ts';
 import { ageText, attendanceLine, CLIENT_STALE_MS, errorMsg, exceptionLines, languageAction, leadLabel, stopLine } from '../../../packages/api-client/src/present.ts';
 import { LANGS, translator, type Key, type Lang, type Msg, type T } from '../../../packages/i18n/src/index.ts';
 import { useLang } from './lang.tsx';
-import { Complaints, Messages, Transport } from './School.tsx';
+import { Complaints, History, Holidays, Messages, NotRiding, Transport } from './School.tsx';
 import { localToday, watchNewDay } from '../../../packages/ui/today.ts';
 
 // Same client-side guard as the stop line: if our own polling has stalled, do not claim Live.
@@ -240,8 +240,13 @@ export function App() {
       </section>
 
       <Messages identity={identity} />
-      {selected && <Transport key={selected} identity={identity} studentId={selected} />}
-      <Complaints identity={identity} students={children ?? []} />
+      {selected && <Fragment key={selected}>
+        <NotRiding identity={identity} studentId={selected} />
+        <Transport identity={identity} studentId={selected} />
+        <History identity={identity} studentId={selected} />
+      </Fragment>}
+      <Holidays identity={identity} />
+      {children && <Complaints identity={identity} students={children} />}
 
       {/* A second child is a second slip from the school office (one code per child). */}
       <details>

@@ -1,7 +1,8 @@
 // The crew's day around a trip (ADR 0018): check in, the stops, who to call, SOS and bus problems.
 import { useEffect, useState } from 'react';
-import { ISSUE_CATEGORIES, type Duty, type IssueCategory } from '../../../packages/api-client/src/index.ts';
+import { ApiError, ISSUE_CATEGORIES, VEHICLE_CHECKS, type Duty, type IssueCategory, type VehicleCheck } from '../../../packages/api-client/src/index.ts';
 import { locale } from '../../../packages/i18n/src/index.ts';
+import { directionsTo, watchSos } from '../../../packages/api-client/src/operations.ts';
 import { FILE_ACCEPT, readyFile } from '../../../packages/ui/file.ts';
 import { as, ops, type Identity } from './api.ts';
 import { useLang } from './lang.tsx';
@@ -25,16 +26,22 @@ export function useDuty(identity: Identity): DutyState {
 export function DutyCard({ identity, state: { duty, failed, setDuty }, tripId, bus }: { identity: Identity; state: DutyState; tripId: string; bus?: string | null }) {
   const { t, lang } = useLang();
   const [checkFailed, setCheckFailed] = useState(false);
-  const stops = duty?.trips.find(x => x.tripId === tripId)?.stops ?? [];
-  const checkIn = () => { setCheckFailed(false); ops.checkIn(as(identity)).then(r => duty && setDuty({ ...duty, ...r }), () => setCheckFailed(true)); };
+  const [faults, setFaults] = useState<VehicleCheck[]>([]);
+  const today = duty?.trips.find(x => x.tripId === tripId);
+  const stops = today?.stops ?? [];
+  const checkIn = () => { setCheckFailed(false); ops.checkIn(as(identity), faults).then(r => duty && setDuty({ ...duty, ...r }), () => setCheckFailed(true)); };
   if (!duty) return failed ? <p className="muted">{t('duty.failed')}</p> : null;
   return (
     <section>
       {duty.checkedInAt ? <p role="status">{t('duty.checkedIn', { time: new Date(duty.checkedInAt).toLocaleTimeString(locale(lang), { hour: 'numeric', minute: '2-digit' }) })}</p>
-        : <button type="button" onClick={checkIn}>{t('duty.checkIn')}</button>}
+        : <><fieldset><legend>{t('duty.check')}</legend>{VEHICLE_CHECKS.map(c => <label key={c} style={{ display: 'block', padding: '6px 0' }}><input type="checkbox" checked={faults.includes(c)} onChange={e => setFaults(f => e.target.checked ? [...f, c] : f.filter(x => x !== c))} /> {t(`duty.check.${c}`)}</label>)}</fieldset>
+          <button type="button" onClick={checkIn}>{t('duty.checkIn')}</button></>}
+      {duty.checkedInAt && !!duty.faults?.length && <p>{t('duty.faults', { list: duty.faults.map(c => t(`duty.check.${c}`)).join(', ') })}</p>}
       {checkFailed && <p role="alert">{t('error.offline')}</p>}
       {bus && <p><strong>{t('duty.bus', { bus })}</strong></p>}
-      {stops.length > 0 && <><h3>{t('duty.stops')}</h3><ol>{stops.map(s => <li key={s.id}>{s.name}{s.time && <>, {s.time}</>}</li>)}</ol></>}
+      {today?.notes?.map((n, i) => <p key={i} role="status" style={{ whiteSpace: 'pre-wrap' }}><strong>{n}</strong></p>)}
+      {!!today?.notRiding?.length && <p role="status"><strong>{t('duty.notRiding', { list: today.notRiding.join(', ') })}</strong></p>}
+      {stops.length > 0 && <><h3>{t('duty.stops')}</h3><ol>{stops.map(s => <li key={s.id}>{s.name}{s.time && <>, {s.time}</>}{s.skipped ? <strong> ({t('duty.skipped')})</strong> : <> <a href={directionsTo(s)} target="_blank" rel="noreferrer" aria-label={`${t('duty.directions')}: ${s.name}`}>{t('duty.directions')}</a></>}</li>)}</ol></>}
       <Contacts duty={duty} />
     </section>
   );
@@ -56,12 +63,12 @@ export function Sos({ identity, tripId, at }: { identity: Identity; tripId: stri
     if (state === 'sending' || !window.confirm(`${t('sos.title')}\n\n${t('sos.confirm')}`)) return;
     setState('sending');
     const point = at();
-    ops.raiseSos(as(identity), tripId, point && { latitude: point.latitude, longitude: point.longitude }).then(() => setState('sent'), () => setState('failed'));
+    watchSos(ops.raiseSos(as(identity), tripId, point && { latitude: point.latitude, longitude: point.longitude }), setState);
   };
   return (
     <div style={{ margin: '12px 0' }}>
       <button type="button" className="danger big" onClick={send} disabled={state === 'sending'}>{t(state === 'sending' ? 'sos.sending' : 'sos.button')}</button>
-      {(state === 'sent' || state === 'failed') && <p role="alert">{t(`sos.${state}`)} <a href="tel:112">112</a></p>}
+      {state !== 'idle' && <p role="alert">{state !== 'sending' && t(`sos.${state}`)} <a href="tel:112">112</a></p>}
     </div>
   );
 }
@@ -73,11 +80,12 @@ export function IssueReport({ identity, tripId }: { identity: Identity; tripId: 
   const [category, setCategory] = useState<IssueCategory>('breakdown');
   const [note, setNote] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'photoFailed' | 'failed'>('idle');
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'photoFailed' | 'failed' | 'changed'>('idle');
   async function send() {
     if (state === 'sending') return;
     setState('sending');
-    try { await ops.reportIssue(as(identity), { id, tripId, category, ...(note.trim() ? { note: note.trim() } : {}) }); } catch { setState('failed'); return; }
+    try { await ops.reportIssue(as(identity), { id, tripId, category, ...(note.trim() ? { note: note.trim() } : {}) }); }
+    catch (e) { if (e instanceof ApiError && e.status === 409) { setId(crypto.randomUUID()); setState('changed'); } else setState('failed'); return; }
     let photoSent = true;
     if (photo) {
       try {
@@ -101,7 +109,7 @@ export function IssueReport({ identity, tripId }: { identity: Identity; tripId: 
         </form>
       )}
       {(state === 'sent' || state === 'photoFailed') && <p role="status">{t(`issue.${state}`)}</p>}
-      {state === 'failed' && <p role="alert">{t('error.offline')}</p>}
+      {(state === 'failed' || state === 'changed') && <p role="alert">{t(state === 'failed' ? 'error.offline' : 'error.sentBefore')}</p>}
     </div>
   );
 }

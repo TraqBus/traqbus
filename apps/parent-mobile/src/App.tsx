@@ -13,7 +13,7 @@ import { attendanceLine, errorMsg, exceptionLines, languageAction, leadLabel, st
 import { LANGS, translator, type Lang, type Msg } from '../../../packages/i18n/src/index.ts';
 import { LangProvider, useLang } from './lang.tsx';
 import { Button } from './ui.tsx';
-import { Complaints, Messages, Transport } from './School.tsx';
+import { Complaints, History, Holidays, Messages, NotRiding, Transport } from './School.tsx';
 
 // How early the bus-near alert comes. Chips save immediately; failure keeps the old choice.
 function AlertLead({ school, user, onLanguage }: { school: string; user: string; onLanguage: (server: Lang | null) => void }) {
@@ -331,6 +331,8 @@ function Home({ identity, actions }: { identity?: Identity; actions?: Actions })
         ); })}
         <Messages key={`m${version}-${school}-${user}`} school={school} user={user} />
         {students?.map(s => <Transport key={`${s.studentId}-${version}-${school}-${user}`} school={school} user={user} student={s} />)}
+        {students?.map(s => <View key={`r${s.studentId}-${version}-${school}-${user}`}><NotRiding school={school} user={user} student={s} /><History school={school} user={user} student={s} /></View>)}
+        <Holidays key={`h${version}-${school}-${user}`} school={school} user={user} />
         {students && <Complaints key={`c${version}-${school}-${user}`} school={school} user={user} students={students} />}
         {actions && (
           <View style={{ gap: space(1), marginTop: space(2) }}>

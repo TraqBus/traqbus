@@ -34,7 +34,7 @@ test('buildServer serves health, readiness, and a fixture-authed trip', async t 
   await setup.query(`INSERT INTO schools VALUES ('s2');
     INSERT INTO school_members (school_id, user_id, role, revoked_at, revoked_by, revoke_reason) VALUES ('s2','crew','guardian',NULL,NULL,NULL), ('s2','crew','dispatcher',now(),'operator:test','test')`);
   assert.deepEqual(await json('/v1/me', { headers: { 'x-test-user': 'crew' } }),
-    { status: 200, body: { memberships: [{ schoolId: 's1', role: 'crew' }, { schoolId: 's2', role: 'guardian' }] } });
+    { status: 200, body: { memberships: [{ schoolId: 's1', role: 'crew', schoolName: null }, { schoolId: 's2', role: 'guardian', schoolName: null }] } });
   assert.deepEqual(await json('/v1/me', { headers: { 'x-test-user': 'nobody' } }), { status: 200, body: { memberships: [] } });
   assert.equal(await hit('/v1/me'), 401);
   assert.equal(await hit('/v1/me', { method: 'POST', headers: { 'x-test-user': 'crew' } }), 405);

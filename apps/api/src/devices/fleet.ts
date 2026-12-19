@@ -63,19 +63,17 @@ export function fleetStore(pool: Pool) {
       requireDispatcher(actor);
       const reg = registration.trim().toUpperCase();
       try {
-        await pool.query(
-          `INSERT INTO vehicles (school_id, id, registration) VALUES ($1, $2, $3)
-           ON CONFLICT (school_id, id) DO UPDATE SET registration = EXCLUDED.registration`,
-          [actor.schoolId, vehicleId, reg],
-        );
-        // Only the fields sent are changed.
+        // One statement, so a refused route leaves nothing half saved. Only the fields sent are changed.
         const { capacity, active, routeId } = details;
-        if (capacity !== undefined || active !== undefined || routeId !== undefined) {
-          await pool.query(
-            `UPDATE vehicles SET capacity = CASE WHEN $3 THEN $4::int ELSE capacity END, active = coalesce($5, active),
-               route_id = CASE WHEN $6 THEN $7::text ELSE route_id END WHERE school_id = $1 AND id = $2`,
-            [actor.schoolId, vehicleId, capacity !== undefined, capacity ?? null, active ?? null, routeId !== undefined, routeId ?? null]);
+        if (routeId && !(await pool.query('SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL', [actor.schoolId, routeId])).rowCount) {
+          throw new TripProblem(422, 'Route is unavailable');
         }
+        await pool.query(
+          `INSERT INTO vehicles AS v (school_id, id, registration, capacity, active, route_id) VALUES ($1, $2, $3, $5, coalesce($6, true), $8)
+           ON CONFLICT (school_id, id) DO UPDATE SET registration = EXCLUDED.registration,
+             capacity = CASE WHEN $4 THEN EXCLUDED.capacity ELSE v.capacity END, active = coalesce($6, v.active),
+             route_id = CASE WHEN $7 THEN EXCLUDED.route_id ELSE v.route_id END`,
+          [actor.schoolId, vehicleId, reg, capacity !== undefined, capacity ?? null, active ?? null, routeId !== undefined, routeId ?? null]);
       } catch (error) {
         if (pgCode(error) === '23505') throw new TripProblem(409, 'Another vehicle already has this registration');
         if (pgCode(error) === '23503') throw new TripProblem(422, 'Route is unavailable');

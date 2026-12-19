@@ -40,7 +40,7 @@ export async function runMigrations({ connectionString, baseline = false, throug
       }
       const sql = await readFile(new URL(file, migrationsDir), 'utf8');
       try {
-        await client.query('BEGIN');
+        await client.query("BEGIN; SET LOCAL lock_timeout = '10s'"); // wait briefly for a busy table, never stall the API behind us
         await client.query(sql);
         await client.query('INSERT INTO schema_migrations (filename) VALUES ($1)', [file]);
         await client.query('COMMIT');

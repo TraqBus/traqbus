@@ -26,9 +26,9 @@ Code: `apps/api/src/school/operations.ts` (one table of endpoints), `reports.ts`
 
 ## Not built
 
-- Office sub-roles and inviting dispatchers: ADR 0017 keeps office accounts with Traqbus operators.
+- Inviting dispatchers from the app: ADR 0017 keeps office accounts with Traqbus operators. Their roles came with [ADR 0019](0019-must-haves.md).
 - History beyond 90 days of locations: ADR 0017. Trips, attendance and reports are kept.
-- Branches, plan limits, white label, integrations, online payments, turning push types on and off per school.
+- White label, integrations, online payments.
 - Photos from the phone apps.
 
 ## Open

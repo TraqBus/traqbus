@@ -71,7 +71,12 @@ async function sendResponse(outgoing: ServerResponse, response: Response, method
   await pipeline(Readable.fromWeb(body), outgoing);
 }
 
+// Files and student lists are read whole before the handler checks who sent them. Only a few are held
+// at once, so a flood of them cannot use up the memory that tracking and SOS need.
+const LARGE = 300_000, MAX_LARGE = 20;
+
 export function createHttpServer(handler: Handler) {
+  let large = 0;
   return createServer(async (incoming, outgoing) => {
     const abort = new AbortController();
     outgoing.once('close', () => {
@@ -84,7 +89,14 @@ export function createHttpServer(handler: Handler) {
         writeError(outgoing, 400, 'Invalid request target');
         return;
       }
-      const body = await readBody(incoming, bodyLimitFor(target.split('?', 1)[0]));
+      const limit = bodyLimitFor(target.split('?', 1)[0]), isLarge = limit > LARGE && method !== 'GET';
+      if (isLarge && large >= MAX_LARGE) {
+        writeError(outgoing, 503, 'Busy, try again');
+        return;
+      }
+      let body;
+      if (isLarge) large++;
+      try { body = await readBody(incoming, limit); } finally { if (isLarge) large--; }
       if (abort.signal.aborted || outgoing.destroyed) return;
       if (!body) {
         writeError(outgoing, 413, 'Request body too large');
