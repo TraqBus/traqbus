@@ -17,14 +17,15 @@ Code: `apps/api/src/school/{planning,messages,office,reports}.ts`, migration 030
 ## Choices
 
 1. **Office accounts stay with Traqbus operators** (ADR 0017). The API cannot write a role or a plan; `scripts/office.mjs` does. The office app shows them.
-2. **One gate for office roles.** `officeGate` wraps sign-in, so it covers every endpoint, old and new: a viewer may only read; transport staff may do everything except school settings and removing people.
-3. **One rule for "which stop today".** The SQL function `stop_on` answers it for the parent's app, the arrival estimate, the bus-near alert and the crew's list. A change never edits the route itself.
-4. **A closed stop with no replacement** means that child has no stop that day: no estimate and no bus-near alert. The app says so and asks the parent to call the school.
-5. **A parent saying "not riding" never marks attendance.** The crew's own mark is the record.
-6. **Who gets a scheduled message is fixed when it is written.**
-7. **Cancelled, late, changed and lost-signal notifications always go.** A school cannot turn them off.
-8. **A holiday warns, it does not block.** The office may still run a trip that day.
-9. **An edited retry is refused, not dropped.** If the first version arrived, the app says so and lets the person send the new one.
+2. **One gate for office roles.** `officeGate` wraps sign-in, so it covers every endpoint, old and new: a viewer may only read; transport staff may do everything except school settings (the speed limit too) and removing people.
+3. A change cannot send children to a stop that another change closes on the same days, and the route editor will not remove a stop that a change uses.
+4. **One rule for "which stop today".** The SQL function `stop_on` answers it for the parent's app, the arrival estimate, the bus-near alert and the crew's list. A change never edits the route itself.
+5. **A closed stop with no replacement** means that child has no stop that day: no estimate and no bus-near alert. The app says so and asks the parent to call the school.
+6. **A parent saying "not riding" never marks attendance.** The crew's own mark is the record.
+7. **Who gets a scheduled message is fixed when it is written.**
+8. **Cancelled, late, changed and lost-signal notifications always go.** A school cannot turn them off.
+9. **A holiday warns, it does not block.** The office may still run a trip that day.
+10. **An edited retry is refused, not dropped.** If the first version arrived, the app says so and lets the person send the new one.
 
 ## Not built
 

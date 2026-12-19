@@ -4,7 +4,7 @@
 import type { Authenticate } from '../auth.ts';
 import { TripProblem } from '../trips/postgres.ts';
 
-const ADMIN_ONLY = /^\/v1\/(school$|members\/)/;
+const ADMIN_ONLY = /^\/v1\/(school$|members\/|compliance\/settings$)/;
 
 export function officeGate(authenticate: Authenticate): Authenticate {
   return async request => {

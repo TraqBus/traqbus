@@ -862,6 +862,7 @@ const en = {
   'reports.value.staff.conductor': 'Conductor',
   'reports.value.category.stop_change': 'Change of stop or pickup',
   'message.sentBefore': 'An earlier version of this message was already sent; it is in the list below. Send again only if parents should get this one too.',
+  'change.savedBefore': 'An earlier version of this change was already saved and parents were told. It is in the list above: end it there if it is wrong.',
 } as const;
 
 export type AdminKey = keyof typeof en;
@@ -1724,6 +1725,7 @@ const hi: Record<AdminKey, string> = {
   'reports.value.staff.conductor': 'कंडक्टर',
   'reports.value.category.stop_change': 'स्टॉप या पिकअप बदलना',
   'message.sentBefore': 'इस संदेश का पहला रूप पहले ही भेजा जा चुका है, वह नीचे सूची में है। दोबारा तभी भेजें जब माता-पिता को यह भी मिलना चाहिए।',
+  'change.savedBefore': 'इस बदलाव का पहला रूप पहले ही सेव हो चुका है और माता-पिता को बताया जा चुका है। वह ऊपर सूची में है: गलत हो तो उसे वहीं समाप्त करें।',
 };
 
 export const admin: Catalog<AdminKey> = { en, hi };

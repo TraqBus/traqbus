@@ -81,6 +81,11 @@ const ROWS: Row[] = [
     if (start && end && end <= start) bad('Session end must be after its start');
     const off = b.pushOff ?? null; // left out: unchanged
     if (off !== null && (!Array.isArray(off) || !off.every(k => OPTIONAL_PUSHES.includes(k as string)))) bad('These notifications cannot be turned off');
+    // The notification switches save on their own, also before the school has given its name.
+    if (off !== null && Object.keys(b).length === 1) {
+      await pool.query('UPDATE schools SET push_off = $2 WHERE id = $1', [actor.schoolId, off]);
+      return (await pool.query(SCHOOL, [actor.schoolId])).rows[0];
+    }
     await pool.query(`UPDATE schools SET name = $2, address = $3, phone = $4, emergency_phone = $5, session_name = $6, session_start = $7, session_end = $8, push_off = coalesce($9::text[], push_off) WHERE id = $1`,
       [actor.schoolId, need(b.name, 'School name', 120), text(b.address, 'Address', 300), line(b.phone, 'School phone'),
         line(b.emergencyPhone, 'Emergency phone'), text(b.sessionName, 'Session', 40), start, end, off]);

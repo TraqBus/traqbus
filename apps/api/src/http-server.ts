@@ -71,11 +71,11 @@ async function sendResponse(outgoing: ServerResponse, response: Response, method
   await pipeline(Readable.fromWeb(body), outgoing);
 }
 
-// Files and student lists are read whole before the handler checks who sent them. Only a few are held
-// at once, so a flood of them cannot use up the memory that tracking and SOS need.
-const LARGE = 300_000, MAX_LARGE = 20;
+// Files and student lists are read whole, so the sender is checked first, and only a few are held at once,
+// so a flood of them cannot use up the memory that tracking and SOS need.
+const LARGE = 300_000, MAX_LARGE = 20, LARGE_MS = 60_000;
 
-export function createHttpServer(handler: Handler) {
+export function createHttpServer(handler: Handler, signedIn: (request: Request) => Promise<unknown> = async () => true) {
   let large = 0;
   return createServer(async (incoming, outgoing) => {
     const abort = new AbortController();
@@ -94,9 +94,15 @@ export function createHttpServer(handler: Handler) {
         writeError(outgoing, 503, 'Busy, try again');
         return;
       }
+      if (isLarge && !await signedIn(fetchRequest(incoming, target, method, new Uint8Array(0), abort.signal)).catch(() => false)) {
+        writeError(outgoing, 401, 'Sign-in required');
+        return;
+      }
       let body;
       if (isLarge) large++;
-      try { body = await readBody(incoming, limit); } finally { if (isLarge) large--; }
+      // A slow phone gets a minute; after that the place goes to someone else.
+      const late = isLarge ? setTimeout(() => incoming.destroy(), LARGE_MS) : undefined;
+      try { body = await readBody(incoming, limit); } finally { if (isLarge) large--; clearTimeout(late); }
       if (abort.signal.aborted || outgoing.destroyed) return;
       if (!body) {
         writeError(outgoing, 413, 'Request body too large');

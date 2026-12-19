@@ -116,3 +116,18 @@ test('only a few large uploads are held at once; small requests go on', async t 
   for (let i = 0; i < 50 && after?.status !== 200; i++) after = await exchange(port, { method: 'POST', path: '/v1/files', chunks: ['x'] });
   assert.equal(after.status, 200, 'a dropped upload gives its place back');
 });
+
+test('a large upload with no sign-in is refused before its body is read', async t => {
+  const server = createHttpServer(async () => new Response('ok'), async request => request.headers.has('authorization'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const port = server.address().port;
+  const status = await new Promise((resolve, reject) => {
+    const upload = request({ host: '127.0.0.1', port, method: 'POST', path: '/v1/files', agent: false }, r => { resolve(r.statusCode); upload.destroy(); });
+    upload.on('error', reject);
+    upload.write('x'); // never finished
+  });
+  assert.equal(status, 401);
+  assert.equal((await exchange(port, { method: 'POST', path: '/v1/files', headers: { authorization: 'x' }, chunks: ['x'] })).status, 200);
+});

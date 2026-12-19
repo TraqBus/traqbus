@@ -32,11 +32,17 @@ export const PLANNING: Row[] = [
     if (to < from || Date.parse(to) - Date.parse(from) > 92 * 86_400_000) bad('The last day must be within 92 days of the first');
     if (useStopId && (!stopId || stopId === useStopId)) bad('Choose a different stop to use instead');
     return transaction(pool, async db => {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`route-change:${actor.schoolId}:${routeId}`]);
       const { rows: [known] } = await db.query<{ route: boolean; stops: number; past: boolean }>(`SELECT EXISTS (SELECT 1 FROM routes WHERE school_id = $1 AND id = $2 AND archived_at IS NULL) AS route,
         (SELECT count(*)::int FROM route_stops WHERE school_id = $1 AND route_id = $2 AND id = ANY($3::text[])) AS stops, $4::date < ${TODAY} AS past`,
         [actor.schoolId, routeId, [stopId, useStopId].filter(Boolean), to]);
       if (known.past) bad('The last day has already passed');
       if (!known.route || known.stops !== [stopId, useStopId].filter(Boolean).length) throw new TripProblem(422, 'That route or stop is not in this school');
+      // stop_on follows one step, so no change may send a child to a stop another one closes.
+      if ((await db.query(`SELECT 1 FROM route_changes WHERE school_id = $1 AND route_id = $2 AND id <> $3 AND cancelled_at IS NULL
+        AND from_date <= $7::date AND to_date >= $6::date AND (stop_id = $5::text OR use_stop_id = $4::text)`, [actor.schoolId, routeId, id, stopId, useStopId, from, to])).rowCount) {
+        throw new TripProblem(422, 'Another change on those days closes the stop you chose to use, or uses the stop you are closing. End that change first.');
+      }
       const made = await db.query(`INSERT INTO route_changes (school_id, id, route_id, stop_id, use_stop_id, from_date, to_date, note, created_by)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING`, [actor.schoolId, id, routeId, stopId, useStopId, from, to, note, actor.userId]);
       const recipients = await announce(db, actor, { id, kind: 'route_change', body: note, target: 'route', targetId: routeId });
@@ -55,8 +61,11 @@ export const PLANNING: Row[] = [
     if (!isUuid(id) || !isUuid(b.messageId)) return missing();
     const messageId = b.messageId;
     return transaction(pool, async db => {
-      const { rows: [gone] } = await db.query<{ route_id: string }>('UPDATE route_changes SET cancelled_at = coalesce(cancelled_at, now()) WHERE school_id = $1 AND id = $2 RETURNING route_id', [actor.schoolId, id]);
-      if (!gone) return missing();
+      const { rows: [gone] } = await db.query<{ route_id: string }>('UPDATE route_changes SET cancelled_at = now() WHERE school_id = $1 AND id = $2 AND cancelled_at IS NULL RETURNING route_id', [actor.schoolId, id]);
+      if (!gone) {
+        // Already ended, and parents were told then: a second press tells nobody again.
+        return (await db.query('SELECT 1 FROM route_changes WHERE school_id = $1 AND id = $2', [actor.schoolId, id])).rowCount ? { recipients: 0 } : missing();
+      }
       return { recipients: await announce(db, actor, { id: messageId, kind: 'route_change', body: note, target: 'route', targetId: gone.route_id }) ?? 0 };
     });
   }],

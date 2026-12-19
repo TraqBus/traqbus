@@ -143,6 +143,10 @@ export function routeStore(pool: Pool) {
           throw new RouteConflict('Move these students to another stop before removing their stop',
             stranded.rows.map(r => ({ studentId: r.student_id, stopId: r.stop_id })));
         }
+        const { rowCount: inUse } = await client.query(
+          `SELECT 1 FROM route_changes WHERE school_id = $1 AND route_id = $2 AND cancelled_at IS NULL AND to_date >= (now() AT TIME ZONE 'Asia/Kolkata')::date
+             AND (NOT (stop_id = ANY($3::text[])) OR NOT (use_stop_id = ANY($3::text[]))) LIMIT 1`, [actor.schoolId, routeId, keep]);
+        if (inUse) throw new TripProblem(422, 'A temporary change uses a stop you removed. End that change first.');
         await client.query('DELETE FROM route_stops WHERE school_id = $1 AND route_id = $2 AND NOT (id = ANY($3::text[]))',
           [actor.schoolId, routeId, keep]);
         // Stops were written at offset positions; compact to 0..n-1 in list order.

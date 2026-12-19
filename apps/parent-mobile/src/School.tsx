@@ -143,7 +143,7 @@ export function Complaints({ school, user, students }: Who & { students: Student
 export function NotRiding({ school, user, student }: Who & { student: Student }) {
   const { t } = useLang();
   const date = useDate();
-  const { data, load } = useLoad(() => api.listAbsences(guardianSession(school, user)));
+  const { data, failed, load } = useLoad(() => api.listAbsences(guardianSession(school, user)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Msg | null>(null);
   const days = Array.from({ length: 7 }, (_, i) => schoolToday(new Date(Date.now() + i * 86_400_000)));
@@ -158,8 +158,9 @@ export function NotRiding({ school, user, student }: Who & { student: Student })
       <Text accessibilityRole="header" style={ui.title}>{t('absence.title')}</Text>
       <Text style={styles.muted}>{studentName(student) ?? t('child.roll', { roll: student.rosterNumber })}</Text>
       <Text style={styles.muted}>{t('absence.hint')}</Text>
+      {failed && <Button tone="quiet" label={t('absence.retry')} onPress={() => void load()} />}
       <View style={styles.chips}>{days.map(d => (
-        <Pressable key={d} accessibilityRole="checkbox" accessibilityState={{ checked: told.has(d), busy }} onPress={() => void toggle(d)} style={[styles.chip, told.has(d) && styles.chipOn]}>
+        <Pressable key={d} accessibilityRole="checkbox" accessibilityState={{ checked: told.has(d), busy, disabled: !data }} disabled={!data} onPress={() => void toggle(d)} style={[styles.chip, told.has(d) && styles.chipOn]}>
           <Text style={[styles.text, told.has(d) && { color: color.accentText }]}>{date(d)}</Text>
         </Pressable>
       ))}</View>

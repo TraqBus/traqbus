@@ -180,7 +180,7 @@ export function buildServer(env: Env) {
     }
   };
 
-  return { server: createHttpServer(logged), pool };
+  return { server: createHttpServer(logged, authenticate), pool };
 }
 
 export async function main(env: Env = process.env): Promise<void> {

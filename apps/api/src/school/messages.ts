@@ -35,9 +35,9 @@ type Message = { id: string; kind: string; body: string; target: string; targetI
 // sender, so a retry after a lost answer does not message everyone twice. Returns how many parents
 // get it, or null when nobody would (then nothing is written).
 export async function announce(db: PoolClient, actor: SchoolActor, { id, kind, body, target, targetId, sendAt = null }: Message): Promise<number | null> {
-  const { rows: [old] } = await db.query<{ same: boolean; n: number }>(`SELECT (kind, body, target, target_id) IS NOT DISTINCT FROM ($3::text, $4::text, $5::text, $6::text) AS same,
+  const { rows: [old] } = await db.query<{ same: boolean; n: number }>(`SELECT (kind, body, target, target_id, send_at) IS NOT DISTINCT FROM ($3::text, $4::text, $5::text, $6::text, $7::timestamptz) AS same,
     (SELECT count(*)::int FROM announcement_recipients WHERE school_id = $1 AND announcement_id = $2) AS n FROM announcements WHERE school_id = $1 AND id = $2`,
-    [actor.schoolId, id, kind, body, target, targetId]);
+    [actor.schoolId, id, kind, body, target, targetId, sendAt]);
   if (old) {
     if (!old.same) throw new TripProblem(409, 'A different message was already sent with this id');
     return old.n;
@@ -76,7 +76,7 @@ export const MESSAGES: Row[] = [
     if (!isUuid(id)) return bad('id must be a UUID');
     const kind = pick(b.kind, MESSAGE_KINDS, 'Kind'), body = need(b.body, 'Message', 500), target = pick(b.target, TARGETS, 'Target');
     const targetId = target === 'all' ? null : optionalId(b.targetId, 'target') ?? bad('Choose who to send it to');
-    const sendAt = typeof b.sendAt === 'string' ? new Date(b.sendAt) : null;
+    const sendAt = b.sendAt === undefined || b.sendAt === null ? null : new Date(typeof b.sendAt === 'string' ? b.sendAt : NaN);
     if (sendAt && Number.isNaN(sendAt.getTime())) bad('sendAt must be a date and time');
     return transaction(pool, async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['announcement:' + id]);

@@ -133,7 +133,7 @@ export function Complaints({ identity, students }: { identity: Identity; student
 export function NotRiding({ identity, studentId }: { identity: Identity; studentId: string }) {
   const { t } = useLang();
   const date = useDate();
-  const { data, load } = useLoad(() => ops.listAbsences(as(identity)), [identity.school, identity.user]);
+  const { data, failed, load } = useLoad(() => ops.listAbsences(as(identity)), [identity.school, identity.user]);
   const [day, setDay] = useState(schoolToday);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Msg | null>(null);
@@ -146,6 +146,7 @@ export function NotRiding({ identity, studentId }: { identity: Identity; student
     <section aria-label={t('absence.title')}>
       <h2>{t('absence.title')}</h2>
       <p className="muted">{t('absence.hint')}</p>
+      {failed && <p role="alert">{t('absence.failed')}</p>}
       {data?.filter(a => a.studentId === studentId).map(a => <p key={a.day} role="status">{t('absence.told', { date: date(a.day) })} <button type="button" disabled={busy} onClick={() => void set(a.day, false)}>{t('absence.undo')}</button></p>)}
       <form onSubmit={e => { e.preventDefault(); void set(day, true); }}>
         <label>{t('absence.day')} <input type="date" required min={schoolToday()} value={day} onChange={e => setDay(e.target.value)} /></label>

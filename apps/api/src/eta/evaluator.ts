@@ -109,7 +109,7 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
                 (extract(epoch FROM (now() - p.evaluated_at)) * 1000)::bigint AS elapsed_ms
          FROM trips t LEFT JOIN trip_progress p ON (p.school_id, p.trip_id) = (t.school_id, t.id)
          WHERE t.status = 'active' AND t.route_id IS NOT NULL`);
-      const stopCache = new Map<string, (Stop & { name: string })[]>();
+      const stopCache = new Map<string, (Stop & { name: string; served: boolean })[]>();
       // A large fleet is shared between a few connections, or one pass takes longer than the 10 s between
       // passes. The first is the one holding the lock; the rest of the pool stays free for requests.
       const queue = trips.values();
@@ -117,11 +117,13 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         for (const trip of queue) {
           // One bad trip is logged and skipped; it must not stall every other trip.
           try {
-            result.alerts += await evaluateOne(client, trip);
+            const alerts = await evaluateOne(client, trip);
+            result.alerts += alerts;
           } catch (error) {
             result.failed++;
-            await client.query('ROLLBACK').catch(() => {});
             onTripError(error);
+            // A dead connection leaves the rest of the trips to the others.
+            try { await client.query('ROLLBACK'); } catch { return; }
           }
         }
       };
@@ -143,12 +145,13 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         let alerts = 0;
         const key = trip.school_id + '/' + trip.route_id;
         if (!stopCache.has(key)) {
-          const { rows } = await client.query<{ id: string; name: string; latitude: number; longitude: number }>(
-            // Without the stops a temporary change leaves out today (ADR 0019).
-            `SELECT id, name, latitude, longitude FROM route_stops WHERE school_id = $1 AND route_id = $2
-               AND stop_on(school_id, route_id, id, ${TODAY}) IS NOT DISTINCT FROM id ORDER BY position`,
+          const { rows } = await client.query<{ id: string; name: string; latitude: number; longitude: number; served: boolean }>(
+            // A stop a temporary change leaves out today (ADR 0019) still shapes the route: without it every
+            // distance along the route would shift under a running trip. It only gets no time and no alert.
+            `SELECT id, name, latitude, longitude, stop_on(school_id, route_id, id, ${TODAY}) IS NOT DISTINCT FROM id AS served
+             FROM route_stops WHERE school_id = $1 AND route_id = $2 ORDER BY position`,
             [trip.school_id, trip.route_id]);
-          stopCache.set(key, rows.map(r => ({ id: r.id, name: r.name, lat: r.latitude, lng: r.longitude })));
+          stopCache.set(key, rows.map(r => ({ id: r.id, name: r.name, lat: r.latitude, lng: r.longitude, served: r.served })));
         }
         const stops = stopCache.get(key)!;
         const { samples, ageMs } = await samplesFor(client, trip);
@@ -157,12 +160,14 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
         const latest = samples[0];
         if (trip.last_sample_ms !== null && Number(trip.last_sample_ms) === latest.at) { result.skipped++; return 0; }
         const elapsed = trip.elapsed_ms === null ? Infinity : Number(trip.elapsed_ms);
-        const { etas, along } = stopEtas(stops, latest, recentSpeed(samples), trip.along_m ?? undefined, elapsed);
+        const unserved = new Set(stops.filter(s => !s.served).map(s => s.id));
+        const { etas: all, along } = stopEtas(stops, latest, recentSpeed(samples), trip.along_m ?? undefined, elapsed);
+        const etas = all.filter(e => !unserved.has(e.stopId));
         // In the samples' own clock: the newest capture time plus the newest sample's server-measured
         // age, so the freshness check sees exactly that age.
         const newest = Math.max(...samples.map(s => s.at));
         const captureAge = Date.now() - newest;
-        const candidates = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? alertCandidates(stops, samples, etas, newest + ageMs) : [];
+        const candidates = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? alertCandidates(stops.filter(s => s.served), samples, etas, newest + ageMs) : [];
         // Recipients are decided here, once: each active guardian of a rider at a candidate stop,
         // with their lead time read now. Fan-out sends to exactly the guardian named in the row, so a
         // preference change mid-trip can neither duplicate nor drop an alert.

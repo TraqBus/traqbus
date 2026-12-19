@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { routeStore } from '../../apps/api/src/routes/routes.ts';
 import { fixtureAuthenticate, membershipsFor } from '../../apps/api/src/auth.ts';
 import { evaluateTrips } from '../../apps/api/src/eta/evaluator.ts';
 import { memberHttp, memberStore } from '../../apps/api/src/members/members.ts';
@@ -54,6 +55,7 @@ test('must-haves: office roles, campuses, route changes, push settings, holidays
   assert.equal((await watch('PUT', 'holidays/' + plus(3), { name: 'Founders day' })).status, 200, 'transport staff run the day');
   assert.equal((await watch('PUT', 'school', { name: 'Mine' })).status, 403, 'but not the school settings');
   assert.equal((await as('watch', 'dispatcher', 's1', members)('POST', 'members/mum/guardian/remove', { reason: 'x' })).status, 403);
+  assert.equal(await authenticate(new Request('http://x/v1/compliance/settings', { method: 'PUT', headers: { 'x-test-user': 'watch', 'x-test-school': 's1', 'x-test-role': 'dispatcher' } })).catch(e => e.status), 403, 'the speed limit is a school setting');
   await assert.rejects(pool.query("UPDATE school_members SET office_role = 'admin' WHERE user_id = 'watch'"), /permission denied/, 'the API cannot raise a role');
   await assert.rejects(pool.query("UPDATE schools SET plan = 'enterprise'"), /permission denied/);
 
@@ -75,6 +77,14 @@ test('must-haves: office roles, campuses, route changes, push settings, holidays
   assert.equal((await office('POST', 'route-changes', change)).body.recipients, 2, 'a retry is the same change');
   assert.equal((await office('POST', 'route-changes', { ...change, to: today })).status, 409, 'an edited retry is not silently dropped');
   assert.equal((await office('GET', 'route-changes')).body.changes.length, 1);
+  // No chains: p2 is in use as a replacement, and p1 is closed, so neither may be closed or used.
+  for (const bad of [{ stopId: 'p2', useStopId: 'p3' }, { stopId: 'p3', useStopId: 'p1' }]) {
+    assert.equal((await office('POST', 'route-changes', { ...change, id: randomUUID(), ...bad })).status, 422);
+  }
+  const routesOf = routeStore(pool), boss = { schoolId: 's1', userId: 'disp', role: 'dispatcher' };
+  await setup.query("DELETE FROM student_stops WHERE stop_id = 'p2'");
+  await assert.rejects(routesOf.put(boss, 'r', 'Park Gate', [{ id: 'p1', name: 'Gate', lat: 28.6, lng: 77.2 }, { id: 'p3', name: 'School', lat: 28.65, lng: 77.2 }]), { status: 422 });
+  await setup.query("INSERT INTO student_stops (school_id, route_id, student_id, stop_id) VALUES ('s1','r','b','p2')");
   assert.deepEqual(await pushes(), ['t-mum Your bus route has changed', 't-other Your bus route has changed'], 'once each');
   const route = (await mum('GET', 'transport?studentId=a')).body.routes[0];
   assert.deepEqual([route.stopId, route.stops.map(s => s.skipped), route.changes[0].note], ['p2', [true, false, false], change.note]);
@@ -87,17 +97,22 @@ test('must-haves: office roles, campuses, route changes, push settings, holidays
     await pool.query("INSERT INTO location_fixes (school_id, trip_id, sequence, latitude, longitude, captured_at) VALUES ('s1', $1, $2, $3, 77.2, $4)", [trip, i + 1, lat, Date.now() - (3 - i) * 10_000]);
   }
   await evaluateTrips(pool, e => { throw e; });
+  // The closed stop gets no time, and the others keep their distance along the whole route.
+  const { rows: [progress] } = await setup.query('SELECT etas, along_m FROM trip_progress');
+  assert.deepEqual([Object.keys(progress.etas).includes('p1'), Math.round(progress.along_m / 100)], [false, 10]);
   const near = (await setup.query("SELECT payload FROM notification_outbox WHERE kind = 'bus_near'")).rows.map(r => [r.payload.guardianId, r.payload.stopId]).sort();
   assert.deepEqual(near, [['mum', 'p2'], ['other', 'p2']], 'the near alert follows the child to the other stop');
   const sent = await pushes();
   assert.equal(sent.filter(x => x.startsWith('t-mum')).length >= 1, true);
   assert.equal((await office('POST', `route-changes/${change.id}/cancel`, { messageId: randomUUID(), note: 'Back to normal' })).body.recipients, 2);
+  assert.equal((await office('POST', `route-changes/${change.id}/cancel`, { messageId: randomUUID(), note: 'Back to normal' })).body.recipients, 0, 'parents are told once');
   assert.equal((await mum('GET', 'transport?studentId=a')).body.routes[0].stopId, 'p1');
   await pushes();
 
   // Push settings: a kind turned off reaches nobody, and safety kinds cannot be turned off.
   assert.equal((await office('PUT', 'school', { name: 'North', pushOff: ['trip_cancelled'] })).status, 400);
   assert.deepEqual((await office('PUT', 'school', { name: 'North', pushOff: ['trip_started'] })).body.pushOff, ['trip_started']);
+  assert.deepEqual((await office('PUT', 'school', { pushOff: ['trip_started'] })).body.name, 'North', 'the switches alone leave the rest');
   assert.deepEqual((await office('PUT', 'school', { name: 'North' })).body.pushOff, ['trip_started'], 'left out: unchanged');
   for (const kind of ['trip_started', 'trip_ended']) await setup.query("INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key) VALUES ('s1', $1, $2, $3)", [trip, kind, 'again:' + kind]);
   assert.deepEqual((await pushes()).map(x => x.split(' ')[0]), ['t-mum', 't-other'], 'only the trip that ended');
@@ -105,7 +120,9 @@ test('must-haves: office roles, campuses, route changes, push settings, holidays
   // Scheduled messages: kept back until their time, and can be taken back before it.
   const later = { id: randomUUID(), kind: 'holiday', body: 'Closed on Friday', target: 'all', sendAt: new Date(Date.now() + 3_600_000).toISOString() };
   assert.equal((await office('POST', 'announcements', { ...later, sendAt: new Date(Date.now() - 60_000).toISOString() })).status, 400);
+  assert.equal((await office('POST', 'announcements', { ...later, sendAt: Date.now() + 3_600_000 })).status, 400, 'never sent at once by mistake');
   assert.equal((await office('POST', 'announcements', later)).body.recipients, 2);
+  assert.equal((await office('POST', 'announcements', { ...later, sendAt: undefined })).status, 409, 'a changed time is a changed message');
   assert.deepEqual(await pushes(), []);
   assert.equal((await mum('GET', 'announcements')).body.announcements.some(a => a.id === later.id), false);
   assert.equal((await office2('DELETE', 'announcements/' + later.id)).status, 404);

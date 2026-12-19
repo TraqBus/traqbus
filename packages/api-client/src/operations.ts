@@ -62,7 +62,7 @@ const e = encodeURIComponent;
 
 export const operations = (json: Json, blob: (s: Session, path: string) => Promise<Blob>) => ({
   getSchool: (s: Session) => json<School>(s, '/v1/school'),
-  saveSchool: (s: Session, school: School) => json<School>(s, '/v1/school', 'PUT', school),
+  saveSchool: (s: Session, school: School | Required<Pick<School, 'pushOff'>>) => json<School>(s, '/v1/school', 'PUT', school),
   listStaff: async (s: Session) => (await json<{ staff: Staff[] }>(s, '/v1/staff')).staff,
   saveStaff: async (s: Session, { id, ...rest }: Staff) => (await json<{ staff: Staff }>(s, `/v1/staff/${e(id)}`, 'PUT', rest)).staff,
   getStudent: async (s: Session, id: string) => (await json<{ student: StudentRecord }>(s, `/v1/students/${e(id)}`)).student,

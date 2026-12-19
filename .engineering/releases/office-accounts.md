@@ -15,7 +15,7 @@ node scripts/office.mjs add dps-north <traqbus user id> admin Asha Rao
 | Role | May do |
 |---|---|
 | `admin` | Everything in the office app |
-| `transport` | Everything except the school's settings and removing people |
+| `transport` | Everything except the school's settings, the speed limit and removing people |
 | `viewer` | Read only |
 
 Plans allow 2 office accounts (essential), 5 (pro) or any number (enterprise). A school with no plan has no limit. The script refuses to go over it, or to leave a school with no admin.

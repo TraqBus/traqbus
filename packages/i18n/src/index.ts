@@ -216,6 +216,8 @@ const en = {
   'history.unmarked': 'Not marked',
   'error.sentBefore': 'An earlier version of this was already sent. Send again to send this one too.',
   'push.complaintStatus': 'There is an update on your complaint',
+  'absence.failed': 'Could not check what the school already knows. Reload the page to try again.',
+  'absence.retry': 'Could not load. Try again',
 } as const;
 
 export type Key = keyof typeof en;
@@ -430,6 +432,8 @@ const hi: Record<Key, string> = {
   'history.unmarked': 'दर्ज नहीं',
   'error.sentBefore': 'इसका पहला रूप पहले ही भेजा जा चुका है। इसे भी भेजने के लिए दोबारा भेजें।',
   'push.complaintStatus': 'आपकी शिकायत पर नई जानकारी है',
+  'absence.failed': 'यह पता नहीं चल सका कि स्कूल को पहले से क्या पता है। दोबारा कोशिश के लिए पेज फिर से खोलें।',
+  'absence.retry': 'लोड नहीं हुआ। फिर कोशिश करें',
 };
 
 

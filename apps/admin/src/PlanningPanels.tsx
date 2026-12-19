@@ -24,13 +24,13 @@ function useList<T>(read: () => Promise<T>, deps: DependencyList) {
     setBusy(true); setNote(null); setError(null);
     try { setNote(await work() ?? null); await load(); } catch (e) { setError(errorMsg(e)); } finally { setBusy(false); }
   }
-  return { data, busy, note, error, run };
+  return { data, busy, note, error, run, load };
 }
 
 export function RouteChangesPanel({ identity, routes }: { identity: Identity; routes: Route[] }) {
   const { t } = useLang();
   const date = useDay();
-  const { data, busy, note, error, run } = useList(() => ops.listRouteChanges(identity), [identity]);
+  const { data, busy, note, error, run, load } = useList(() => ops.listRouteChanges(identity), [identity]);
   const blank = () => ({ routeId: '', stopId: '', useStopId: '', from: schoolToday(), to: schoolToday(), note: '' });
   const [draft, setDraft] = useState(blank);
   const id = useRef<string | null>(null); // kept through a failed save, so a retry is the same change
@@ -40,8 +40,14 @@ export function RouteChangesPanel({ identity, routes }: { identity: Identity; ro
     const { stopId, useStopId, ...rest } = draft;
     id.current ??= crypto.randomUUID();
     const { recipients } = await ops.addRouteChange(identity, { id: id.current, ...rest, note: draft.note.trim(), ...(stopId ? { stopId } : {}), ...(stopId && useStopId ? { useStopId } : {}) })
-      .catch(e => { if (e instanceof ApiError && e.status === 409) id.current = null; throw e; });
+      .catch(e => {
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+        id.current = null; // an earlier version of this change was saved and parents were told
+        void load();
+        return { recipients: -1 };
+      });
     id.current = null;
+    if (recipients < 0) return msg('change.savedBefore');
     setDraft(blank());
     return msg('change.saved', { n: recipients });
   });
@@ -102,7 +108,7 @@ export function HolidaysPanel({ identity, onHolidays }: { identity: Identity; on
   );
 }
 
-// Each tick saves at once. The school's other details are sent back as they were read.
+// Each tick saves at once.
 export function PushSettings({ identity, school, onSaved }: { identity: Identity; school: School; onSaved: (s: School) => void }) {
   const { t } = useLang();
   const [busy, setBusy] = useState(false);
@@ -112,7 +118,7 @@ export function PushSettings({ identity, school, onSaved }: { identity: Identity
     setBusy(true); setError(null);
     try {
       const latest = await ops.getSchool(identity);
-      onSaved(await ops.saveSchool(identity, { ...latest, pushOff: [...(latest.pushOff ?? []).filter(k => k !== kind), ...(on ? [] : [kind])] }));
+      onSaved(await ops.saveSchool(identity, { pushOff: [...(latest.pushOff ?? []).filter(k => k !== kind), ...(on ? [] : [kind])] }));
     } catch (e) { setError(errorMsg(e)); } finally { setBusy(false); }
   }
   return (
