@@ -77,17 +77,17 @@ export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVeh
   return (
     <section aria-label={t('fleet.region')} style={{ marginTop: 32 }}>
       <h2>{t('fleet.title')}</h2>
-      <p style={{ color: '#6b7280', margin: '4px 0' }}>{t('fleet.intro')}</p>
-      <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
-      <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
+      <p style={{ color: 'var(--muted)', margin: '4px 0' }}>{t('fleet.intro')}</p>
+      <p role="alert" style={{ color: 'var(--bad)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
+      <p role="status" style={{ color: 'var(--ok)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
       {vehicles && silentDevices(vehicles).map(d => (
-        <p key={d.id} role="alert" style={{ color: '#92400e', background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: 8, padding: 8, margin: '8px 0' }}>
+        <p key={d.id} role="alert" className="flag">
           {t('fleet.silent', { id: d.id, reg: d.registration })}
         </p>
       ))}
 
       {secret && (
-        <div role="alert" style={{ border: '2px solid #92400e', borderRadius: 8, padding: 12, margin: '8px 0', background: '#fffbeb' }}>
+        <div role="alert" style={{ border: '2px solid var(--warn)', borderRadius: 8, padding: 12, margin: '8px 0', background: 'var(--warn-bg)' }}>
           <p style={{ margin: 0 }}><strong>{t('fleet.secret.title', { id: secret.deviceId, bus: secret.registration })}</strong> {t('fleet.secret.body')}</p>
           <p><code aria-label={t('fleet.secret.label')} style={{ userSelect: 'all', wordBreak: 'break-all' }}>{secret.value}</code></p>
           <button type="button" onClick={() => {
@@ -133,7 +133,7 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
   const idProblem = kind === 'ais140' && deviceId && !/^\d{15}$/.test(deviceId.trim()) ? t('fleet.imeiProblem') : '';
 
   return (
-    <div style={{ border: '1px solid #e5e7eb', borderRadius: 10, padding: 12, marginTop: 12 }}>
+    <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 12, marginTop: 12 }}>
       {editing ? (
         <form aria-label={t('fleet.edit', { reg: vehicle.registration })} onSubmit={e => {
           e.preventDefault();
@@ -154,8 +154,8 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
           {vehicle.devices.map(d => {
             const seen = seenText(d, now, lang);
             return (
-              <li key={d.id} style={{ color: d.revokedAt ? '#6b7280' : undefined }}>
-                {t('fleet.deviceLabel', { kind: t(KIND_LABEL[d.kind]), id: d.id })}: <span style={{ color: seen.warn ? '#92400e' : undefined }}>{seen.text}</span>
+              <li key={d.id} style={{ color: d.revokedAt ? 'var(--muted)' : undefined }}>
+                {t('fleet.deviceLabel', { kind: t(KIND_LABEL[d.kind]), id: d.id })}: <span style={{ color: seen.warn ? 'var(--warn)' : undefined }}>{seen.text}</span>
                 {!d.revokedAt && <>{' '}
                   <button type="button" disabled={busy} aria-label={t('fleet.revokeLabel', { id: d.id })} onClick={() => {
                     if (!window.confirm(t('fleet.revokeConfirm', { id: d.id }))) return;
@@ -185,12 +185,12 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
             {(Object.keys(KIND_LABEL) as DeviceKind[]).map(k => <option key={k} value={k}>{t(KIND_LABEL[k])}</option>)}
           </select>
         </label>{' '}
-        <span style={{ color: '#6b7280' }}>{kind === 'vendor_feed' ? t('fleet.hint.vendor') : kind === 'ais140' ? t('fleet.hint.ais140') : ''}</span>{' '}
+        <span style={{ color: 'var(--muted)' }}>{kind === 'vendor_feed' ? t('fleet.hint.vendor') : kind === 'ais140' ? t('fleet.hint.ais140') : ''}</span>{' '}
         <label>{t(kind === 'ais140' ? 'fleet.imei' : 'fleet.deviceId')}{' '}
           <input value={deviceId} onChange={e => setDeviceId(e.target.value)} maxLength={100} aria-invalid={!!idProblem} />
         </label>{' '}
         <button type="submit" disabled={busy || !deviceId.trim() || !!idProblem}>{t('fleet.addTracker')}</button>
-        {idProblem && <span style={{ color: '#b91c1c', marginLeft: 8 }}>{idProblem}</span>}
+        {idProblem && <span style={{ color: 'var(--bad)', marginLeft: 8 }}>{idProblem}</span>}
       </form>
     </div>
   );

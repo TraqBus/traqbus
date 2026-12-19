@@ -116,17 +116,17 @@ export function PanicPanel({ identity }: { identity: Identity }) {
   return (
     <section aria-label={t('panic.region')} style={{ marginBottom: 24 }}>
       {soundBlocked && (
-        <p style={{ background: '#fffbeb', border: '1px solid #f59e0b', borderRadius: 8, padding: 8 }}>
+        <p style={{ background: 'var(--warn-bg)', border: '1px solid var(--mark)', borderRadius: 8, padding: 8 }}>
           <strong>{t('panic.soundOff')}</strong>{' '}
           <button type="button" onClick={() => void audio.current?.resume().catch(() => {})}>{t('panic.soundOn')}</button>
         </p>
       )}
-      {error && <p role="status" style={{ color: '#92400e' }}>{show(t, error)}</p>}
+      {error && <p role="status" style={{ color: 'var(--warn)' }}>{show(t, error)}</p>}
       {open.map(i => {
         const c = choice[i.id] ?? { resolution: '', note: '' };
         return (
-          <div key={i.id} role="alert" aria-labelledby={`panic-${i.id}`} style={{ border: '3px solid #b91c1c', background: '#fef2f2', borderRadius: 8, padding: 16, marginBottom: 12 }}>
-            <h2 id={`panic-${i.id}`} style={{ color: '#b91c1c', marginTop: 0 }}>{t('panic.title', { bus: i.registration })}</h2>
+          <div key={i.id} role="alert" aria-labelledby={`panic-${i.id}`} className="panic-alert">
+            <h2 id={`panic-${i.id}`}>{t('panic.title', { bus: i.registration })}</h2>
             <p>{t('panic.when', { time: time(i.openedAt), n: i.presses, last: time(i.lastPressAt) })}</p>
             <p><strong>{i.tripId ? t('panic.trip') : t('panic.noTrip')}</strong></p>
             {(i.lastLatitude ?? i.latitude) !== null && (i.lastLongitude ?? i.longitude) !== null && (
@@ -165,7 +165,7 @@ export function PanicPanel({ identity }: { identity: Identity }) {
         );
       })}
       {delayed.length > 0 && (
-        <div style={{ border: '1px solid #f59e0b', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+        <div style={{ border: '1px solid var(--mark)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
           <p style={{ marginTop: 0 }}><strong>{t('panic.delayedTitle')}</strong></p>
           <ul>{delayed.map(d => (
             <li key={`${d.vehicleId}-${d.receivedAt}`}>{t('panic.delayedLine', {

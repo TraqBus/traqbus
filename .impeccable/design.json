@@ -1,0 +1,373 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T18:13:05.905Z",
+  "title": "Design System: Traqbus",
+  "extensions": {
+    "colorMeta": {
+      "ground": {
+        "role": "primary",
+        "displayName": "Inland Blue",
+        "canonical": "#1d3f94",
+        "tonalRamp": [
+          "#172036",
+          "#173173",
+          "#2147a6",
+          "#2e5ed6",
+          "#6185e0",
+          "#94adea",
+          "#c3d1f3",
+          "#edf0f7"
+        ]
+      },
+      "ground-ink": {
+        "role": "neutral",
+        "displayName": "Ground Ink",
+        "canonical": "#f2f5fb",
+        "tonalRamp": [
+          "#1a2232",
+          "#203969",
+          "#2f5298",
+          "#406cc4",
+          "#6f90d3",
+          "#9eb4e1",
+          "#c8d5ee",
+          "#eef1f6"
+        ]
+      },
+      "ground-ink-2": {
+        "role": "neutral",
+        "displayName": "Ground Ink 2",
+        "canonical": "#d4ddf0",
+        "tonalRamp": [
+          "#1b2231",
+          "#243966",
+          "#335293",
+          "#466dbe",
+          "#7390ce",
+          "#a0b4de",
+          "#cad5ed",
+          "#eff1f6"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Air-mail Paper",
+        "canonical": "#eef2f9",
+        "tonalRamp": [
+          "#1b2331",
+          "#243c66",
+          "#345693",
+          "#4672be",
+          "#7494ce",
+          "#a1b7de",
+          "#cad7ec",
+          "#eff1f6"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Card White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#262626",
+          "#454545",
+          "#636363",
+          "#828282",
+          "#a1a1a1",
+          "#bfbfbf",
+          "#dbdbdb",
+          "#f2f2f2"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink Navy",
+        "canonical": "#101b3d",
+        "tonalRamp": [
+          "#191f34",
+          "#1d306d",
+          "#29469e",
+          "#395dcb",
+          "#6a84d8",
+          "#9aace5",
+          "#c6d1f0",
+          "#eef0f7"
+        ]
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2",
+        "canonical": "#2a3a63",
+        "tonalRamp": [
+          "#1d2230",
+          "#293961",
+          "#3b528c",
+          "#506cb5",
+          "#7b90c7",
+          "#a5b4d9",
+          "#cdd5ea",
+          "#eff1f5"
+        ]
+      },
+      "crease": {
+        "role": "neutral",
+        "displayName": "Crease",
+        "canonical": "#9db0d6",
+        "tonalRamp": [
+          "#1d2330",
+          "#293b61",
+          "#3b568c",
+          "#4f71b5",
+          "#7a94c7",
+          "#a5b7d9",
+          "#cdd6ea",
+          "#eff1f5"
+        ]
+      },
+      "stamp": {
+        "role": "secondary",
+        "displayName": "Cancellation Vermilion",
+        "canonical": "#e0402f",
+        "tonalRamp": [
+          "#371915",
+          "#781c12",
+          "#ad281a",
+          "#df3726",
+          "#e7685b",
+          "#ee9990",
+          "#f6c6c1",
+          "#f8eeed"
+        ]
+      },
+      "stamp-text": {
+        "role": "secondary",
+        "displayName": "Vermilion Text",
+        "canonical": "#b8301f",
+        "tonalRamp": [
+          "#371a16",
+          "#761f14",
+          "#aa2c1d",
+          "#db3d29",
+          "#e46c5e",
+          "#ed9c92",
+          "#f5c8c2",
+          "#f8eeed"
+        ]
+      },
+      "mark": {
+        "role": "tertiary",
+        "displayName": "Marigold",
+        "canonical": "#ffb000",
+        "tonalRamp": [
+          "#3d2f0f",
+          "#8a5f00",
+          "#c78900",
+          "#ffb205",
+          "#ffc542",
+          "#ffd880",
+          "#ffe9b8",
+          "#faf5eb"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Hero headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section h2."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "h3, bus numbers, step titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Reading text in Mukta."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Franking, registered-post label, PIN, postmark text."
+      },
+      "hand": {
+        "displayName": "Hand",
+        "purpose": "Kalam salutation only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "paper",
+        "value": "0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent), 0 26px 50px -30px color-mix(in srgb, var(--ink) 60%, transparent)",
+        "purpose": "Sheets, panels, slips."
+      },
+      {
+        "name": "letter",
+        "value": "0 40px 80px -40px rgba(0, 0, 0, 0.55)",
+        "purpose": "Hero letter."
+      },
+      {
+        "name": "envelope",
+        "value": "0 30px 60px -30px rgba(0, 0, 0, 0.5)",
+        "purpose": "Closing envelope."
+      },
+      {
+        "name": "card",
+        "value": "0 18px 30px -18px color-mix(in srgb, var(--ink) 60%, transparent)",
+        "purpose": "Bus card."
+      },
+      {
+        "name": "label",
+        "value": "0 10px 22px -14px color-mix(in srgb, var(--ink) 70%, transparent)",
+        "purpose": "Registered-post label at rest."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "All marketing transitions."
+      },
+      {
+        "name": "route-draw",
+        "value": "1.4s",
+        "purpose": "Hero route draws once on open."
+      },
+      {
+        "name": "scroll",
+        "value": "GSAP ScrollTrigger with Lenis (lerp 0.11, fine pointers only)",
+        "purpose": "Marketing site only: route draws with scroll, postmarks stamp on arrival. Not used on Operate surfaces."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation: none; transition: none",
+        "purpose": "Letter open, route drawn, stamps set."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "nav",
+        "value": "1100px"
+      },
+      {
+        "name": "letter",
+        "value": "999px"
+      },
+      {
+        "name": "grid",
+        "value": "860px"
+      },
+      {
+        "name": "columns",
+        "value": "760px"
+      },
+      {
+        "name": "phone",
+        "value": "520px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Registered-post label",
+      "kind": "button",
+      "refersTo": "reglabel",
+      "description": "The single primary action, Book a demo.",
+      "html": "<a class=\"ds-reglabel\" href=\"#\"><span class=\"ds-reg-r\">R</span><span class=\"ds-reg-body\"><span class=\"ds-reg-text\">Book a demo</span><span class=\"ds-reg-code\">RL 110001 IN</span></span></a>",
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-reglabel{display:inline-flex;align-items:stretch;text-decoration:none;color:var(--stamp-text);background:var(--paper);border:2px solid var(--stamp);font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;box-shadow:0 10px 22px -14px rgba(16,27,61,.7);transition:transform .25s var(--ease),box-shadow .25s var(--ease)}.ds-reglabel:hover{transform:translateY(-2px) rotate(-.6deg);box-shadow:0 16px 28px -14px rgba(16,27,61,.75)}.ds-reglabel:active{transform:none}.ds-reglabel:focus-visible{outline:3px solid var(--mark);outline-offset:3px}.ds-reg-r{display:grid;place-items:center;background:var(--stamp);color:var(--paper);font-size:1.9rem;padding:0 .6rem;line-height:1}.ds-reg-body{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:.45rem .8rem .4rem}.ds-reg-text{font-size:1.15rem;line-height:1.1}.ds-reg-code{font-size:.62rem;letter-spacing:.18em;font-weight:600}"
+    },
+    {
+      "name": "Franking strip",
+      "kind": "button",
+      "refersTo": "franking",
+      "description": "Secondary action and language switch.",
+      "html": "<a class=\"ds-franking\" href=\"#\"><svg viewBox=\"0 0 34 20\" width=\"34\" height=\"20\"><path d=\"M2 5q4-3 8 0t8 0 8 0 8 0M2 10q4-3 8 0t8 0 8 0 8 0M2 15q4-3 8 0t8 0 8 0 8 0\"/></svg>हिंदी</a>",
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-franking{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 6px;border:1.5px solid currentColor;color:var(--ink);text-decoration:none;font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:.98rem;transition:background .2s}.ds-franking svg{fill:none;stroke:currentColor;stroke-width:1.6}.ds-franking:hover{background:rgba(16,27,61,.08)}.ds-franking:active{background:rgba(16,27,61,.14)}.ds-franking:focus-visible{outline:3px solid var(--mark);outline-offset:3px}"
+    },
+    {
+      "name": "PIN",
+      "kind": "chip",
+      "refersTo": "pin-box",
+      "description": "Section address beside each heading.",
+      "html": "<span class=\"ds-pin\"><span class=\"ds-pin-label\">PIN</span><span class=\"ds-pin-box\">1</span><span class=\"ds-pin-box\">1</span><span class=\"ds-pin-box\">0</span><span class=\"ds-pin-box\">0</span><span class=\"ds-pin-box\">0</span><span class=\"ds-pin-box\">1</span></span>",
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-pin{display:inline-flex;align-items:center;gap:3px;font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;color:var(--ink)}.ds-pin-label{font-size:.78rem;margin-right:6px;letter-spacing:.06em}.ds-pin-box{display:grid;place-items:center;width:1.55em;height:1.8em;background:var(--mark);font-size:1rem;border:1.5px solid var(--ink)}"
+    },
+    {
+      "name": "Postmark",
+      "kind": "custom",
+      "description": "Freshness stamp; ink states live (solid), warn (broken ring), idle (faded), wait (dotted).",
+      "html": "<div class=\"ds-row\"><svg class=\"ds-pm ds-live\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">LIVE</text></svg><svg class=\"ds-pm ds-warn\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">DELAYED</text></svg><svg class=\"ds-pm ds-idle\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">DONE</text></svg><svg class=\"ds-pm ds-wait\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">WAITING</text></svg></div>",
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-row{display:flex;gap:16px}.ds-pm{width:110px}.ds-pm{--state:var(--ground)}.ds-warn{--state:#7a4300}.ds-idle{--state:var(--ink-2)}.ds-wait{--state:#4a5a80}.ds-pm circle{fill:none;stroke:var(--state)}.ds-pm .o{stroke-width:4}.ds-pm .i{stroke-width:2}.ds-pm text{fill:var(--state);font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:13px;letter-spacing:.08em}.ds-warn .o{stroke-dasharray:26 10;fill:#fff3d6}.ds-warn .i{stroke-dasharray:9 6}.ds-idle{opacity:.78}.ds-wait circle{stroke-dasharray:1 6;stroke-linecap:round;stroke-width:2.4}"
+    },
+    {
+      "name": "Bus card",
+      "kind": "card",
+      "refersTo": "buscard",
+      "description": "Rebuilt app card: bus, state word, age.",
+      "html": "<div class=\"ds-buscard\"><div class=\"ds-head\"><span class=\"ds-bus\">Bus 7</span><span class=\"ds-route\">Park Gate route</span></div><strong>Live</strong><span class=\"ds-age\">Updated 4s ago</span></div>",
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-buscard{width:300px;padding:16px 18px 18px;background:var(--card);border:1.5px solid var(--ink);color:var(--ink);box-shadow:0 18px 30px -18px rgba(16,27,61,.6);display:flex;flex-direction:column}.ds-head{display:flex;align-items:baseline;gap:10px;font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;}.ds-bus{font-size:1.5rem}.ds-route{font-size:.9rem;color:var(--ink-2)}.ds-buscard strong{font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:1.3rem;color:var(--ground);margin-top:8px}.ds-age{font-weight:700}"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "description": "Fixed blue bar with perforated edge and marigold hover underline.",
+      "html": "<nav class=\"ds-nav\"><span class=\"ds-logo\">Traqbus</span><a href=\"#\">Product</a><a href=\"#\">Safety</a><a href=\"#\">FAQ</a></nav>",
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-nav{display:flex;align-items:center;gap:22px;height:68px;padding:0 24px;background:var(--ground);color:var(--ground-ink);position:relative}.ds-nav:after{content:'';position:absolute;left:0;right:0;bottom:-4px;height:6px;background:radial-gradient(circle,var(--crease) 1.5px,transparent 2px) 0 0/11px 6px repeat-x}.ds-logo{font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:1.45rem;margin-right:auto}.ds-nav a{color:inherit;font-weight:700;text-decoration:none;padding:6px 0;background:linear-gradient(var(--mark),var(--mark)) 0 100%/0 2px no-repeat;transition:background-size .3s var(--ease)}.ds-nav a:hover{background-size:100% 2px}.ds-nav a:focus-visible{outline:3px solid var(--ground-ink);outline-offset:3px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Inland Letter",
+    "overview": "Traqbus is an opened India Post inland letter. Inland blue carries whole regions as the ground, pale air-mail paper holds the reading panels, ink navy sets the type, and every update is postmarked with the minute it was sent. The postmark is the product claim made visible: a parent always knows how old what they see is.\n\nThe postal kit is the whole component vocabulary: round date postmarks, the rectangular registered-post label, franking strips, PIN boxes, fold creases and perforation rows. A route line in marigold runs through the page gutters and seams as the divider. Nothing is a generic SaaS card, gradient or phone-mockup-with-a-dot.\n\nThe system rejects the category default (a map dot that never admits it is stale) and the look of traqbus.com, a different company.",
+    "keyCharacteristics": [
+      "Two grounds only: blue ground and paper bands, alternating by section.",
+      "Square corners everywhere except the rebuilt phone.",
+      "Vermilion is for the one primary action and alarms, never a trip state.",
+      "Narrow, heavy Anek headlines; Mukta for reading; Kalam once, for the salutation.",
+      "English and Hindi field for field; Devanagari is a first-class script."
+    ],
+    "rules": [
+      {
+        "name": "The One Job Rule",
+        "body": "Vermilion marks the main action and alarms; marigold marks place. If a red or yellow element is neither, it is wrong.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Grounds Rule",
+        "body": "A surface is either blue ground or paper. No third tint, no gradient bands.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Hand Rule",
+        "body": "Kalam appears once per letter, as the salutation. It never sets headings, buttons or data.",
+        "section": "typography"
+      },
+      {
+        "name": "The Devanagari Rule",
+        "body": "Hindi headings get looser leading (1.12 to 1.15) and smaller display sizes; never force Latin tracking onto Devanagari.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paper Not Plastic Rule",
+        "body": "Shadows are long, soft and ink-tinted, always below. No hard offset shadows, no inner glows.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** alternate Inland Blue (#1d3f94) ground and Air-mail Paper (#eef2f9) sections, with grain on paper.",
+      "**Do** show every live value with its age, drawn as a postmark in the right ink state.",
+      "**Do** use the registered-post label for the single primary action and franking strips for the rest.",
+      "**Do** set headings in Anek 800 at 85% width and reading text in Mukta 400.",
+      "**Do** divide with perforation rows, crease lines and the marigold route, not boxes.",
+      "**Do** respect reduced motion: letter already open, route drawn, stamps set."
+    ],
+    "donts": [
+      "**Don't** use vermilion (#e0402f) for anything but the demo label, its stamp and alarms, or marigold (#ffb000) for anything but route and PIN.",
+      "**Don't** show a live state that is not live; a stale bus fades or breaks its ring, it never keeps a solid mark.",
+      "**Don't** round corners, add gradients, glows or hard offset shadows.",
+      "**Don't** use Kalam outside the salutation.",
+      "**Don't** add eyebrow kickers above headings; sections are addressed by their PIN.",
+      "**Don't** resemble traqbus.com, and don't invent customers, logos, metrics or testimonials."
+    ]
+  }
+}

@@ -51,7 +51,7 @@ describe('Compliance panel', () => {
     const cells = within(row).getAllByRole('cell');
     const fitness = cells.find(c => c.textContent?.startsWith('Expired'))!;
     expect(fitness.getAttribute('data-status')).toBe('expired');
-    expect(fitness.style.background).toBe('rgb(254, 226, 226)');
+    expect(fitness.style.background).toBe('var(--bad-bg)');
     const puc = cells.find(c => c.textContent?.startsWith('Expires'))!;
     expect(puc.getAttribute('data-status')).toBe('expiring');
     expect(within(row).getByText(/Expiry entered:/)).toBeTruthy();

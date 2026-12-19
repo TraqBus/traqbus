@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import type { Content } from '../content';
+import { Postmark, type Ink } from './Postal';
 
 type Story = Content['story'];
 type Phone = Content['phone'];
@@ -39,7 +40,6 @@ export function TripStory({ story, phone }: { story: Story; phone: Phone }) {
               <button type="button" className={`story-step${k === i ? ' on' : ''}`} aria-current={k === i ? 'step' : undefined}
                 onClick={() => { setI(k); setPlaying(false); }}>
                 <span className="story-time">{step.time}</span>
-                <span className="story-who">{step.who}</span>
                 <span className="story-title">{step.title}</span>
                 <span className="story-body">{step.body}</span>
                 {k === i && playing && <span className="story-progress" aria-hidden="true" key={`p${i}`} />}
@@ -71,7 +71,7 @@ export function TripStory({ story, phone }: { story: Story; phone: Phone }) {
           )}
           <div className="phone-sheet" aria-hidden="true">
             <div className="phone-handle" />
-            <p className={`phone-status ${s.tone}`}><span className="dot" />{s.status}</p>
+            <div className="phone-row"><Postmark ring={s.status} mid={s.time} ink={s.tone as Ink} waves={false} className="still phone-stamp" /><p className={`phone-status ink-${s.tone}`}>{s.status}</p></div>
             <p className="phone-note">{s.line}</p>
           </div>
         </figure>

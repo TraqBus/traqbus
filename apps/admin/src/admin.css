@@ -1,0 +1,237 @@
+/* School office app, in the inland-letter world of the website (apps/website/app/globals.css).
+   Loaded after packages/ui/theme.css and only by apps/admin, so the parent and crew web apps keep
+   their look. Paper is the work surface; cobalt is kept for the top bar and selected states; ink
+   for type; stamp red only for things that need someone now (panic, bus location not updating). */
+:root {
+  /* Every colour and font family of the office app, in one place. */
+  --ground: #1d3f94;        /* inland-letter cobalt: top bar, selected tab, primary action */
+  --ground-hover: #163277;
+  --ground-ink: #f2f5fb;    /* type on cobalt */
+  --ground-ink-2: #d4ddf0;  /* secondary type on cobalt */
+  --paper: #eef2f9;         /* the work surface */
+  --paper-2: #e2e8f4;       /* hover and header rows on paper */
+  --sheet: #ffffff;         /* panels laid on the paper */
+  --ink: #101b3d;
+  --ink-2: #2a3a63;
+  --ink-3: #4a5a80;         /* hints and secondary data, 6.3:1 on white */
+  --crease: #9db0d6;        /* control borders and dashed dividers */
+  --rule: #d5deef;          /* table rules */
+  --stamp: #e0402f;         /* vermilion: panic and lost-signal borders and rings */
+  --stamp-text: #b8301f;    /* vermilion as text, AA on white and paper */
+  --stamp-bg: #fcebe7;
+  --mark: #ffb000;          /* marigold: focus on cobalt, late trips */
+  --mark-text: #7a4300;     /* marigold as text, AA on its tint */
+  --mark-bg: #fff3d6;
+  --font-display: 'Anek Latin Variable', 'Anek Devanagari Variable', 'Mukta', sans-serif;
+  --font-body: 'Mukta', 'Noto Sans Devanagari', system-ui, sans-serif;
+
+  /* The shared theme's names, pointed at the palette above. */
+  --bg: var(--paper);
+  --card: var(--sheet);
+  --line: var(--rule);
+  --muted: var(--ink-3);
+  --brand: var(--mark);
+  --brand-ink: var(--ink);
+  --primary: var(--ground);
+  --primary-hover: var(--ground-hover);
+  --ok: var(--ground);
+  --ok-bg: #e3eaf8;
+  --warn: var(--mark-text);
+  --warn-bg: var(--mark-bg);
+  --bad: var(--stamp-text);
+  --bad-bg: var(--stamp-bg);
+  --info-bg: #e3eaf8;
+  --radius: 4px;
+  --radius-sm: 3px;
+  --shadow: 0 1px 2px rgba(16, 27, 61, 0.06);
+  --focus: 0 0 0 3px var(--sheet), 0 0 0 5px var(--ground);
+  --font: var(--font-body);
+}
+
+html { scrollbar-color: var(--crease) var(--paper); }
+body { font-size: 15.5px; line-height: 1.5; caret-color: var(--ground); }
+::selection { background: var(--ground); color: var(--ground-ink); }
+:focus-visible { outline: 2px solid var(--ground); outline-offset: 2px; }
+h1, h2, h3, h4 { font-family: var(--font-display); font-weight: 650; letter-spacing: -0.005em; }
+h2 { font-size: 1.3rem; margin-bottom: 14px; }
+h3 { font-size: 1.08rem; }
+a { text-underline-offset: 3px; }
+p, li { max-width: 78ch; }
+
+/* Top bar: cobalt, edge to edge, content kept on the page column. */
+main > header {
+  background: var(--ground);
+  color: var(--ground-ink);
+  border: 0;
+  box-shadow: 0 0 0 100vmax var(--ground);
+  clip-path: inset(0 -100vmax);
+  padding-block: 10px;
+}
+main > header h1 { color: var(--ground-ink); font-size: 1.35rem; font-weight: 700; letter-spacing: 0; }
+/* The Traqbus postage stamp: a bus in ink on paper with a perforated edge. */
+main > header h1::before {
+  width: 30px; height: 30px; border-radius: 1px;
+  background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23101b3d' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='14' rx='2'/%3E%3Cpath d='M4 10h16M8 21v-4M16 21v-4'/%3E%3Ccircle cx='8' cy='14' r='.5'/%3E%3Ccircle cx='16' cy='14' r='.5'/%3E%3C/svg%3E") center / 18px no-repeat;
+  outline: 2px dotted var(--paper);
+  outline-offset: 2px;
+}
+main > header label { flex-direction: row; align-items: center; gap: 8px; color: var(--ground-ink-2); font-weight: 600; font-size: 0.9rem; display: flex; }
+main > header select { background: var(--ground-hover); color: var(--ground-ink); border-color: var(--ground-ink-2); min-height: 38px; }
+main > header :focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; box-shadow: none; }
+
+/* Panels: white sheets on the paper, hairline edged, no float. */
+main > section, main > details, main > form, .panel > section, .panel > details, .card {
+  border-color: var(--rule);
+  box-shadow: var(--shadow);
+}
+
+/* Tabs: a ruled strip on the paper; the open tab is cobalt. */
+.tabs {
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  gap: 2px;
+  border-bottom: 2px solid var(--ground);
+  margin-bottom: 18px;
+}
+.tabs button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.tabs button:hover:not(:disabled) { background: var(--paper-2); color: var(--ink); }
+.tabs button[aria-selected='true'], .tabs button[aria-selected='true']:hover:not(:disabled) {
+  background: var(--ground); color: var(--ground-ink); box-shadow: none;
+}
+.tabs button:focus-visible { outline: 2px solid var(--ground); outline-offset: -5px; box-shadow: inset 0 0 0 4px var(--sheet); }
+.tabs button[aria-selected='true']:focus-visible { outline-color: var(--mark); box-shadow: none; }
+
+/* Controls. */
+input:not([type='checkbox']):not([type='radio']):not([type='file']), select, textarea {
+  min-height: 40px;
+  padding-block: 6px;
+  border-color: var(--crease);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+  font-variant-numeric: tabular-nums;
+}
+input:hover, select:hover, textarea:hover { border-color: var(--ink-2); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--ground); box-shadow: 0 0 0 2px var(--ground); outline: none; }
+form > label, fieldset > label, .field { color: var(--ink-2); font-size: 0.84rem; letter-spacing: 0.01em; }
+fieldset { border-color: var(--rule); }
+
+button {
+  min-height: 40px;
+  border-color: var(--crease);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 0.92rem;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+button:hover:not(:disabled) { background: var(--paper); border-color: var(--ink-2); }
+button:active:not(:disabled) { transform: none; background: var(--paper-2); }
+button:focus-visible { outline: none; box-shadow: var(--focus); }
+button:disabled { opacity: 1; color: var(--ink-3); background: var(--paper); border-color: var(--rule); }
+button[type='submit'], button.primary { background: var(--ground); border-color: var(--ground); color: var(--ground-ink); }
+button[type='submit']:disabled, button.primary:disabled { background: #8597c4; border-color: #8597c4; color: var(--sheet); }
+button.danger { background: var(--stamp-text); border-color: var(--stamp-text); }
+button[aria-pressed='true'], button[aria-current='true'] { background: var(--ground); border-color: var(--ground); color: var(--ground-ink); }
+h2 > button { min-height: 36px; }
+td button { min-height: 34px; padding: 4px 10px; font-size: 0.86rem; }
+h2 > label { flex-direction: row; align-items: center; gap: 6px; font-family: var(--font-body); font-size: 0.84rem; font-weight: 600; color: var(--ink-2); display: inline-flex; }
+h2 > label input { min-height: 36px !important; }
+
+/* Messages. */
+[role='alert']:not(:empty) { background: var(--stamp-bg); border-color: var(--stamp); color: var(--stamp-text); font-weight: 600; }
+
+/* Tables: dense, aligned, tabular figures, rules not boxes. */
+table { font-size: 0.92rem; font-variant-numeric: tabular-nums; }
+caption { color: var(--ink-3); }
+th, td { padding: 8px 10px; border-bottom-color: var(--rule); vertical-align: middle; }
+th { background: var(--paper); color: var(--ink-2); font-size: 0.74rem; letter-spacing: 0.06em; border-bottom: 1.5px solid var(--crease); }
+tbody tr:hover { background: #f6f8fc; }
+td.reg, .reg { font-family: var(--font-display); font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; }
+td.num { white-space: nowrap; font-weight: 600; }
+code, kbd { background: var(--paper); }
+details > summary { color: var(--ink-2); }
+.muted, small { color: var(--ink-3); }
+.empty { color: var(--ink-3); }
+
+/* State chips, postmark style: a small ring before a text label that is always there.
+   live: solid ring with a centre dot. waiting: dotted ring. delayed: broken ring. stale or done:
+   faded. The ring is drawn with a conic gradient cut by a radial mask. */
+.badge {
+  --ring: conic-gradient(currentColor 0 360deg);
+  gap: 7px;
+  padding: 2px 10px 2px 7px;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  background: var(--sheet);
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.badge::before {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--ring);
+  -webkit-mask: radial-gradient(circle, transparent 3.2px, #000 3.7px);
+  mask: radial-gradient(circle, transparent 3.2px, #000 3.7px);
+}
+.badge.ok { color: var(--ground); background: var(--ok-bg); }
+.badge.ok::before { -webkit-mask: radial-gradient(circle, #000 1.6px, transparent 2px 3.2px, #000 3.7px); mask: radial-gradient(circle, #000 1.6px, transparent 2px 3.2px, #000 3.7px); }
+.badge.info { color: var(--ink-2); background: var(--sheet); --ring: repeating-conic-gradient(currentColor 0 18deg, transparent 18deg 45deg); }
+.badge:not(.ok):not(.info):not(.bad):not(.warn):not(.lost):not(.delayed) { color: var(--ink-3); background: var(--paper); border-style: dashed; }
+.badge:not(.ok):not(.info):not(.bad):not(.warn):not(.lost):not(.delayed)::before { opacity: 0.5; }
+.badge.bad { color: var(--stamp-text); background: var(--paper); --ring: linear-gradient(currentColor, currentColor); }
+.badge.bad::before { -webkit-mask: none; mask: none; height: 2px; border-radius: 1px; }
+.badge.warn { color: var(--mark-text); background: var(--mark-bg); border-color: var(--mark); --ring: repeating-conic-gradient(currentColor 0 70deg, transparent 70deg 90deg); }
+/* Bus location not updating: the loudest chip on the board, solid vermilion, broken ring. */
+.badge.lost {
+  color: #fff; background: var(--stamp-text); border-color: var(--stamp-text);
+  --ring: repeating-conic-gradient(currentColor 0 70deg, transparent 70deg 90deg);
+  font-size: 0.84rem;
+}
+tbody tr:has(.badge.lost) { background: var(--stamp-bg); }
+/* An active trip whose location stopped: not live, so its status ring is broken, in vermilion. */
+.badge.delayed { color: var(--stamp-text); background: var(--sheet); border-color: var(--stamp); --ring: repeating-conic-gradient(currentColor 0 70deg, transparent 70deg 90deg); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.chips:empty { display: none; }
+
+/* Panic: a full vermilion frame, above everything else. */
+.panic-alert { border: 3px solid var(--stamp); background: var(--stamp-bg); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 12px; color: var(--ink); }
+.panic-alert[role='alert']:not(:empty) { font-weight: 400; color: var(--ink); background: var(--stamp-bg); border: 3px solid var(--stamp); padding: 16px 18px; }
+/* The panic region sits straight on the paper, not inside another panel. */
+main > section:has(> .panic-alert) { background: none; border: 0; box-shadow: none; padding: 0; }
+.panic-alert h2 { color: var(--stamp-text); font-size: 1.5rem; font-weight: 750; margin-top: 0; }
+.panic-alert button:not(:disabled) { border-color: var(--stamp-text); }
+
+input:not([type='checkbox']):not([type='radio']):not([type='file']), select { height: 40px; }
+h2 > label input { height: 36px; }
+
+/* Today board on a phone: each trip becomes a block so the state chips and flags stay in view. */
+@media (max-width: 720px) {
+  #panel-today table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #panel-today table, #panel-today tbody, #panel-today caption { display: block; }
+  #panel-today tbody > tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 4px; border-bottom: 1px solid var(--rule); }
+  #panel-today tbody > tr > td { display: block; border: 0; padding: 0; }
+  #panel-today tbody > tr > td:nth-child(2) { flex: 1 1 60%; font-weight: 600; }
+  #panel-today tbody > tr > td:last-child { flex-basis: 100%; }
+  #panel-today tbody > tr > td[colspan] { flex-basis: 100%; }
+}
+
+/* Touch widths: 44px targets. */
+@media (max-width: 720px), (pointer: coarse) {
+  button, td button, h2 > button, input:not([type='checkbox']):not([type='radio']):not([type='file']), select, h2 > label input { min-height: 44px !important; height: auto; }
+  input[type='checkbox'], input[type='radio'] { width: 22px; height: 22px; }
+  main > header h1 { font-size: 1.15rem; }
+}
+
+/* A tracker gone silent on a running trip: same vermilion weight as the board's lost-signal chip. */
+.flag[role='alert']:not(:empty) { border: 2px solid var(--stamp); background: var(--stamp-bg); color: var(--stamp-text); font-weight: 700; padding: 10px 12px; margin: 8px 0; border-radius: var(--radius); }
+
+/* Compliance: long document names wrap so the whole grid fits more often. */
+#panel-compliance th { white-space: normal; min-width: 6.5em; }

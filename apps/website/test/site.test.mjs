@@ -16,9 +16,10 @@ test('every section and the primary call to action are present, in both language
     for (const id of ['product', 'story', 'safety', 'hardware', 'compliance', 'status', 'open', 'faq', 'demo']) assert.match(html, new RegExp(`id="${id}"`));
   }
   assert.match(en.text, /Every school bus, live\./);
-  assert.match(en.text, /Book a demo/);
+  // The demo action says what is true: booking once a contact is configured, otherwise "soon".
+  assert.match(en.text, /Book a demo|Demo requests open soon/);
   assert.match(hi.text, /हर स्कूल बस, लाइव।/);
-  assert.match(hi.text, /डेमो बुक करें/);
+  assert.match(hi.text, /डेमो बुक करें|डेमो के अनुरोध जल्द खुलेंगे/);
 });
 
 test('no unverified or invented claims ship', () => {
@@ -29,8 +30,10 @@ test('no unverified or invented claims ship', () => {
     assert.doesNotMatch(html, /@traqbus\.|lorem ipsum/i, 'no made-up contact addresses');
     assert.doesNotMatch(text, /[—–]/, 'plain copy: no dashes');
   }
-  // The panic flow is not built yet: the page must say so wherever it is mentioned.
-  assert.match(en.text, /panic button is pressed\?\s*We are building this now/);
+  // Not live anywhere yet, and panic is untried on real units: the page must say so.
+  assert.match(en.text, /Once the office acknowledges it[\s\S]*built but not yet tried on real panic units/);
+  assert.match(en.text, /not running at a school yet/);
+  assert.match(hi.text, /अभी किसी स्कूल में नहीं चल रहा/);
 });
 
 test('accessibility basics', () => {

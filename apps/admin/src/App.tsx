@@ -225,7 +225,7 @@ export function App() {
   }
 
   return (
-    <main style={{ maxWidth: 960 }}>
+    <main style={{ maxWidth: 1200 }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <h1>{t('app.title')}</h1>
         <LangPicker />
@@ -240,7 +240,7 @@ export function App() {
         ))}
       </nav>
       {import.meta.env.DEV && (
-        <section aria-label={t('dev.region')} style={{ background: '#f3f4f6', padding: 12, borderRadius: 8, marginBottom: 20 }}>
+        <section aria-label={t('dev.region')} style={{ background: 'var(--paper)', padding: 12, borderRadius: 8, marginBottom: 20 }}>
           <strong>{t('dev.title')}</strong>{' '}
           <label>{t('dev.school')} <input value={identity.school} onChange={e => setIdentity({ ...identity, school: e.target.value })} /></label>{' '}
           <label>{t('dev.user')} <input value={identity.user} onChange={e => setIdentity({ ...identity, user: e.target.value })} /></label>{' '}
@@ -296,7 +296,7 @@ export function App() {
           )}{' '}
           <button type="submit" disabled={publishing || (source === 'device' && !vehicleId)}>{t(publishing ? 'publish.busy' : 'publish.submit')}</button>
         </form>
-        <p role="status" style={{ color: '#065f46', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
+        <p role="status" style={{ color: 'var(--ok)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, message)}</p>
       </section>
 
       <section aria-label={t('board.region')}>
@@ -316,7 +316,7 @@ export function App() {
           </div>
         )}
         <p role="status" className="muted" style={{ margin: '4px 0' }}>{repeatNote.map(m => show(t, m)).join(' ')}</p>
-        <p role="alert" style={{ color: '#b91c1c', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
+        <p role="alert" style={{ color: 'var(--bad)', minHeight: '1.25em', margin: '8px 0' }}>{show(t, error)}</p>
         {trips && trips.length === 0 && <p>{t('board.empty')}</p>}
         {trips && trips.length > 0 && (
           <table aria-labelledby="board-heading">
@@ -326,11 +326,11 @@ export function App() {
               {trips.map(trip => { const label = trip.routeName ?? trip.tripId.slice(0, 8); const open = attendanceFor === trip.tripId; return (
                 <Fragment key={trip.tripId}>
                 <tr>
-                  <td>{trip.plannedStart ?? '-'}</td>
+                  <td className="num">{trip.plannedStart ?? '-'}</td>
                   <td>{trip.routeName ? <>{trip.routeName} <small className="muted">{trip.tripId.slice(0, 8)}</small></> : trip.tripId.slice(0, 8)}</td>
                   <td>{trip.crewName ?? '-'}</td>
-                  <td>{trip.vehicleRegistration ?? t('board.phone')}</td>
-                  <td><span className={'badge ' + STATUS_TONE[trip.status]}>{t(STATUS_LABEL[trip.status])}</span></td>
+                  <td className={trip.vehicleRegistration ? 'reg' : undefined}>{trip.vehicleRegistration ?? t('board.phone')}</td>
+                  <td><span className={'badge ' + (trip.signalLost && trip.status === 'active' ? 'delayed' : STATUS_TONE[trip.status])}>{t(STATUS_LABEL[trip.status])}</span></td>
                   <td>{trip.studentCount ?? trip.studentIds.length}{' '}
                     <button type="button" aria-expanded={open} aria-controls={open ? 'attendance-' + trip.tripId : undefined} aria-label={t(open ? 'attendance.hideFor' : 'attendance.showFor', { trip: label })}
                       onClick={() => setAttendanceFor(open ? null : trip.tripId)}>{t(open ? 'attendance.hide' : 'attendance.show')}</button></td>
@@ -345,7 +345,7 @@ export function App() {
       </section>
 
       </div>
-      {rosterNote && <p role="status" style={{ color: '#92400e' }}>{show(t, rosterNote)}</p>}
+      {rosterNote && <p role="status" style={{ color: 'var(--warn)' }}>{show(t, rosterNote)}</p>}
       <div role="tabpanel" id="panel-buses" aria-labelledby="tab-buses" className="panel" hidden={tab !== 'buses'}>
       <FleetPanel identity={identity} onVehicles={list => {
         setVehicles(list);

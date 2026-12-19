@@ -13,8 +13,6 @@ const REASON_CODES: ReasonCode[] = ['weather', 'breakdown', 'school_closed', 'ot
 export const DELAY_CHOICES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 type Mode = null | 'cancel' | 'confirm' | 'delay' | 'change' | 'end' | 'endConfirm';
 
-const badge = (background: string, color: string) => ({ display: 'inline-block', padding: '1px 8px', borderRadius: 999, fontSize: 13, background, color, marginRight: 6 });
-
 export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   identity: Identity; trip: TripRow; crew: CrewMember[]; serviceDate: string; onChanged: () => void;
 }) {
@@ -99,9 +97,11 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   });
   return (
     <div>
-      {trip.status === 'cancelled' && <span style={badge('#fee2e2', '#991b1b')} title={trip.cancelReason ?? undefined}>{t('actions.badge.cancelled')}</span>}
-      {trip.signalLost && trip.status === 'active' && <span style={badge('#fee2e2', '#991b1b')}>{t('actions.badge.signalLost')}</span>}
-      {trip.delay && running && <span style={badge('#fef3c7', '#92400e')} title={trip.delay.note ?? undefined}>{t('actions.badge.late', { n: trip.delay.minutes })}</span>}
+      <div className="chips">
+        {trip.status === 'cancelled' && <span className="badge bad" title={trip.cancelReason ?? undefined}>{t('actions.badge.cancelled')}</span>}
+        {trip.signalLost && trip.status === 'active' && <span className="badge lost">{t('actions.badge.signalLost')}</span>}
+        {trip.delay && running && <span className="badge warn" title={trip.delay.note ?? undefined}>{t('actions.badge.late', { n: trip.delay.minutes })}</span>}
+      </div>
       {running && mode === null && (
         <span>
           {scheduled && <button type="button" onClick={() => open('cancel')}>{t('actions.cancel')}</button>}{' '}
@@ -177,8 +177,8 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
           <button type="button" onClick={() => setMode(null)} disabled={busy}>{t('actions.back')}</button>
         </form>
       )}
-      {note && <p role="status" style={{ margin: '4px 0', color: '#065f46' }}>{show(t, note)}</p>}
-      {error && <p role="alert" style={{ margin: '4px 0', color: '#b91c1c' }}>{show(t, error)}</p>}
+      {note && <p role="status" style={{ margin: '4px 0', color: 'var(--ok)' }}>{show(t, note)}</p>}
+      {error && <p role="alert" style={{ margin: '4px 0', color: 'var(--bad)' }}>{show(t, error)}</p>}
     </div>
   );
 }
