@@ -61,6 +61,7 @@ export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
     const run = async () => {
       const { gsap } = await import('gsap');
       if (!alive) return;
+      gsap.set(stamps, { opacity: 0 });
       const state = { t: 0, fill: 0 };
       const stampIn = (s: SVGElement) => gsap.timeline()
         .fromTo(s, { opacity: 0, scale: 1.9 }, { opacity: 1, scale: 0.94, duration: 0.16, ease: 'power3.in', immediateRender: false })

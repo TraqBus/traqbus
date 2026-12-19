@@ -31,7 +31,7 @@ test('no unverified or invented claims ship', () => {
     assert.doesNotMatch(text, /[—–]/, 'plain copy: no dashes');
   }
   // Not live anywhere yet, and panic is untried on real units: the page must say so.
-  assert.match(en.text, /built but not yet tried on real panic units/);
+  assert.match(en.text, /Once the office acknowledges it[\s\S]*built but not yet tried on real panic units/);
   assert.match(en.text, /not running at a school yet/);
   assert.match(hi.text, /अभी किसी स्कूल में नहीं चल रहा/);
 });
