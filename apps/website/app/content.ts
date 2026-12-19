@@ -67,8 +67,8 @@ const en = {
     eyebrow: 'Safety and privacy by design',
     title: 'Small rules that prevent big mistakes.',
     items: [
-      { title: 'Undo before it matters', body: 'Boarding alerts wait 60 seconds. If the crew tapped the wrong child, the undo cancels the alert. A parent who has the app open sees the mark, and the undo, right away.' },
-      { title: 'A check before the trip ends', body: 'Before a trip ends, the crew sees who is still marked on the bus. A swapped card at drop-off can show up here.' },
+      { title: 'Undo before it matters', body: 'Boarding alerts wait 60 seconds. If the crew tapped the wrong child, the undo cancels the alert. A parent who has the app open sees the mark, and the undo, within seconds.' },
+      { title: 'A check before the trip ends', body: 'When the crew ends a trip, the app first shows who is still marked on the bus. A swapped card at drop-off can show up here.' },
       { title: 'Cards that only work on their bus', body: 'A QR card marks a child only on a trip that child is on. The attendant sees the child\'s name and class when a scan is accepted.' },
       { title: 'Alerts without personal details', body: 'Notifications never contain a child\'s name or a map position, only lines like "Bus is about 10 min from Park Gate". The app shows the rest only after sign-in.' },
       { title: 'Only the right parents', body: 'A parent sees only the children the school linked to them, and only during that child\'s trip.' },
@@ -214,8 +214,8 @@ const hi: Content = {
     eyebrow: 'शुरू से सुरक्षा और निजता',
     title: 'छोटे नियम, जो बड़ी गलतियाँ रोकते हैं।',
     items: [
-      { title: 'असर से पहले सुधार', body: 'बस में चढ़ने के अलर्ट 60 सेकंड रुकते हैं। अगर क्रू ने गलत बच्चे पर टैप किया, तो वापस लेने से अलर्ट रद्द हो जाता है। जिनका ऐप खुला है, उन्हें निशान और उसका हटना तुरंत दिखता है।' },
-      { title: 'यात्रा खत्म होने से पहले जाँच', body: 'यात्रा खत्म होने से पहले क्रू देखता है कि कौन अभी भी बस में दर्ज है। उतरते समय बदला हुआ कार्ड यहाँ पकड़ में आ सकता है।' },
+      { title: 'असर से पहले सुधार', body: 'बस में चढ़ने के अलर्ट 60 सेकंड रुकते हैं। अगर क्रू ने गलत बच्चे पर टैप किया, तो वापस लेने से अलर्ट रद्द हो जाता है। जिनका ऐप खुला है, उन्हें निशान और उसका हटना कुछ सेकंड में दिखता है।' },
+      { title: 'यात्रा खत्म होने से पहले जाँच', body: 'जब क्रू यात्रा खत्म करता है, तो ऐप पहले दिखाता है कि कौन अभी भी बस में दर्ज है। उतरते समय बदला हुआ कार्ड यहाँ पकड़ में आ सकता है।' },
       { title: 'कार्ड सिर्फ़ अपनी बस पर चलते हैं', body: 'QR कार्ड से निशान सिर्फ़ उसी यात्रा में लगता है जिसमें वह बच्चा है। स्कैन सही होने पर अटेंडेंट बच्चे का नाम और कक्षा देखते हैं।' },
       { title: 'अलर्ट में निजी जानकारी नहीं', body: 'सूचनाओं में कभी बच्चे का नाम या नक्शे पर बस की जगह नहीं होती, सिर्फ़ "बस पार्क गेट से करीब 10 मिनट दूर है" जैसी बात होती है। बाकी जानकारी ऐप साइन इन के बाद ही दिखाता है।' },
       { title: 'सिर्फ़ सही माता-पिता', body: 'माता-पिता सिर्फ़ उन्हीं बच्चों को देखते हैं जिन्हें स्कूल ने उनसे जोड़ा है, और सिर्फ़ उस बच्चे की यात्रा के दौरान।' },
