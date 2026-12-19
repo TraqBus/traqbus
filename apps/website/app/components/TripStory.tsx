@@ -71,7 +71,7 @@ export function TripStory({ story, phone }: { story: Story; phone: Phone }) {
           )}
           <div className="phone-sheet" aria-hidden="true">
             <div className="phone-handle" />
-            <div className="phone-row"><Postmark ring={s.status} mid={s.time} ink={s.tone as Ink} waves={false} className="still phone-stamp" /><p className={`phone-status ${s.tone}`}>{s.status}</p></div>
+            <div className="phone-row"><Postmark ring={s.status} mid={s.time} ink={s.tone as Ink} waves={false} className="still phone-stamp" /><p className={`phone-status ink-${s.tone}`}>{s.status}</p></div>
             <p className="phone-note">{s.line}</p>
           </div>
         </figure>

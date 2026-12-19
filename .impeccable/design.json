@@ -298,7 +298,7 @@
       "kind": "custom",
       "description": "Freshness stamp; ink states live (solid), warn (broken ring), idle (faded), wait (dotted).",
       "html": "<div class=\"ds-row\"><svg class=\"ds-pm ds-live\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">LIVE</text></svg><svg class=\"ds-pm ds-warn\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">DELAYED</text></svg><svg class=\"ds-pm ds-idle\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">DONE</text></svg><svg class=\"ds-pm ds-wait\" viewBox=\"0 0 120 120\"><circle class=\"o\" cx=\"60\" cy=\"60\" r=\"54\"/><circle class=\"i\" cx=\"60\" cy=\"60\" r=\"34\"/><text x=\"60\" y=\"66\" text-anchor=\"middle\">WAITING</text></svg></div>",
-      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-row{display:flex;gap:16px}.ds-pm{width:110px}.ds-pm circle{fill:none;stroke:var(--stamp)}.ds-pm .o{stroke-width:4}.ds-pm .i{stroke-width:2}.ds-pm text{fill:var(--stamp);font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:13px;letter-spacing:.08em}.ds-warn .o{stroke-dasharray:26 10}.ds-warn .i{stroke-dasharray:9 6}.ds-idle{opacity:.78}.ds-wait{opacity:.62}.ds-wait circle{stroke-dasharray:1 6;stroke-linecap:round;stroke-width:2.4}"
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-row{display:flex;gap:16px}.ds-pm{width:110px}.ds-pm{--state:var(--ground)}.ds-warn{--state:#7a4300}.ds-idle{--state:var(--ink-2)}.ds-wait{--state:#4a5a80}.ds-pm circle{fill:none;stroke:var(--state)}.ds-pm .o{stroke-width:4}.ds-pm .i{stroke-width:2}.ds-pm text{fill:var(--state);font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:13px;letter-spacing:.08em}.ds-warn .o{stroke-dasharray:26 10;fill:#fff3d6}.ds-warn .i{stroke-dasharray:9 6}.ds-idle{opacity:.78}.ds-wait circle{stroke-dasharray:1 6;stroke-linecap:round;stroke-width:2.4}"
     },
     {
       "name": "Bus card",
@@ -306,7 +306,7 @@
       "refersTo": "buscard",
       "description": "Rebuilt app card: bus, state word, age.",
       "html": "<div class=\"ds-buscard\"><div class=\"ds-head\"><span class=\"ds-bus\">Bus 7</span><span class=\"ds-route\">Park Gate route</span></div><strong>Live</strong><span class=\"ds-age\">Updated 4s ago</span></div>",
-      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-buscard{width:300px;padding:16px 18px 18px;background:var(--card);border:1.5px solid var(--ink);color:var(--ink);box-shadow:0 18px 30px -18px rgba(16,27,61,.6);display:flex;flex-direction:column}.ds-head{display:flex;align-items:baseline;gap:10px;font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;}.ds-bus{font-size:1.5rem}.ds-route{font-size:.9rem;color:var(--ink-2)}.ds-buscard strong{font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:1.3rem;color:var(--stamp-text);margin-top:8px}.ds-age{font-weight:700}"
+      "css": ":host{--ground:#1d3f94;--ground-ink:#f2f5fb;--paper:#eef2f9;--card:#fff;--ink:#101b3d;--ink-2:#2a3a63;--crease:#9db0d6;--stamp:#e0402f;--stamp-text:#b8301f;--mark:#ffb000;--ease:cubic-bezier(0.16,1,0.3,1);font-family:Mukta,'Noto Sans Devanagari',sans-serif} .ds-buscard{width:300px;padding:16px 18px 18px;background:var(--card);border:1.5px solid var(--ink);color:var(--ink);box-shadow:0 18px 30px -18px rgba(16,27,61,.6);display:flex;flex-direction:column}.ds-head{display:flex;align-items:baseline;gap:10px;font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;}.ds-bus{font-size:1.5rem}.ds-route{font-size:.9rem;color:var(--ink-2)}.ds-buscard strong{font-family:'Anek Latin','Anek Devanagari',sans-serif;font-weight:800;font-size:1.3rem;color:var(--ground);margin-top:8px}.ds-age{font-weight:700}"
     },
     {
       "name": "Navigation",
@@ -322,14 +322,14 @@
     "keyCharacteristics": [
       "Two grounds only: blue ground and paper bands, alternating by section.",
       "Square corners everywhere except the rebuilt phone.",
-      "Vermilion is ink for stamps and the one primary action, nothing else.",
+      "Vermilion is for the one primary action and alarms, never a trip state.",
       "Narrow, heavy Anek headlines; Mukta for reading; Kalam once, for the salutation.",
       "English and Hindi field for field; Devanagari is a first-class script."
     ],
     "rules": [
       {
         "name": "The One Job Rule",
-        "body": "Vermilion marks time and the main action; marigold marks place. If a red or yellow element is neither, it is wrong.",
+        "body": "Vermilion marks the main action and alarms; marigold marks place. If a red or yellow element is neither, it is wrong.",
         "section": "colors"
       },
       {
@@ -362,7 +362,7 @@
       "**Do** respect reduced motion: letter already open, route drawn, stamps set."
     ],
     "donts": [
-      "**Don't** use vermilion (#e0402f) for anything but postmarks and the registered-post label, or marigold (#ffb000) for anything but route, PIN and focus.",
+      "**Don't** use vermilion (#e0402f) for anything but the demo label, its stamp and alarms, or marigold (#ffb000) for anything but route and PIN.",
       "**Don't** show a live state that is not live; a stale bus fades or breaks its ring, it never keeps a solid mark.",
       "**Don't** round corners, add gradients, glows or hard offset shadows.",
       "**Don't** use Kalam outside the salutation.",

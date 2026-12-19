@@ -3,15 +3,15 @@ import { useId } from 'react';
 // The postal kit, drawn as SVG in code: date postmarks, the registered-post label, the franking
 // strip and PIN boxes. All decorative art is aria-hidden; links carry their own text.
 
-export type Ink = 'live' | 'warn' | 'wait' | 'idle';
+export type Ink = 'post' | 'live' | 'warn' | 'wait' | 'idle';
 
 // A round date postmark. Ink tells freshness: solid ring = live, broken ring = signal delayed,
-// dotted pale ring = waiting, faded half strike = completed or stale.
-export function Postmark({ ring, mid, foot, ink = 'live', waves = true, className = '' }: { ring: string; mid: string; foot?: string; ink?: Ink; waves?: boolean; className?: string }) {
+// dotted ring = waiting, faded half strike = completed or stale, post = not a state (the demo stamp).
+export function Postmark({ ring, mid, foot, ink = 'post', waves = true, className = '' }: { ring: string; mid: string; foot?: string; ink?: Ink; waves?: boolean; className?: string }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   // The ring text runs 270 degrees round the top (about 188 units), leaving the bottom for the foot.
   const size = Math.max(6.5, Math.min(13, 172 / (ring.length * 0.7)));
-  const midSize = Math.max(8, Math.min(15, 70 / (mid.length * 0.56)));
+  const midSize = Math.max(5, Math.min(15, 62 / (mid.length * 0.62)));
   return (
     <svg className={`postmark ink-${ink} ${className}`} viewBox={waves ? '0 0 230 120' : '0 0 120 120'} aria-hidden="true" data-stamp="">
       <defs>
@@ -48,7 +48,7 @@ function bars(seed: string) {
   return Array.from({ length: 34 }, (_, i) => { h = (h * 31 + seed.charCodeAt(i % seed.length)) % 997; return 1 + (h % 3); });
 }
 
-// The registered-post label: the one primary action on the page, in cancellation red.
+// The registered-post label: the one primary action on the page, in vermilion.
 export function RegLabel({ href, text, code, className = '' }: { href: string; text: string; code: string; className?: string }) {
   let x = 0;
   return (

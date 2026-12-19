@@ -10,7 +10,7 @@ web
 
 - **School buyers (primary audience of the marketing site):** owners, principals and transport heads of private schools in India (pilot states Delhi, Haryana, Odisha). They decide whether to run a pilot and book a demo.
 - **School office staff (dispatchers):** use the office app daily to publish trips, manage routes, students, buses, invites, panic alerts and compliance.
-- **Parents:** follow their child's bus on the native parent app (Android first, iOS later); a smaller section of the site points them to the app.
+- **Parents:** follow their child's bus on the native parent app (Android and iPhone); a smaller section of the site points them to the app.
 - **Crew (driver and attendant):** run trips from the native crew app.
 
 ## Product Purpose

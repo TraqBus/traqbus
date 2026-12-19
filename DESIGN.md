@@ -114,11 +114,11 @@ A cool postal palette: cobalt and pale blue paper, navy ink, with two small hot 
 - **Inland Blue** (#1d3f94): the ground. Whole sections, the nav, the page behind the letter. Type on it is Ground Ink (#f2f5fb) or Ground Ink 2 (#d4ddf0) for secondary text.
 
 ### Secondary
-- **Cancellation Vermilion** (#e0402f): postmark strokes and the registered-post label border and R block only.
-- **Vermilion Text** (#b8301f): the same red darkened for AA on paper; the label text and state words such as "Live" on the bus card.
+- **Cancellation Vermilion** (#e0402f): the registered-post label border and R block, and the demo stamp, only. Never a trip state: alarms in the office app are the one other use.
+- **Vermilion Text** (#b8301f): the same red darkened for AA on paper; the label text.
 
 ### Tertiary
-- **Marigold** (#ffb000): the route line, route stops, PIN boxes, nav hover underline and the focus ring. Never body text, never a fill behind words.
+- **Marigold** (#ffb000): the route line, route stops, PIN boxes and the nav hover underline. Never body text, never a fill behind words.
 
 ### Neutral
 - **Air-mail Paper** (#eef2f9): reading panels and paper sections, always with the faint grain texture.
@@ -167,11 +167,11 @@ Paper lifted off the blue by soft, ink-tinted drop shadows; nothing glows and no
 Square corners (0px) on every panel, card, label, PIN box and input. The one exception is the rebuilt phone (38px radius, 10px ink frame) and its sheet handle. Borders are 1.5px solid ink on app cards, 1.5px dashed crease for rules and inner letter frames, 2px vermilion on the registered-post label. Perforation rows are radial-gradient dots (1.5px on an 11px by 6px tile); the hero sheet's top edge is punched through to the blue. Small rotations (about -1deg to 6deg on slips and stamps, up to -15deg on crossing postmarks) give the hand-stamped feel.
 
 ## Components
-**Postmark (signature).** A round SVG date stamp in vermilion with ring text, a middle age line, optional foot and cancellation waves, roughened by an SVG ink filter and multiplied onto paper. Its ink states carry freshness:
-- live: solid double ring and waves.
-- warn (signal delayed): broken ring, dashed waves.
-- idle (completed or stale): faded to 0.78 opacity.
-- wait (waiting, not started): dotted pale ring at 0.62 opacity, no waves.
+**Postmark (signature).** A round SVG date stamp, in the colour of its state, with ring text, a middle age line, optional foot and cancellation waves, roughened by an SVG ink filter and multiplied onto paper. Its ink states carry freshness:
+- live: Inland Blue, solid double ring and waves.
+- warn (signal delayed): #7a4300 broken ring on #fff3d6, dashed waves.
+- idle (completed or stale): Ink 2, faded to 0.78 opacity.
+- wait (waiting, not started): #4a5a80 dotted ring, no waves.
 
 **Registered-post label (primary action).** Paper ground, 2px vermilion border, a vermilion R block with paper letter, label text in Vermilion Text, barcode bars and a small code line. Sizes small (nav), default, big (close). Hover lifts 2px and tilts -0.6deg. Used once per view for "Book a demo".
 
@@ -179,7 +179,7 @@ Square corners (0px) on every panel, card, label, PIN box and input. The one exc
 
 **PIN.** Six marigold boxes with ink border and ink digits, preceded by a small "PIN" label. Addresses each section beside its heading.
 
-**Bus card.** Card white, 1.5px ink border, Anek bus number, a state word in Vermilion Text, and its age. The app UI the product really ships, rebuilt faithfully.
+**Bus card.** Card white, 1.5px ink border, Anek bus number, a state word in its state colour, and its age. The app UI the product really ships, rebuilt faithfully.
 
 **Slip.** Card white with ink border and a framed language code, used for English and Hindi notification samples.
 
@@ -194,7 +194,7 @@ The school office app (apps/admin) is the same letter opened at a desk. It uses 
 
 It is calm. No scroll motion, no Lenis, no route that draws as you scroll, no stamps landing. State changes happen in place with at most a short fade.
 
-The postmark states are reused at small size as the freshness marker on every bus, trip and device row: live solid ring, delayed broken ring, stale faded, waiting dotted. The age text always sits beside the mark. Vermilion stays for time and for the one primary action on a screen; destructive and panic states take their own clearly worded treatment and never borrow the postmark as decoration. Marigold stays for route lines, stops and focus.
+The postmark states are reused at small size as the freshness marker on every bus, trip and device row: live solid ring, delayed broken ring, stale faded, waiting dotted. The age text always sits beside the mark. Vermilion stays for alarms and for the one primary action on a screen; destructive and panic states take their own clearly worded treatment and never borrow the postmark as decoration. Marigold stays for route lines and stops. The focus ring is Inland Blue on paper and Ground Ink on blue.
 
 ## Do's and Don'ts
 ### Do:
@@ -206,7 +206,7 @@ The postmark states are reused at small size as the freshness marker on every bu
 - **Do** respect reduced motion: letter already open, route drawn, stamps set.
 
 ### Don't:
-- **Don't** use vermilion (#e0402f) for anything but postmarks and the registered-post label, or marigold (#ffb000) for anything but route, PIN and focus.
+- **Don't** use vermilion (#e0402f) for anything but the demo label, its stamp and alarms, or marigold (#ffb000) for anything but route and PIN.
 - **Don't** show a live state that is not live; a stale bus fades or breaks its ring, it never keeps a solid mark.
 - **Don't** round corners, add gradients, glows or hard offset shadows.
 - **Don't** use Kalam outside the salutation.
