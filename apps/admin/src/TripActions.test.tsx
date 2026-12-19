@@ -43,6 +43,24 @@ describe('TripActions', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
+  it('a board refresh under an open form neither undoes a colleague nor closes a form that still applies', async () => {
+    const calls = stub(200, { tripId: 't1', status: 'scheduled', changed: true });
+    const ui = (trip: TripRow) => <LangProvider><TripActions identity={identity} trip={trip} crew={[{ userId: 'crew2', name: 'Anita' }]} serviceDate={schoolToday()} onChanged={vi.fn()} /></LangProvider>;
+    const { rerender } = render(ui(row()));
+    await userEvent.click(screen.getByRole('button', { name: 'Change bus or crew' }));
+    rerender(ui(row({ vehicleId: 'bus2' }))); // a colleague moved it to bus2
+    await userEvent.selectOptions(screen.getByLabelText('Crew'), 'crew2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save change' }));
+    expect(calls[0].body).toEqual({ crewId: 'crew2' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Report delay' }));
+    rerender(ui(row({ status: 'active' }))); // the crew started: a delay still applies
+    expect(screen.getByRole('button', { name: 'Send delay' })).toBeTruthy();
+    rerender(ui(row({ status: 'completed' })));
+    expect(screen.queryByRole('button', { name: 'Send delay' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('this form was closed');
+  });
+
   it('sends the reason parents see when one is picked', async () => {
     const calls = stub(200, { tripId: 't1', status: 'cancelled', reason: 'Rain', reasonCode: 'weather', cancelledAt: 'x' });
     show(row());

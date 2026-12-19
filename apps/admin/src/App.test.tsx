@@ -227,14 +227,52 @@ describe('Admin app', () => {
       api({ ...base, '/v1/trips?': () => ({ body: { trips } }) });
       render(<App />);
       await wait(0);
-      expect(now()).toBe('C: bus location is not updating, 2 trips have not started');
+      expect(now()).toBe('C: bus location is not updating, 2 trips should have started');
       trips = [trip({ plannedStart: '07:30', delay: { minutes: 30, note: null, reportedAt: 'x' } })];
       await wait(30_000);
       expect(now()).toBe('Next trip starts at 08:00');
+      at('2026-12-19T08:02:00');
+      await wait(30_000);
+      expect(now()).toBe('A is due to start, 08:00');
       trips = [trip({ status: 'active', locationSource: 'device' })];
       await wait(30_000);
       expect(screen.getByText('Fitted tracker, so lost signal is not watched: A')).toBeTruthy();
     });
+  });
+
+  it('asks again when the day to copy from changes, so it never copies a day it did not name', async () => {
+    const calls = api({ ...base, 'POST /v1/trips/repeat': () => ({ body: { fromDate: '2026-12-14', created: 3, existing: 0, skipped: [] } }) });
+    render(<App />);
+    const from = await screen.findByLabelText('Copy from (optional)');
+    fireEvent.change(from, { target: { value: '2026-12-14' } });
+    await userEvent.click(screen.getByRole('button', { name: /^Copy trips from/ }));
+    await screen.findByText(/Copy 3 trips from/);
+    fireEvent.change(from, { target: { value: '2026-12-15' } });
+    expect(screen.queryByText(/Copy 3 trips from/)).toBeNull();
+    expect(calls.filter(c => c.method === 'POST' && (c.body as { preview?: boolean }).preview === false)).toHaveLength(0);
+  });
+
+  it('a half-typed date keeps the board and is put back on leaving the field', async () => {
+    const calls = api(base);
+    render(<App />);
+    const date = await screen.findByLabelText('Service date') as HTMLInputElement;
+    const before = date.value;
+    const loads = calls.length;
+    fireEvent.change(date, { target: { value: '' } });
+    expect(date.value).toBe(''); // not rewritten under the person typing
+    expect(calls.length).toBe(loads);
+    fireEvent.blur(date);
+    expect(date.value).toBe(before);
+  });
+
+  it('keeps the add form open across a date change once someone has used it', async () => {
+    api({ ...base, '/v1/trips?': { trips: [{ tripId: 'a', status: 'completed', studentIds: [], routeName: 'A' }] } });
+    render(<App />);
+    await screen.findByText('A');
+    await userEvent.click(screen.getByRole('button', { name: 'Add trips' }));
+    fireEvent.change(screen.getByLabelText('Service date'), { target: { value: '2027-01-05' } });
+    await screen.findByText('A');
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy();
   });
 
   it('tabs move with the arrow keys', async () => {

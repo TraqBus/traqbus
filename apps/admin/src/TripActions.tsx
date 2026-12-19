@@ -28,6 +28,9 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const [delayNote, setDelayNote] = useState('');
   const [crewId, setCrewId] = useState(trip.crewId ?? '');
   const [vehicleId, setVehicleId] = useState(trip.vehicleId ?? '');
+  // The trip as it was when the change form opened. The board refreshes underneath, and only what
+  // this person changed may be sent, or it would undo a colleague's change.
+  const [opened, setOpened] = useState(trip);
 
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   useEffect(() => {
@@ -42,6 +45,7 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   }, [mode, identity]);
   const openChange = () => {
     setVehicles(null);
+    setOpened(trip);
     setCrewId(trip.crewId ?? '');
     setVehicleId(trip.vehicleId ?? '');
     open('change');
@@ -62,9 +66,6 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
     }
   }
 
-  // The board refreshes by itself: a form for a trip that has since started or ended no longer applies.
-  useEffect(() => setMode(null), [trip.status]);
-
   const onCancel = (e: FormEvent) => { e.preventDefault(); if (reason.trim()) setMode('confirm'); };
   const confirmCancel = () => run(async () => { await cancelTrip(identity, trip.tripId, reason.trim(), reasonCode || undefined); return msg('actions.done.cancelled'); });
   const onEnd = (e: FormEvent) => { e.preventDefault(); if (endReason.trim()) setMode('endConfirm'); };
@@ -76,9 +77,9 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const onChange = (e: FormEvent) => {
     e.preventDefault();
     const change: Reassignment = {};
-    if (scheduled && crewId && crewId !== trip.crewId) change.crewId = crewId;
+    if (scheduled && crewId && crewId !== opened.crewId) change.crewId = crewId;
     const bus = vehicleId || null;
-    if (bus !== (trip.vehicleId ?? null)) {
+    if (bus !== (opened.vehicleId ?? null)) {
       change.vehicleId = bus;
       // Without a bus the trip falls back to the crew phone for location.
       if (bus === null && trip.locationSource === 'device') change.locationSource = 'phone';
@@ -94,6 +95,10 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const running = scheduled || trip.status === 'active';
   const canDelay = running && serviceDate === schoolToday();
   const canChange = scheduled || (trip.status === 'active' && trip.locationSource === 'phone');
+  // The board refreshes by itself. Close a form only when it no longer applies to the trip, and say so.
+  const applies = mode === null || (mode === 'cancel' || mode === 'confirm' ? scheduled
+    : mode === 'end' || mode === 'endConfirm' ? trip.status === 'active' : mode === 'delay' ? canDelay : canChange);
+  useEffect(() => { if (!applies && !busy) { setMode(null); setNote(msg('actions.closed')); } }, [applies, busy]);
   const clearDelay = () => run(async () => {
     await reportDelay(identity, trip.tripId, 0);
     return msg('actions.cleared');

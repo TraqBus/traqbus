@@ -35,7 +35,7 @@ Product owner's choices, 19 Dec 2026. They replace the inland letter look (stamp
 | Finished | pale #dfe5f0 | ink |
 | Waiting | none, dashed outline | ink |
 
-- On the website these colours appear only where they mean the state, plus cobalt on the closing section. Everything else is white.
+- On the website these colours appear only where they mean the state, plus cobalt on the closing section and as the bars over built, being built and next. Everything else is white.
 - In the office app cobalt also marks the top bar, the open tab and the primary action. Red (#b8301f as text) is only for panic, a lost bus and destructive actions.
 - Colour never carries a state alone: the words are always there, and marks differ in shape (filled dot, hollow dot, dash, outline).
 
@@ -49,7 +49,7 @@ Product owner's choices, 19 Dec 2026. They replace the inland letter look (stamp
 - Website: full width with one side gutter. Each section takes the shape of its content: coloured bands for states, large times for the morning, columns for who does what. No cards.
 - Office app: neutral page (#f5f6f9), white panels, up to 1440px wide. Tables stay tables on wide screens and stack on phones.
 - One primary action per view. Forms that are not the main job sit behind a button.
-- 4px spacing steps. Touch targets of 44px.
+- 4px spacing steps. Touch targets of 44px on phones and touch screens, 36px or more with a mouse.
 
 ## Motion
 Only when the state changes: the sentence, the ground and the bus on its line move together, with `cubic-bezier(0.22, 1, 0.36, 1)`. The morning plays once, can be paused, stops when a time is picked, and does not start with reduced motion. No scroll effects and no animation libraries.

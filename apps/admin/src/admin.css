@@ -130,6 +130,7 @@ html:lang(hi) .board-now .now { letter-spacing: 0; line-height: 1.3; }
 .board table { font-size: 0.9375rem; }
 .board tbody td { padding-block: 12px; }
 .board td.num { font-family: var(--font-display); font-size: 1.125rem; font-weight: 600; }
+.board .source { display: block; font: 400 0.8125rem/1.4 var(--font-body); color: var(--ink-2); }
 .board .trip-name { font-weight: 600; }
 .board tr.lost { background: var(--stamp-bg); }
 .board tr.notStarted { background: var(--mark-bg); }
@@ -264,7 +265,7 @@ input:not([type='checkbox']):not([type='radio']):not([type='file']), select { he
 }
 
 /* A tracker gone silent on a running trip: same red weight as the board's lost-signal chip. */
-.flag[role='alert']:not(:empty) { border: 2px solid var(--stamp); background: var(--stamp-bg); color: var(--stamp-text); font-weight: 700; padding: 10px 12px; margin: 8px 0; border-radius: var(--radius); }
+.flag[role='alert']:not(:empty) { border: 2px solid var(--stamp); background: var(--stamp-bg); color: var(--stamp-text); font-weight: 600; padding: 10px 12px; margin: 8px 0; border-radius: var(--radius); }
 
 /* Compliance: long document names wrap so the whole grid fits more often. */
 #panel-compliance th { white-space: normal; min-width: 6.5em; }

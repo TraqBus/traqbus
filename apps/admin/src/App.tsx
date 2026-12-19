@@ -80,6 +80,8 @@ export function App() {
   const [pendingCopy, setPendingCopy] = useState<RepeatResult | null>(null);
   const [copyFrom, setCopyFrom] = useState(''); // empty: the last school day with trips
   const [addOpen, setAddOpen] = useState<boolean | null>(null); // null: not decided until the day has loaded
+  const addInUse = useRef(false); // opened or typed in by hand, so changing the date keeps it open
+  const [dateText, setDateText] = useState(serviceDate); // what the date field holds while being typed
   const addButton = useRef<HTMLButtonElement>(null);
   const [checked, setChecked] = useState<{ date: string; time: string } | null>(null); // the school's clock at the last good read
   const [stale, setStale] = useState(false);
@@ -137,10 +139,10 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [routeId, setRouteId] = useState('');
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[] | null>(null); // null: not loaded
   const [source, setSource] = useState<'phone' | 'device'>('phone');
   const [vehicleId, setVehicleId] = useState('');
-  const tracked = vehicles.filter(hasActiveDevice);
+  const tracked = (vehicles ?? []).filter(hasActiveDevice);
   const [roster, setRoster] = useState<Student[]>([]);
   const [rosterNote, setRosterNote] = useState<Msg | null>(null);
   const [rosterVersion, setRosterVersion] = useState(0);
@@ -184,7 +186,7 @@ export function App() {
   }
 
   // The board follows the chosen date, so the office sees today without pressing Refresh.
-  useEffect(() => { setTrips(null); setChecked(null); lastOk.current = 0; setStale(false); setAddOpen(null); setError(null); setMessage(null); setRepeatNote([]); setPendingCopy(null); repeatSeq.current++; setRepeating(false); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTrips(null); setChecked(null); lastOk.current = 0; setStale(false); setAddOpen(addInUse.current ? true : null); setDateText(serviceDate); setError(null); setMessage(null); setRepeatNote([]); setPendingCopy(null); repeatSeq.current++; setRepeating(false); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Copy the last school day's trips onto the chosen date. First a preview the clerk confirms
   // (source day, count, trips already there); repeating twice copies nothing new. A reply for a
@@ -208,6 +210,7 @@ export function App() {
         setPendingCopy(null);
         setRepeatNote([msg('board.repeated', { n: r.created, date: formatDate(r.fromDate, lang) }), ...skippedNote]);
         setAddOpen(false);
+        addInUse.current = false;
         addButton.current?.focus(); // the confirm button just pressed is gone
         await loadBoard();
       }
@@ -279,16 +282,18 @@ export function App() {
     counts.lost && (counts.lost === 1 ? named('lost', 'board.now.lost') : t('board.now.lostMany', { n: counts.lost })),
     counts.late && (counts.late > 1 ? t('board.now.lateMany', { n: counts.late }) : counts.lost ? t('board.now.lateOne') : named('notStarted', 'board.now.late')),
   ].filter(Boolean).join(', ');
-  const firstStart = ordered.filter(trip => trip.status === 'scheduled').map(dueTime).filter(Boolean).sort()[0];
+  const next = ordered.find(trip => trip.status === 'scheduled' && dueTime(trip));
+  const firstStart = next && dueTime(next);
   const line = !trips?.length ? t('board.empty')
     : needs ? needs
       : counts.active ? t(counts.active === 1 ? 'board.now.active.one' : 'board.now.active', { n: counts.active })
         : counts.scheduled && serviceDate < schoolToday() ? t('board.now.past', { n: counts.scheduled })
-          : counts.scheduled ? (firstStart ? t(serviceDate > schoolToday() ? 'board.now.first' : 'board.now.next', { time: firstStart }) : t('board.now.noTime'))
+          : counts.scheduled ? (firstStart ? now && firstStart <= now ? t('board.now.due', { trip: tripLabel(next), time: firstStart }) : t(serviceDate > schoolToday() ? 'board.now.first' : 'board.now.next', { time: firstStart }) : t('board.now.noTime'))
             : t(counts.completed ? 'board.now.done' : 'board.now.cancelled');
   const readAt = checked ? (checked.date === schoolToday() ? checked.time : `${formatDate(checked.date, lang)}, ${checked.time}`) : '';
   // Lost signal is only watched on trips tracked by the crew phone alone (ADR 0017). Say which
   // running trips that leaves out, so a calm sentence is not read as covering them.
+  const busesUnknown = vehicles === null && ordered.some(trip => trip.status === 'active' && trip.locationSource !== 'device' && trip.vehicleId);
   const unwatched = ordered.filter(trip => trip.status === 'active' && (trip.locationSource === 'device' || tracked.some(v => v.id === trip.vehicleId)));
 
   return (
@@ -314,22 +319,23 @@ export function App() {
             {trips && <p className={'now' + (stale ? ' old' : counts.lost ? ' urgent' : counts.late ? ' late' : '')}>{stale ? t('board.asOf', { time: readAt, line }) : line}</p>}
             {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled }), counts.noTime && t('board.count.noTime', { n: counts.noTime })].filter(Boolean).join(', ')}</p>}
             {unwatched.length > 0 && <p className="muted">{t('board.unwatched', { trips: unwatched.map(tripLabel).join(', ') })}</p>}
+            {busesUnknown && <p className="muted">{t('board.unwatchedUnknown')}</p>}
             {checked && <p className={stale ? 'stale-note' : 'muted'}>{t(stale ? 'board.notUpdating' : 'board.checked', { time: readAt })}</p>}
             {/* Announced when what needs attention changes, not on every refresh. */}
             <p role="status" className="sr-only">{[stale && checked && t('board.notUpdating', { time: readAt }), needs].filter(Boolean).join(' ')}</p>
           </div>
           <div className="board-tools">
-            <label className="field">{t('publish.date')} <input type="date" value={serviceDate} onChange={e => { if (e.target.value) setServiceDate(e.target.value); }} required /></label>
+            <label className="field">{t('publish.date')} <input type="date" value={dateText} onChange={e => { setDateText(e.target.value); if (e.target.value >= '2000') setServiceDate(e.target.value); }} onBlur={() => setDateText(serviceDate)} required /></label>
             <button type="button" onClick={() => { setError(null); void loadBoard(); }} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>
-            <button type="button" ref={addButton} className={adding ? undefined : 'primary'} aria-expanded={adding} aria-controls="add-trips" onClick={() => setAddOpen(!adding)}>{t(adding ? 'board.addClose' : 'board.add')}</button>
+            <button type="button" ref={addButton} className={adding ? undefined : 'primary'} aria-expanded={adding} aria-controls="add-trips" onClick={() => { addInUse.current = !adding; setAddOpen(!adding); }}>{t(adding ? 'board.addClose' : 'board.add')}</button>
           </div>
         </div>
         <p role="alert">{show(t, loadError)}</p>
-        <div id="add-trips" className="add-trips" hidden={!adding}>
+        <div id="add-trips" className="add-trips" hidden={!adding} onChange={() => { addInUse.current = true; }}>
           <div className="add-copy">
             <h3>{t('board.copyTitle')}</h3>
             <p className="muted">{t('board.copyHint')}</p>
-            <label className="field">{t('board.copyFrom')} <input type="date" value={copyFrom} max={serviceDate} onChange={e => setCopyFrom(e.target.value)} /></label>
+            <label className="field">{t('board.copyFrom')} <input type="date" value={copyFrom} max={serviceDate} disabled={repeating} onChange={e => { setCopyFrom(e.target.value); setPendingCopy(null); /* the question named the old day */ }} /></label>
             <button type="button" onClick={() => onRepeat(false)} disabled={repeating || pendingCopy !== null}>{t(repeating ? 'board.repeating' : copyFrom ? 'board.repeatFrom' : 'board.repeat')}</button>
           </div>
           <div className="add-new">
@@ -396,7 +402,7 @@ export function App() {
                   <td className="num">{trip.plannedStart ?? '-'}</td>
                   <td className="trip-name" title={trip.tripId}>{label}</td>
                   <td>{trip.crewName ?? '-'}</td>
-                  <td className={trip.vehicleRegistration ? 'reg' : undefined}>{trip.vehicleRegistration ?? t('board.phone')}</td>
+                  <td className={trip.vehicleRegistration ? 'reg' : undefined}>{trip.vehicleRegistration && <>{trip.vehicleRegistration} </>}<small className="source">{t(trip.locationSource === 'device' ? 'board.tracker' : 'board.phone')}</small></td>
                   <td><span className={'badge ' + (trip.signalLost && trip.status === 'active' ? 'delayed' : STATUS_TONE[trip.status])}>{t(STATUS_LABEL[trip.status])}</span>
                     {need === 'lost' && <> <span className="badge lost">{t('actions.badge.signalLost')}</span></>}
                     {need === 'notStarted' && <> <span className="badge warn">{t('board.notStarted')}</span></>}</td>
