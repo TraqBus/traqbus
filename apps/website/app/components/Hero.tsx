@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Content } from '../content';
 import { Pin, Postmark, RegLabel, Stamp } from './Postal';
 
@@ -13,11 +13,14 @@ const LABEL: [number, number, 'middle' | 'start'][] = [[0, -24, 'middle'], [0, 3
 
 // First viewport: an opened inland letter. The address panel is visible at once; the inner panel
 // unfolds (three.js on large screens, CSS elsewhere), then the example bus runs its morning and
-// the card is postmarked Live, Signal delayed, Trip completed.
+// the card is postmarked Live, Signal delayed, Trip completed. It plays twice, then rests on Live; the
+// button pauses or replays it.
 export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
   const letter = useRef<HTMLDivElement>(null);
   const trip = useRef<SVGSVGElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  const toggle = useRef(() => {});
+  const [motion, setMotion] = useState<'none' | 'playing' | 'paused'>('none');
 
   useEffect(() => {
     const el = letter.current;
@@ -63,7 +66,14 @@ export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
         .fromTo(s, { opacity: 0, scale: 1.9 }, { opacity: 1, scale: 0.94, duration: 0.16, ease: 'power3.in', immediateRender: false })
         .to(s, { scale: 1, duration: 0.35, ease: 'back.out(3)' })
         .fromTo(cardEl, { y: 0 }, { y: 3, duration: 0.06, yoyo: true, repeat: 1, ease: 'none' }, 0.14);
-      const tl = gsap.timeline({ repeat: -1, repeatDelay: 0.8 });
+      const tl = gsap.timeline({
+        repeat: 1,
+        repeatDelay: 0.8,
+        onComplete: () => { note(0); place(0.36); fill.style.opacity = '0'; gsap.set(stamps[0], { opacity: 1 }); held = true; setMotion('paused'); },
+      });
+      let held = false;
+      let seen = false;
+      const sync = () => { if (seen && !held) tl.play(); else tl.pause(); };
       tl.call(() => { note(0); bus.classList.remove('ghost'); fill.style.strokeDashoffset = '0'; fill.style.opacity = '0'; })
         .set(state, { t: 0 })
         .to(state, { t: GAP[0], duration: 3.4, ease: 'sine.inOut', onUpdate: () => place(state.t) })
@@ -80,10 +90,16 @@ export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
         .add(stampIn(stamps[2]), 8.4)
         .to(stamps, { opacity: 0, duration: 0.5 }, 11.2);
       tl.pause();
-      const io = new IntersectionObserver(([e]) => (e.isIntersecting ? tl.play() : tl.pause()));
+      const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; sync(); });
+      toggle.current = () => {
+        held = !held;
+        setMotion(held ? 'paused' : 'playing');
+        if (!held && tl.totalProgress() === 1) { gsap.set(stamps, { opacity: 0 }); tl.restart(); }
+        sync();
+      };
       kill = () => { io.disconnect(); tl.kill(); };
 
-      const begin = () => { el.classList.add('open'); io.observe(el); };
+      const begin = () => { el.classList.add('open'); io.observe(el); setMotion('playing'); };
       // The letter is already open and readable. On wide screens with WebGL, at the top of the page,
       // three.js plays the flaps' shadows over it; nothing is ever hidden.
       const address = el.querySelector<HTMLElement>('.address')!;
@@ -138,14 +154,17 @@ export function Hero({ c, demoHref }: { c: Content; demoHref?: string }) {
             <div className="buscard" ref={card} aria-hidden="true">
               <p className="card-head"><span className="card-bus">{c.card.bus}</span><span className="card-route">{c.card.route}</span></p>
               <div className="card-notes">
-                {states.slice(0, 3).map((s, i) => <p key={s.label} className={`card-note${i === 0 ? ' on' : ''}`}><strong>{s.label}</strong><span>{s.age}</span><span>{s.note}</span></p>)}
+                {states.slice(0, 3).map((s, i) => <p key={s.label} className={`card-note ink-${s.tone}${i === 0 ? ' on' : ''}`}><strong>{s.label}</strong><span>{s.age}</span><span>{s.note}</span></p>)}
               </div>
               {states.slice(0, 3).map((s, i) => (
                 <Postmark key={s.label} ring={s.label} mid={s.age} foot={c.card.bus} ink={s.tone as 'live'} className={`card-stamp s${i}`} />
               ))}
             </div>
           </figure>
-          <p className="example">{c.card.example}</p>
+          <p className="example">
+            {c.card.example}{' '}
+            {motion !== 'none' && <button type="button" className="link-btn" onClick={() => toggle.current()}>{motion === 'playing' ? c.story.pause : c.story.play}</button>}
+          </p>
         </div>
       </div>
     </section>

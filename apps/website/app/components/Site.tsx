@@ -207,7 +207,7 @@ export function Site({ lang }: { lang: Lang }) {
                   <Pin code={PIN.demo} label={P} />
                 </div>
                 <div className="env-act">
-                  <Postmark ring={c.nav.demo} mid="Traqbus" foot={c.hero.eyebrow} className="env-stamp" />
+                  <Postmark ring={demoText} mid="Traqbus" foot={c.hero.eyebrow} className="env-stamp" />
                   {CONTACT ? <RegLabel href={demoHref} text={c.nav.demo} code="RD 110003 IN" className="big" /> : <p className="soon">{c.demo.soon}</p>}
                 </div>
               </div>

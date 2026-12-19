@@ -77,7 +77,7 @@ const en = {
   },
   parents: {
     title: 'For parents: the app comes with the school\'s invite.',
-    body: 'When your school invites you, you get the Traqbus app on Android and sign in with the phone number the school invited. You follow your own child\'s bus during the trip and nobody else\'s. An iPhone app comes later.',
+    body: 'When your school invites you, you get the Traqbus app for Android or iPhone and sign in with the phone number the school invited. You follow your own child\'s bus during the trip and nobody else\'s.',
   },
   languages: {
     eyebrow: 'English and Hindi',
@@ -115,7 +115,6 @@ const en = {
     body: 'Changes go through independent reviewers before they ship, including one whose only job is to ask whether we are solving the right problem. Big decisions are written down with their reasons and approved by our Head of Engineering.',
     practices: [
       { k: 'Reviewed', v: 'Each change is read by fresh reviewers for its area: mobile, backend, security or design, plus a first-principles check.' },
-      { k: 'Tested', v: 'Every pull request runs the unit tests, the database tests and a build of every app.' },
       { k: 'Written down', v: 'Decisions such as who hears about a panic alert, or how long a boarding alert waits, are recorded with the reasoning behind them.' },
     ],
     timelineTitle: 'Recently shipped',
@@ -225,7 +224,7 @@ const hi: Content = {
   },
   parents: {
     title: 'माता-पिता के लिए: ऐप स्कूल के निमंत्रण के साथ आता है।',
-    body: 'जब आपका स्कूल आपको निमंत्रण भेजता है, तो आप Android पर Traqbus ऐप पाते हैं और उसी फ़ोन नंबर से साइन इन करते हैं जिस पर स्कूल ने निमंत्रण भेजा। यात्रा के दौरान आप सिर्फ़ अपने बच्चे की बस देखते हैं, किसी और की नहीं। iPhone ऐप बाद में आएगा।',
+    body: 'जब आपका स्कूल आपको निमंत्रण भेजता है, तो आपको Android या iPhone के लिए Traqbus ऐप मिलता है और आप उसी फ़ोन नंबर से साइन इन करते हैं जिस पर स्कूल ने निमंत्रण भेजा। यात्रा के दौरान आप सिर्फ़ अपने बच्चे की बस देखते हैं, किसी और की नहीं।',
   },
   languages: {
     eyebrow: 'हिन्दी और अंग्रेज़ी',
@@ -263,7 +262,6 @@ const hi: Content = {
     body: 'बदलाव जारी होने से पहले स्वतंत्र समीक्षकों से गुज़रते हैं, जिनमें एक का काम सिर्फ़ यह पूछना है कि क्या हम सही समस्या हल कर रहे हैं। बड़े फ़ैसले उनके कारणों के साथ लिखे जाते हैं और हमारे इंजीनियरिंग प्रमुख उन्हें मंज़ूरी देते हैं।',
     practices: [
       { k: 'समीक्षा', v: 'हर बदलाव को उसके क्षेत्र के नए समीक्षक पढ़ते हैं: मोबाइल, बैकएंड, सुरक्षा या डिज़ाइन, और साथ में बुनियादी सवालों की जाँच।' },
-      { k: 'टेस्ट', v: 'हर पुल रिक्वेस्ट पर यूनिट टेस्ट, डेटाबेस टेस्ट और हर ऐप का बिल्ड चलता है।' },
       { k: 'लिखित', v: 'पैनिक अलर्ट किसे मिले, या चढ़ने का अलर्ट कितनी देर रुके, जैसे फ़ैसले उनके कारणों के साथ दर्ज होते हैं।' },
     ],
     timelineTitle: 'हाल में जारी',

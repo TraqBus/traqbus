@@ -1,6 +1,6 @@
 /* Traqbus: an opened inland letter. Inland blue is the ground, air-mail paper the reading panels,
-   ink navy the type, cancellation red only in postmarks and the registered-post label, marigold
-   only for PIN boxes and route marks. */
+   ink navy the type, vermilion only for the demo label and its stamp, marigold only for PIN boxes
+   and route marks. State postmarks take the same colours as the office app chips. */
 :root {
   /* Every colour and font family on the site, in one place. */
   --ground: #1d3f94;        /* inland-letter cobalt: whole regions */
@@ -11,9 +11,12 @@
   --ink: #101b3d;           /* type on paper */
   --ink-2: #2a3a63;         /* secondary type on paper */
   --crease: #9db0d6;        /* fold creases and perforation rows */
-  --stamp: #e0402f;         /* vermilion: postmarks and the registered-post label only */
-  --stamp-text: #b8301f;    /* the label and state words set in vermilion, darkened for AA on paper */
+  --stamp: #e0402f;         /* vermilion: the demo label and its stamp only */
+  --stamp-text: #b8301f;    /* the label text in vermilion, darkened for AA on paper */
   --mark: #ffb000;          /* marigold: route line and PIN boxes only */
+  --late: #7a4300;          /* signal delayed, as in the office app */
+  --late-bg: #fff3d6;
+  --focus: var(--ground-ink); /* focus ring; paper surfaces switch it to the ground blue */
   --font-display: var(--nf-display-latin), var(--nf-display-deva), "Noto Sans Devanagari", sans-serif;
   --font-body: var(--nf-body), "Noto Sans Devanagari", sans-serif;
   --font-hand: var(--nf-hand), "Noto Sans Devanagari", cursive;
@@ -37,12 +40,11 @@ body {
 ::selection { background: var(--ink); color: var(--paper); }
 a { color: inherit; }
 h1, h2, h3 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
-.sheet, .panel, .slip, .envelope, .sec.paper { color: var(--ink); }
+.sheet, .panel, .slip, .envelope, .sec.paper { color: var(--ink); --focus: var(--ground); }
 p { margin: 0; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
-:focus-visible { outline: 3px solid var(--mark); outline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 main:focus { outline: none; }
-.footer :focus-visible { outline-color: var(--paper); }
 
 .wrap { width: 100%; max-width: 1360px; margin: 0 auto; padding: 0 var(--gut); }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: clamp(16px, 2vw, 28px); }
@@ -65,20 +67,26 @@ main:focus { outline: none; }
 
 /* Postal kit */
 .postmark { display: block; overflow: visible; }
-.pm-ink { fill: none; stroke: var(--stamp); filter: url(#ink); }
+.ink-post { --state: var(--stamp); }
+.ink-live { --state: var(--ground); }
+.ink-warn { --state: var(--late); }
+.ink-idle { --state: var(--ink-2); }
+.ink-wait { --state: #4a5a80; }
+.pm-ink { fill: none; stroke: var(--state); filter: url(#ink); }
 .pm-outer { stroke-width: 4; }
 .pm-inner { stroke-width: 2; }
 .pm-bar { stroke-width: 1.6; }
 .pm-wave { stroke-width: 3; stroke-linecap: round; }
-.pm-ring, .pm-mid { fill: var(--stamp); stroke: none; font-family: var(--font-display); font-weight: 800; text-transform: uppercase; }
+.pm-ring, .pm-mid { fill: var(--state); stroke: none; font-family: var(--font-display); font-weight: 800; text-transform: uppercase; }
+/* Hindi samples on the English page use Mukta, so that page never fetches Anek Devanagari (250 KB). */
+html:lang(en) :lang(hi), html:lang(en) :lang(hi) * { font-family: var(--font-body); }
 html:lang(en) .pm-ring { letter-spacing: 0.08em; }
-.ink-warn .pm-outer { stroke-dasharray: 26 10; }
+.ink-warn .pm-outer { stroke-dasharray: 26 10; fill: var(--late-bg); }
 .ink-warn .pm-inner { stroke-dasharray: 9 6; }
 .ink-warn .pm-wave { stroke-dasharray: 16 11; }
-.ink-wait { opacity: 0.62; }
 .ink-wait .pm-outer, .ink-wait .pm-inner { stroke-dasharray: 1 6; stroke-linecap: round; stroke-width: 2.4; }
 .ink-wait .pm-wave { display: none; }
-.ink-idle { opacity: 0.78; }
+.ink-idle .pm-ink { opacity: 0.78; }
 
 .reglabel {
   display: inline-flex; align-items: stretch; text-decoration: none; color: var(--stamp-text);
@@ -178,7 +186,7 @@ html:lang(hi) .hero h1 span { background-size: 100% 1.12em; }
 .card-route { font-size: 0.9rem; color: var(--ink-2); }
 .card-notes { display: grid; margin-top: 8px; }
 .card-note { grid-area: 1 / 1; display: flex; flex-direction: column; font-size: 0.95rem; color: var(--ink-2); opacity: 0; transition: opacity 0.3s; }
-.card-note strong { font-family: var(--font-display); font-size: 1.3rem; color: var(--stamp-text); }
+.card-note strong { font-family: var(--font-display); font-size: 1.3rem; color: var(--state); }
 .card-note span:nth-child(2) { font-weight: 700; color: var(--ink); }
 .card-note.on { opacity: 1; }
 /* Stamps land on the route beside the card, crossing each other, never the card. */
@@ -239,7 +247,6 @@ html:lang(hi) .hero h1 span { background-size: 100% 1.12em; }
 .ground .body, .ground .rule p, .ground .sender p { color: var(--ground-ink-2); }
 .ground .envelope .body { color: var(--ink-2); }
 html:lang(hi) h2, html:lang(hi) h3 { line-height: 1.15; }
-.ground :focus-visible { outline-color: var(--ground-ink); }
 .head { align-items: start; margin-bottom: clamp(28px, 3.5vw, 48px); }
 .head-mark { grid-column: 1 / span 3; padding-top: 0.7rem; }
 .head-text { grid-column: 4 / span 9; display: flex; flex-direction: column; gap: 16px; }
@@ -293,7 +300,7 @@ h3 { font-weight: 800; font-stretch: 85%; font-size: 1.4rem; line-height: 1.1; l
 .phone-handle { width: 40px; height: 4px; border-radius: 2px; background: var(--crease); margin: 0 auto 8px; }
 .phone-row { display: flex; align-items: center; gap: 10px; }
 .phone-stamp { width: 70px; flex: none; rotate: -8deg; }
-.phone-status { font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; }
+.phone-status { font-family: var(--font-display); font-weight: 800; font-size: 1.15rem; color: var(--state); }
 .phone-note { margin-top: 6px; font-size: 0.9rem; color: var(--ink-2); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 860px) { .story { grid-template-columns: 1fr; } .story-phone-wrap { position: static; } }

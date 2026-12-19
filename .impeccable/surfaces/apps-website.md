@@ -13,7 +13,7 @@ Scope: apps/website (Next.js, English at / and Hindi at /hi/). Mode: Persuade. A
 
 THESIS: Traqbus owns honest time. Every update is postmarked with the minute it was sent, so a parent always knows how old what they see is. It refuses the category default: a phone mockup with a map dot that never admits it is stale.
 
-OWN-WORLD: India Post inland letter. Inland-letter blue carries whole regions as the ground; pale air-mail paper for reading panels; cancellation red only in postmarks and the primary label; ink navy for type; marigold only for the PIN and route marks. Fold creases and perforation rows are the dividers. Components are round date postmarks, rectangular registered-post labels, franking strips and address blocks. Bilingual franking type throughout.
+OWN-WORLD: India Post inland letter. Inland-letter blue carries whole regions as the ground; pale air-mail paper for reading panels; cancellation red only in the primary label and its stamp, state postmarks in their state colour; ink navy for type; marigold only for the PIN and route marks. Fold creases and perforation rows are the dividers. Components are round date postmarks, rectangular registered-post labels, franking strips and address blocks. Bilingual franking type throughout.
 
 STORY: The visitor sees a live bus card stamped with its age, learns the four honest states, the safety rules and the two languages, sees phone or tracker and the compliance record, and books a demo through the registered-post label. Parents get a short "for parents" section with the app.
 
