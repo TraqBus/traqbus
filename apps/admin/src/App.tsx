@@ -107,17 +107,22 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   // Choosing a route fills the students assigned to its stops, so the office does not type ids.
-  // Only the latest choice may fill the field; a route with no students clears it, so the
-  // previous route's list is never published on this one.
+  // The field empties first, and it is required, so the previous route's list can never be
+  // published on this one. Only the latest choice may fill it.
   const routePick = useRef(0);
+  const [routeFill, setRouteFill] = useState<'loading' | 'filled' | 'failed' | null>(null);
   async function chooseRoute(id: string) {
     setRouteId(id);
     const mine = ++routePick.current;
+    setRouteFill(id ? 'loading' : null);
     if (!id) return;
+    setStudentIds('');
     try {
       const assigned = await listAssignments(identity, id);
-      if (mine === routePick.current) setStudentIds(assigned.map(a => a.studentId).join(', '));
-    } catch { /* keep what was typed; the route's list can be fetched by choosing it again */ }
+      if (mine !== routePick.current) return;
+      setStudentIds(assigned.map(a => a.studentId).join(', '));
+      setRouteFill('filled');
+    } catch { if (mine === routePick.current) setRouteFill('failed'); }
   }
   const [crew, setCrew] = useState<CrewMember[]>([]);
   const [crewFailed, setCrewFailed] = useState(false);
@@ -205,7 +210,8 @@ export function App() {
     setRepeatNote([]);
     setError(null);
     try {
-      const r = await repeatTrips(identity, serviceDate, !confirm, copyFrom || undefined);
+      const r = await repeatTrips(identity, serviceDate, !confirm,
+        confirm ? pendingCopy?.fromDate ?? undefined : copyFrom || undefined); // confirm the day the question named
       if (mine !== repeatSeq.current) return;
       const skipped = r.skipped.filter(s => s.reason !== 'alreadyRepeated').length;
       const skippedNote = skipped ? [msg('board.repeatSkipped', { n: skipped })] : [];
@@ -330,7 +336,7 @@ export function App() {
           <div className="board-now">
             <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}</h2>
             {trips && <p className={'now' + (stale ? ' old' : counts.lost ? ' urgent' : counts.late ? ' late' : '')}>{stale ? t('board.asOf', { time: readAt, line }) : line}</p>}
-            {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled }), counts.noTime && t('board.count.noTime', { n: counts.noTime })].filter(Boolean).join(', ')}</p>}
+            {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && serviceDate >= schoolToday() && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled }), counts.noTime && t('board.count.noTime', { n: counts.noTime })].filter(Boolean).join(', ')}</p>}
             {unwatched.length > 0 && <p className="muted">{t('board.unwatched', { trips: unwatched.map(tripLabel).join(', ') })}</p>}
             {trackersUnknown && <p className="muted">{t('board.unwatchedUnknown')}</p>}
             {checked && <p className={stale ? 'stale-note' : 'muted'}>{t(stale ? 'board.notUpdating' : 'board.checked', { time: readAt })}</p>}
@@ -373,8 +379,11 @@ export function App() {
                 <label>{t('publish.crew')} <input value={crewId} onChange={e => setCrewId(e.target.value)} required aria-describedby="crew-hint" /></label>
               )}{' '}
               {crew.length === 0 && <small id="crew-hint" className="muted" style={{ flexBasis: '100%' }}>{t(crewFailed ? 'publish.crewFailed' : 'publish.crewHint')}</small>}
-              <label>{t('publish.students')} <input value={studentIds} onChange={e => { routePick.current++; setStudentIds(e.target.value); }} required aria-describedby={routeId ? 'students-from-route' : undefined} /></label>{' '}
-              {routeId && <small id="students-from-route" className="muted" style={{ flexBasis: '100%' }}>{t('publish.fromRoute')}</small>}
+              <label>{t('publish.students')} <input value={studentIds} onChange={e => { routePick.current++; setStudentIds(e.target.value); setRouteFill(f => (f === 'loading' ? null : f)); }} required aria-describedby={routeFill ? 'students-from-route' : undefined} /></label>{' '}
+              <small id="students-from-route" role="status" className={routeFill === 'failed' ? 'stale-note' : 'muted'} style={{ flexBasis: '100%' }}>
+                {routeFill && t(routeFill === 'loading' ? 'status.loading' : routeFill === 'failed' ? 'publish.routeFailed' : 'publish.fromRoute')}
+                {routeFill === 'failed' && <> <button type="button" onClick={() => void chooseRoute(routeId)}>{t('action.retry')}</button></>}
+              </small>
               <label>{t('publish.source')}{' '}
                 <select value={source} onChange={e => setSource(e.target.value as 'phone' | 'device')}>
                   <option value="phone">{t('publish.sourcePhone')}</option>

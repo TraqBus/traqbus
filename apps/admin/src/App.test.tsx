@@ -276,6 +276,36 @@ describe('Admin app', () => {
     expect(await screen.findByText(/Bus details did not load/)).toBeTruthy();
   });
 
+  it('never offers one route the students of another, while the list loads or after it fails', async () => {
+    const evening = { ...morning, id: 'r2', name: 'Evening B' };
+    let fail = true;
+    const calls = api({ ...base, '/v1/routes': { routes: [morning, evening] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'k1', stopId: 'p' }] },
+      '/v1/routes/r2/assignments': () => (fail ? { status: 500, body: {} } : { body: { assignments: [{ studentId: 'k2', stopId: 'p' }] } }) });
+    render(<App />);
+    const route = await screen.findByRole('combobox', { name: /^Route/ });
+    await screen.findByRole('option', { name: 'Evening B' });
+    const students = screen.getByLabelText('Students') as HTMLInputElement;
+    fireEvent.change(route, { target: { value: 'r1' } });
+    await waitFor(() => expect(students.value).toBe('k1'));
+    fireEvent.change(route, { target: { value: 'r2' } });
+    expect(students.value).toBe('');
+    await screen.findByText(/students did not load/);
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' })); // the empty field is required
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(students.value).toBe('k2'));
+  });
+
+  it('copies the day the question named, even when the clerk left the day to the server', async () => {
+    const calls = api({ ...base, 'POST /v1/trips/repeat': () => ({ body: { fromDate: '2026-12-18', created: 3, existing: 0, skipped: [] } }) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Copy .*trips/ }));
+    const row = (await screen.findByText(/Copy 3 trips from/)).closest('.confirm-row') as HTMLElement;
+    await userEvent.click(row.querySelector('button')!);
+    await waitFor(() => expect(calls.filter(c => c.method === 'POST').map(c => c.body)).toMatchObject([{ preview: true }, { preview: false, fromDate: '2026-12-18' }]));
+  });
+
   it('asks again when the day to copy from changes, so it never copies a day it did not name', async () => {
     const calls = api({ ...base, 'POST /v1/trips/repeat': () => ({ body: { fromDate: '2026-12-14', created: 3, existing: 0, skipped: [] } }) });
     render(<App />);
