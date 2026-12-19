@@ -6,7 +6,8 @@ import {
   ApiError, assignStudent, deleteRoute, listAssignments, listRoutes, putAssignments, putRoute, unassignStudent,
   type Identity, type Route, type StopAssignment, type Student,
 } from './api.ts';
-import { emptyDraft, move, newId, reversedCopy, toDraft, toStops, type Draft } from './routes-model.ts';
+import { BusMap } from './BusMap.tsx';
+import { emptyDraft, move, newId, parseLocation, reversedCopy, toDraft, toStops, type Draft } from './routes-model.ts';
 import { studentName } from '../../../packages/api-client/src/index.ts';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, serverReason, show, type Msg } from './messages.ts';
@@ -24,6 +25,7 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [focusStop, setFocusStop] = useState<string | null>(null);
+  const [placing, setPlacing] = useState<string | null>(null); // the stop the next map click places
   const [message, setMessage] = useState<Msg | null>(null);
   const [error, setError] = useState<Msg | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -139,6 +141,16 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
   const edit = (patch: Partial<Draft>) => { if (draft) { setDraft({ ...draft, ...patch }); setDirty(true); } };
   const editStop = (i: number, patch: Partial<Draft['stops'][number]>) =>
     draft && edit({ stops: draft.stops.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const pins = useMemo(() => (draft?.stops ?? []).flatMap((s, i) => {
+    const at = parseLocation(s.location);
+    return at ? [{ id: s.id, ...at, label: String(i + 1), tone: s.id === placing ? 'picked' as const : 'stop' as const }] : [];
+  }), [draft?.stops, placing]);
+  const place = (id: string | null, at: { lat: number; lng: number }) => {
+    const i = draft?.stops.findIndex(s => s.id === id) ?? -1;
+    if (i < 0) return;
+    editStop(i, { location: `${at.lat}, ${at.lng}` });
+    setPlacing(null);
+  };
   const remaining = draft?.stops.filter(s => s.name.trim()) ?? [];
   const removedStops = [...new Set((stranded ?? []).map(s => s.stopId))];
   const savedRoute = draft ? routes?.find(r => r.id === draft.id) : undefined;
@@ -156,7 +168,7 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
           {routes.map(r => (
             <li key={r.id}>
               <div className="row-main"><strong>{r.name}</strong> <span className="muted">{t('routes.stopCount', { n: r.stops.length })}</span>
-                <ol className="stop-line" aria-label={t('routes.stopsInOrder')}>{r.stops.map(stop => <li key={stop.id}>{stop.name}</li>)}</ol></div>
+                <ol className="stop-line" aria-label={t('routes.stopsInOrder')}>{r.stops.map(stop => <li key={stop.id}>{stop.name}{stop.time && <> {stop.time}</>}</li>)}</ol></div>
               <button type="button" onClick={() => open(toDraft(r))} aria-label={t('routes.editLabel', { name: r.name })}>{t('action.edit')}</button>{' '}
               <button type="button" onClick={() => void copyReturn(r)} disabled={busy} aria-label={t('routes.copyLabel', { name: r.name })}>{t('routes.copy')}</button>{' '}
               <button type="button" onClick={() => void remove(r)} disabled={busy} aria-label={t('routes.deleteLabel', { name: r.name })}>{t('action.delete')}</button>
@@ -171,11 +183,13 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
           style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 16, marginTop: 16 }}>
           <label>{t('routes.name')} <input value={draft.name} onChange={e => edit({ name: e.target.value })} maxLength={120} required /></label>
           <p style={{ color: 'var(--muted)', margin: '8px 0' }}>{t('routes.locationHelp')}</p>
-          <ol aria-label={t('routes.stopsInOrder')} style={{ paddingLeft: 18 }}>
+          <ol aria-label={t('routes.stopsInOrder')} className="stop-edit">
             {draft.stops.map((s, i) => (
-              <li key={s.id} style={{ margin: '6px 0' }}>
+              <li key={s.id}>
                 <label>{t('routes.stopName', { n: i + 1 })} <input value={s.name} onChange={e => editStop(i, { name: e.target.value })} maxLength={120} autoFocus={s.id === focusStop} /></label>{' '}
                 <label>{t('routes.stopLocation', { n: i + 1 })} <input value={s.location} onChange={e => editStop(i, { location: e.target.value })} placeholder="28.6139, 77.2090" /></label>{' '}
+                <label>{t('routes.stopTime', { n: i + 1 })} <input type="time" value={s.time ?? ''} onChange={e => editStop(i, { time: e.target.value })} /></label>{' '}
+                <button type="button" aria-pressed={placing === s.id} aria-label={t('routes.placeLabel', { n: i + 1 })} onClick={() => setPlacing(placing === s.id ? null : s.id)}>{t('routes.place')}</button>{' '}
                 <button type="button" onClick={() => edit({ stops: move(draft.stops, i, i - 1) })} disabled={i === 0} aria-label={t('routes.upLabel', { n: i + 1 })}>{t('routes.up')}</button>{' '}
                 <button type="button" onClick={() => edit({ stops: move(draft.stops, i, i + 1) })} disabled={i === draft.stops.length - 1} aria-label={t('routes.downLabel', { n: i + 1 })}>{t('routes.down')}</button>{' '}
                 <button type="button" onClick={() => edit({ stops: draft.stops.filter((_, j) => j !== i) })}
@@ -185,6 +199,11 @@ export function RoutesPanel({ identity, students, onRoutes }: { identity: Identi
           </ol>
           <button type="button" disabled={draft.stops.length >= 100}
             onClick={() => { const id = newId(); setFocusStop(id); edit({ stops: [...draft.stops, { id, name: '', location: '' }] }); }}>{t('routes.addStop')}</button>
+
+          <div className="route-map">
+            <p className="muted" role="status">{placing ? t('routes.placing', { n: draft.stops.findIndex(s => s.id === placing) + 1 }) : t('routes.mapHelp')}</p>
+            <BusMap key={draft.id} label={t('map.route')} pins={pins} line onPick={at => place(placing, at)} onMove={place} />
+          </div>
 
           {stranded && (
             <fieldset style={{ marginTop: 12 }}>

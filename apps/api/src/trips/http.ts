@@ -1,9 +1,6 @@
 import { ingestLimited } from '../ingest-limits.ts';
 import { isValidFix, type Fix, type SchoolActor } from './trip.ts';
-import { isFinalSequence, isId, isServiceDate, isUuid } from './validation.ts';
-
-// Planned start, school local time, 24-hour HH:MM.
-const isClockTime = (v: unknown): v is string => typeof v === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
+import { isClockTime, isFinalSequence, isId, isServiceDate, isUuid } from './validation.ts';
 import { TripProblem, type TripStore } from './postgres.ts';
 
 type Authenticate = (request: Request) => Promise<SchoolActor | undefined>;

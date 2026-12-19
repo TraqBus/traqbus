@@ -68,3 +68,16 @@ GRANT SELECT ON trip_audit_log TO traqbus_runtime;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON trip_audit_log FROM traqbus_runtime;
 -- Cancel reason for parents, the office ending a running trip, and the silent crew phone flag (migration 025).
 GRANT UPDATE (cancel_reason_code, ended_by, end_reason, signal_lost_at, last_fix_at) ON trips TO traqbus_runtime;
+-- School operations (029).
+GRANT UPDATE (name, address, phone, emergency_phone, session_name, session_start, session_end) ON schools TO traqbus_runtime;
+GRANT UPDATE (capacity, active, route_id) ON vehicles TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, id, kind, name, phone, emergency_name, emergency_phone, vehicle_id, user_id, active),
+  UPDATE (kind, name, phone, emergency_name, emergency_phone, vehicle_id, user_id, active, updated_at) ON staff TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, user_id, service_date) ON crew_checkins TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, id, trip_id, vehicle_id, reported_by, category, note), UPDATE (resolved_at, resolved_by) ON vehicle_issues TO traqbus_runtime;
+GRANT SELECT, INSERT (school_id, id, guardian_id, student_id, category, body),
+  UPDATE (status, response, responded_by, first_response_at, resolved_at) ON complaints TO traqbus_runtime;
+GRANT SELECT, INSERT ON announcements, announcement_recipients TO traqbus_runtime;
+GRANT SELECT, INSERT, DELETE ON files TO traqbus_runtime;
+GRANT SELECT, INSERT, UPDATE (value, closed_at) ON trip_alerts TO traqbus_runtime;
+GRANT USAGE ON SEQUENCE trip_alerts_id_seq TO traqbus_runtime;

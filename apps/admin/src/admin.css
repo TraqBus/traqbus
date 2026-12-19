@@ -269,3 +269,32 @@ input:not([type='checkbox']):not([type='radio']):not([type='file']), select { he
 
 /* Compliance: long document names wrap so the whole grid fits more often. */
 #panel-compliance th { white-space: normal; min-width: 6.5em; }
+
+/* Live map, and the stops of a route being edited. */
+.map { height: clamp(280px, 48vh, 520px); border: 1px solid var(--rule); border-radius: var(--radius-sm); background: var(--paper-2); overflow: hidden; }
+.map.picking .maplibregl-canvas-container { cursor: crosshair; }
+.route-map { flex: 1 1 100%; margin-block: 12px; }
+.stop-edit { flex: 1 1 100%; margin: 0; padding: 0; list-style: none; }
+.stop-edit > li { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; max-width: none; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.stop-edit label { display: flex; flex-direction: column; gap: 4px; color: var(--ink-2); font-size: 0.875rem; font-weight: 600; }
+.live-board { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 20px; align-items: start; }
+.live-board > .rows:only-child { grid-column: 1 / -1; }
+.pin { padding: 2px 8px; border: 2px solid var(--sheet); border-radius: 999px; background: var(--ink-3); color: #fff; font: 600 0.8125rem/1.4 var(--font-display); box-shadow: 0 1px 4px rgb(16 27 61 / 0.35); white-space: nowrap; }
+.pin.live { background: var(--ground); }
+.pin.stop { background: var(--ink); }
+.pin.picked { background: var(--mark); color: var(--ink); }
+.needs { border-color: var(--mark) !important; }
+.needs .rows { margin: 0; }
+.needs .rows > li:last-child { border-bottom: 0; }
+@media (max-width: 860px) { .live-board { grid-template-columns: minmax(0, 1fr); } }
+
+/* Records: a grid of labelled boxes; the buttons end it. */
+.editor { padding: 16px; margin: 12px 0; background: var(--paper); border-radius: var(--radius-sm); }
+form.record { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); align-items: end; }
+form.record > .actions, form.record > [role='alert'], form.record > small { grid-column: 1 / -1; }
+form label.full { flex: 1 1 100%; }
+textarea { width: 100%; font: inherit; padding: 8px 12px; border: 1px solid var(--crease); resize: vertical; }
+.long { white-space: pre-wrap; overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; }
+.scroll th { white-space: nowrap; }
+@media (min-width: 1100px) { #panel-students > .wide { grid-column: 1 / -1; } }

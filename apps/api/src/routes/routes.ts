@@ -6,14 +6,15 @@ import type { Authenticate } from '../auth.ts';
 import type { SchoolActor } from '../trips/trip.ts';
 import { TripProblem } from '../trips/postgres.ts';
 import { readBody, respond } from '../trips/http.ts';
-import { isId } from '../trips/validation.ts';
+import { isClockTime, isId } from '../trips/validation.ts';
 
 export const MAX_STOPS = 100;
 export const MAX_ASSIGNMENTS = 1000;
 // Route bodies are larger than trip bodies: 100 stops or 1000 assignments fit well inside this.
 export const ROUTE_BODY_LIMIT = 131_072;
 
-export type RouteStop = { id: string; name: string; lat: number; lng: number };
+// time: when the bus is planned to be at the stop, school local time, HH:MM.
+export type RouteStop = { id: string; name: string; lat: number; lng: number; time?: string | null };
 export type Route = { id: string; name: string; version: number; stops: RouteStop[] };
 export type PutOptions = { reassign?: Map<string, string>; version?: number; restore?: boolean };
 export type Assignment = { studentId: string; stopId: string };
@@ -24,9 +25,9 @@ const isCoord = (v: unknown, max: number): v is number => typeof v === 'number' 
 function parseStops(value: unknown): RouteStop[] {
   if (!Array.isArray(value) || value.length > MAX_STOPS) throw new TripProblem(400, 'Invalid stops');
   const stops = value.map(s => {
-    const { id, name, lat, lng } = (s ?? {}) as Record<string, unknown>;
-    if (!isId(id) || !isName(name) || !isCoord(lat, 90) || !isCoord(lng, 180)) throw new TripProblem(400, 'Invalid stops');
-    return { id, name: name.trim(), lat, lng };
+    const { id, name, lat, lng, time = null } = (s ?? {}) as Record<string, unknown>;
+    if (!isId(id) || !isName(name) || !isCoord(lat, 90) || !isCoord(lng, 180) || (time !== null && !isClockTime(time))) throw new TripProblem(400, 'Invalid stops');
+    return { id, name: name.trim(), lat, lng, time };
   });
   if (new Set(stops.map(s => s.id)).size !== stops.length) throw new TripProblem(400, 'Duplicate stop id');
   return stops;
@@ -78,8 +79,8 @@ export function routeStore(pool: Pool) {
   }
 
   async function stopsOf(db: Pool | PoolClient, schoolId: string, routeIds: string[]) {
-    const { rows } = await db.query<{ route_id: string; id: string; name: string; latitude: number; longitude: number }>(
-      `SELECT route_id, id, name, latitude, longitude FROM route_stops
+    const { rows } = await db.query<{ route_id: string; id: string; name: string; latitude: number; longitude: number; time: string | null }>(
+      `SELECT route_id, id, name, latitude, longitude, to_char(planned_time, 'HH24:MI') AS time FROM route_stops
        WHERE school_id = $1 AND route_id = ANY($2::text[]) ORDER BY route_id, position`,
       [schoolId, routeIds],
     );
@@ -95,7 +96,7 @@ export function routeStore(pool: Pool) {
         id: r.id,
         name: r.name,
         version: r.version,
-        stops: stops.filter(s => s.route_id === r.id).map(s => ({ id: s.id, name: s.name, lat: s.latitude, lng: s.longitude })),
+        stops: stops.filter(s => s.route_id === r.id).map(s => ({ id: s.id, name: s.name, lat: s.latitude, lng: s.longitude, time: s.time })),
       }));
     },
 
@@ -121,11 +122,12 @@ export function routeStore(pool: Pool) {
         // New stops must exist before students move onto them.
         for (const [position, s] of stops.entries()) {
           await client.query(
-            `INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+            `INSERT INTO route_stops (school_id, route_id, id, position, name, latitude, longitude, planned_time)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8::time)
              ON CONFLICT (school_id, route_id, id) DO UPDATE
-               SET position = EXCLUDED.position, name = EXCLUDED.name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude`,
-            [actor.schoolId, routeId, s.id, position + MAX_STOPS * 10, s.name, s.lat, s.lng],
+               SET position = EXCLUDED.position, name = EXCLUDED.name, latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+                   planned_time = EXCLUDED.planned_time`,
+            [actor.schoolId, routeId, s.id, position + MAX_STOPS * 10, s.name, s.lat, s.lng, s.time ?? null],
           );
         }
         for (const [from, to] of reassign) {

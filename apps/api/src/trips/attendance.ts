@@ -80,11 +80,11 @@ export function attendanceStore(pool: Pool) {
         // Notify only a fresh event that changed the state to boarded or dropped (a late, older
         // offline mark that is not the latest does not notify).
         const changed = inserted.rowCount && after?.kind === kind && before?.kind !== kind;
-        if (changed && (kind === 'boarded' || kind === 'dropped')) {
+        if (changed && kind !== 'cleared') {
           await client.query(
             `INSERT INTO notification_outbox (school_id, trip_id, kind, dedupe_key, payload) VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (school_id, dedupe_key) DO NOTHING`,
-            [actor.schoolId, tripId, kind === 'boarded' ? 'student_boarded' : 'student_dropped', `attendance:${clientEventId}`,
+            [actor.schoolId, tripId, `student_${kind}`, `attendance:${clientEventId}`,
               { studentId, at: recordedAt, eventId: clientEventId }]);
         }
         const state = !after || after.kind === 'cleared' ? null : after.kind;

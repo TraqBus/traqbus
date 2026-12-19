@@ -3,7 +3,7 @@
 // bus_near alert per (trip, stop). It also flags crew phones that went silent (ADR 0015). The pure
 // maths lives in eta.ts; this file is only I/O.
 import type { Pool, PoolClient } from 'pg';
-import { alertCandidates, DEFAULT_LEAD_MIN, FOLLOW_UP_FROM_MIN, FOLLOW_UP_LEAD_MIN, isDue, recentSpeed, stopEtas, type AlertCandidate, type Sample, type Stop } from './eta.ts';
+import { alertCandidates, DEFAULT_LEAD_MIN, FOLLOW_UP_FROM_MIN, FOLLOW_UP_LEAD_MIN, isDue, locate, recentSpeed, stopEtas, tripAlerts, type AlertCandidate, type Sample, type Stop } from './eta.ts';
 
 // Minutes for the push copy. Null ("almost at") when only the geofence made it due, so a wrong
 // snap never reads "about 20 min" at 800 m.
@@ -12,8 +12,8 @@ function etaMinutesFor(c: AlertCandidate, lead: number): number | null {
   return Math.max(1, Math.round(c.etaSeconds / 60));
 }
 
-// Positions read per trip: enough for the 3-minute speed window at 10 s cadence.
-const SAMPLE_LIMIT = 30;
+// Positions read per trip: enough to see a 10-minute stop at 10 s cadence.
+const SAMPLE_LIMIT = 66;
 // No alert from a position captured longer ago than this (an offline queue flushed late is
 // received fresh but describes the past). Generous enough for small phone clock skew.
 const ALERT_MAX_CAPTURE_AGE_MS = 120_000;
@@ -50,6 +50,7 @@ async function flagSilentPhones(client: PoolClient): Promise<number> {
 
 type TripRow = {
   school_id: string; id: string; route_id: string; location_source: 'phone' | 'device'; vehicle_id: string | null;
+  joined_route: boolean; speed_limit: number;
   along_m: number | null; elapsed_ms: string | null; last_sample_ms: string | null;
 };
 type SampleRow = { latitude: number; longitude: number; captured_at: string; age_ms: string };
@@ -88,7 +89,8 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
     if (!locked) return result;
     try {
       const { rows: trips } = await client.query<TripRow>(
-        `SELECT t.school_id, t.id, t.route_id, t.location_source, t.vehicle_id, p.along_m, p.last_sample_ms,
+        `SELECT t.school_id, t.id, t.route_id, t.location_source, t.vehicle_id, p.along_m, p.last_sample_ms, coalesce(p.joined_route, false) AS joined_route,
+                coalesce((SELECT l.speed_limit_kmh FROM school_speed_limits l WHERE l.school_id = t.school_id ORDER BY l.recorded_at DESC, l.revision DESC LIMIT 1), 40) AS speed_limit,
                 -- Elapsed time from the database clock alone, so app-server skew cannot loosen the cap.
                 (extract(epoch FROM (now() - p.evaluated_at)) * 1000)::bigint AS elapsed_ms
          FROM trips t LEFT JOIN trip_progress p ON (p.school_id, p.trip_id) = (t.school_id, t.id)
@@ -150,14 +152,28 @@ export async function evaluateTrips(pool: Pool, onTripError: (error: unknown) =>
             [trip.school_id, trip.id, trip.route_id, DEFAULT_LEAD_MIN, candidates.map(c => c.stopId)]);
           recipients.push(...rows);
         }
+        const joined = trip.joined_route || locate(stops, latest).onRoute;
+        // Only a reading from now can warn: a queue sent after a dead zone describes the past.
+        const warnings = captureAge <= ALERT_MAX_CAPTURE_AGE_MS ? tripAlerts(stops, samples, joined, trip.speed_limit) : null;
         await client.query('BEGIN');
+        if (warnings) {
+          await client.query(
+            `UPDATE trip_alerts SET closed_at = now() WHERE school_id = $1 AND trip_id = $2 AND closed_at IS NULL AND NOT (kind = ANY($3::text[]))`,
+            [trip.school_id, trip.id, warnings.map(w => w.kind)]);
+          for (const w of warnings) {
+            await client.query(
+              `INSERT INTO trip_alerts (school_id, trip_id, kind, value, latitude, longitude) VALUES ($1, $2, $3, $4, $5, $6)
+               ON CONFLICT (school_id, trip_id, kind) WHERE closed_at IS NULL DO UPDATE SET value = greatest(trip_alerts.value, EXCLUDED.value)`,
+              [trip.school_id, trip.id, w.kind, w.value, latest.lat, latest.lng]);
+          }
+        }
         await client.query(
-          `INSERT INTO trip_progress (school_id, trip_id, along_m, evaluated_at, etas, last_sample_ms) VALUES ($1, $2, $3, now(), $4, $5)
+          `INSERT INTO trip_progress (school_id, trip_id, along_m, evaluated_at, etas, last_sample_ms, joined_route) VALUES ($1, $2, $3, now(), $4, $5, $6)
            ON CONFLICT (school_id, trip_id) DO UPDATE
-             SET along_m = EXCLUDED.along_m, evaluated_at = now(), etas = EXCLUDED.etas, last_sample_ms = EXCLUDED.last_sample_ms`,
+             SET along_m = EXCLUDED.along_m, evaluated_at = now(), etas = EXCLUDED.etas, last_sample_ms = EXCLUDED.last_sample_ms, joined_route = EXCLUDED.joined_route`,
           [trip.school_id, trip.id, along ?? null,
             JSON.stringify(Object.fromEntries(etas.map(e => [e.stopId, { etaSeconds: Math.round(e.etaSeconds), distanceM: Math.round(e.distanceM), basis: e.basis }]))),
-            latest.at]);
+            latest.at, joined]);
         // Per guardian: one 'lead' alert at their chosen time, and for long leads one 'final'
         // alert at FOLLOW_UP_LEAD_MIN, since a 20 to 30 minute estimate drifts.
         const alertKey = (r: { stop_id: string; guardian_id: string }, phase: string) => `bus_near:${trip.id}:${r.stop_id}:${r.guardian_id}:${phase}`;

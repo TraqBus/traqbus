@@ -126,7 +126,7 @@ export function PanicPanel({ identity }: { identity: Identity }) {
         const c = choice[i.id] ?? { resolution: '', note: '' };
         return (
           <div key={i.id} role="alert" aria-labelledby={`panic-${i.id}`} className="panic-alert">
-            <h2 id={`panic-${i.id}`}>{t('panic.title', { bus: i.registration })}</h2>
+            <h2 id={`panic-${i.id}`}>{t(i.fromCrew ? 'panic.sos' : 'panic.title', { bus: i.registration })}</h2>
             <p>{t('panic.when', { time: time(i.openedAt), n: i.presses, last: time(i.lastPressAt) })}</p>
             <p><strong>{i.tripId ? t('panic.trip') : t('panic.noTrip')}</strong></p>
             {(i.lastLatitude ?? i.latitude) !== null && (i.lastLongitude ?? i.longitude) !== null && (

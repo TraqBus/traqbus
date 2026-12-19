@@ -1,7 +1,8 @@
 // Vehicles and tracking devices (#94). Hardware is optional: a school without trackers never
 // needs this panel, and trips default to the crew phone. A device secret is shown once.
 import { useEffect, useState } from 'react';
-import { addDevice, listVehicles, putVehicle, revokeDevice, type DeviceKind, type FleetDevice, type Identity, type Vehicle } from './api.ts';
+import { addDevice, listVehicles, putVehicle, revokeDevice, type DeviceKind, type FleetDevice, type Identity, type Route, type Vehicle } from './api.ts';
+import { Papers } from './Files.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, type Msg } from './messages.ts';
 import { locale, type Lang } from '../../../packages/i18n/src/index.ts';
@@ -37,7 +38,7 @@ export const trackersLost = (v: Vehicle): boolean => v.devices.filter(d => !d.re
 // A bus can be a trip source only with a confirmed, unrevoked unit.
 export const hasActiveDevice = (v: Vehicle) => v.devices.some(d => !d.revokedAt && d.activatedAt);
 
-export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVehicles?: (vehicles: Vehicle[]) => void }) {
+export function FleetPanel({ identity, routes = [], onVehicles }: { identity: Identity; routes?: Route[]; onVehicles?: (vehicles: Vehicle[]) => void }) {
   const { t } = useLang();
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   const [registration, setRegistration] = useState('');
@@ -117,13 +118,13 @@ export function FleetPanel({ identity, onVehicles }: { identity: Identity; onVeh
       </form>
 
       {vehicles && vehicles.length === 0 && <p>{t('fleet.none')}</p>}
-      {vehicles?.map(v => <VehicleRow key={v.id} vehicle={v} busy={busy} run={run} identity={identity} onSecret={setSecret} />)}
+      {vehicles?.map(v => <VehicleRow key={v.id} vehicle={v} routes={routes} busy={busy} run={run} identity={identity} onSecret={setSecret} />)}
     </section>
   );
 }
 
-function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
-  vehicle: Vehicle; busy: boolean; identity: Identity;
+function VehicleRow({ vehicle, routes, busy, run, identity, onSecret }: {
+  vehicle: Vehicle; routes: Route[]; busy: boolean; identity: Identity;
   run: (action: () => Promise<Msg | void>, conflict?: AdminKey) => Promise<void>;
   onSecret: (s: { deviceId: string; registration: string; value: string }) => void;
 }) {
@@ -132,6 +133,10 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
   const [deviceId, setDeviceId] = useState('');
   const [editing, setEditing] = useState(false);
   const [reg, setReg] = useState(vehicle.registration);
+  const [seats, setSeats] = useState(''), [routeId, setRouteId] = useState(''), [active, setActive] = useState(true);
+  const inUse = vehicle.active !== false;
+  // The boxes start from the saved record each time, as the list refreshes while the row is closed.
+  const edit = () => { setReg(vehicle.registration); setSeats(String(vehicle.capacity ?? '')); setRouteId(vehicle.routeId ?? ''); setActive(inUse); setEditing(true); };
   const now = Date.now();
   const idProblem = kind === 'ais140' && deviceId && !/^\d{15}$/.test(deviceId.trim()) ? t('fleet.imeiProblem') : '';
 
@@ -140,15 +145,19 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
       {editing ? (
         <form aria-label={t('fleet.edit', { reg: vehicle.registration })} onSubmit={e => {
           e.preventDefault();
-          void run(async () => { await putVehicle(identity, vehicle.id, reg); setEditing(false); return msg('fleet.updated', { reg: reg.trim().toUpperCase() }); }, 'fleet.duplicateRegistration');
+          void run(async () => { await putVehicle(identity, vehicle.id, reg, { capacity: seats ? Number(seats) : null, routeId: routeId || null, active }); setEditing(false); return msg('fleet.updated', { reg: reg.trim().toUpperCase() }); }, 'fleet.duplicateRegistration');
         }}>
           <label>{t('fleet.registration')} <input value={reg} onChange={e => setReg(e.target.value)} maxLength={20} /></label>{' '}
+          <label>{t('fleet.capacity')} <input type="number" min={1} max={100} value={seats} onChange={e => setSeats(e.target.value)} /></label>{' '}
+          <label>{t('fleet.route')} <select value={routeId} onChange={e => setRouteId(e.target.value)}><option value="">{t('fleet.noRoute')}</option>{routes.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>{' '}
+          <label>{t('board.status')} <select value={active ? 'yes' : 'no'} onChange={e => setActive(e.target.value === 'yes')}><option value="yes">{t('fleet.inUse')}</option><option value="no">{t('fleet.outOfUse')}</option></select></label>{' '}
           <button type="submit" disabled={busy}>{t('action.save')}</button>{' '}
-          <button type="button" onClick={() => { setEditing(false); setReg(vehicle.registration); }}>{t('action.cancel')}</button>
+          <button type="button" onClick={() => setEditing(false)}>{t('action.cancel')}</button>
         </form>
       ) : (
         <h3 style={{ margin: 0 }}>{vehicle.registration}{' '}
-          <button type="button" onClick={() => setEditing(true)} aria-label={t('fleet.edit', { reg: vehicle.registration })}>{t('action.edit')}</button>
+          <button type="button" onClick={edit} aria-label={t('fleet.edit', { reg: vehicle.registration })}>{t('action.edit')}</button>
+          <small className="muted">{[vehicle.capacity && t('fleet.seats', { n: vehicle.capacity }), routes.find(r => r.id === vehicle.routeId)?.name, !inUse && t('fleet.outOfUse')].filter(Boolean).join(', ')}</small>
         </h3>
       )}
 
@@ -171,6 +180,7 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
         </ul>
       )}
 
+      <Papers identity={identity} kind="vehicle" ownerId={vehicle.id} name={vehicle.registration} />
       <details>
       <summary>{t('fleet.addTracker')}</summary>
       <form aria-label={t('fleet.addTracker.form', { reg: vehicle.registration })} onSubmit={e => {

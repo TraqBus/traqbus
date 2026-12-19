@@ -12,7 +12,7 @@ export interface Notifier {
   receipts?(ticketIds: string[]): Promise<Record<string, PushResult>>;
 }
 export type OutboxKind = 'trip_started' | 'trip_ended' | 'bus_near' | 'student_boarded' | 'student_dropped'
-  | 'trip_cancelled' | 'trip_delayed' | 'trip_changed' | 'trip_signal_lost';
+  | 'student_absent' | 'trip_cancelled' | 'trip_delayed' | 'trip_changed' | 'trip_signal_lost' | 'announcement' | 'complaint_update';
 // Trip exceptions (ADR 0015): sent to every guardian on the trip, with these payload fields added.
 const EXCEPTION_KINDS = new Set<OutboxKind>(['trip_cancelled', 'trip_delayed', 'trip_changed']);
 
@@ -46,6 +46,10 @@ export function copyFor(kind: OutboxKind, data: Record<string, unknown>, ageMs =
     if (data.registration === null) return { title: t('push.busRemoved'), body: t(data.crewChanged === true ? 'push.crewChangedToo' : 'push.changedBody') };
     return { title: t('push.crewChanged'), body: t('push.changedBody') };
   }
+  // The words themselves stay in the app: a message may name a child, and pushes pass through Expo.
+  if (kind === 'announcement') return { title: t(data.messageKind === 'emergency' ? 'push.messageUrgent' : data.messageKind === 'route_change' ? 'push.messageRoute' : 'push.message'), body: t('push.messageBody') };
+  if (kind === 'complaint_update') return { title: t('push.complaint'), body: t('push.messageBody') };
+  if (kind === 'student_absent') return { title: t('push.absent'), body: t('push.absentBody') };
   if (kind === 'student_boarded' || kind === 'student_dropped') {
     const at = typeof data.at === 'number' ? t('push.at', { time: clock(data.at, lang) }) + ' ' : '';
     return kind === 'student_boarded'
@@ -77,15 +81,30 @@ async function fanOut(pool: Pool): Promise<number> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string; kind: OutboxKind; payload: Record<string, unknown> }>(
+    const { rows } = await client.query<{ id: string; school_id: string; trip_id: string | null; kind: OutboxKind; payload: Record<string, unknown> }>(
       `SELECT id, school_id, trip_id, kind, payload FROM notification_outbox
        WHERE fanned_out_at IS NULL AND (not_before IS NULL OR not_before <= now())
-         AND (kind NOT IN ('student_boarded', 'student_dropped') OR created_at <= now() - make_interval(secs => $1))
+         AND (kind NOT IN ('student_boarded', 'student_dropped', 'student_absent') OR created_at <= now() - make_interval(secs => $1))
        ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`,
       [ATTENDANCE_HOLD_SECONDS],
     );
     for (const row of rows) {
-      if (row.kind === 'student_boarded' || row.kind === 'student_dropped') {
+      if (row.kind === 'announcement' || row.kind === 'complaint_update') {
+        // No trip: the parents fixed when the message was sent, or the one who wrote the complaint.
+        const { announcementId = null, guardianId = null, messageKind = null } = row.payload as Record<string, string | undefined>;
+        await client.query(
+          `INSERT INTO notification_deliveries (outbox_id, token, user_id, data)
+           SELECT $1, p.token, p.user_id, jsonb_strip_nulls(jsonb_build_object('kind', $3::text, 'schoolId', $2::text, 'messageKind', $6::text))
+           FROM school_members m JOIN push_tokens p ON p.user_id = m.user_id
+           WHERE m.school_id = $2 AND m.role = 'guardian' AND m.revoked_at IS NULL
+             AND (m.user_id = $5 OR EXISTS (SELECT 1 FROM announcement_recipients r
+               WHERE r.school_id = $2 AND r.announcement_id = $4::uuid AND r.guardian_id = m.user_id))
+           ON CONFLICT (outbox_id, token) DO NOTHING`,
+          [row.id, row.school_id, row.kind, announcementId, guardianId, messageKind]);
+        await client.query('UPDATE notification_outbox SET fanned_out_at = now() WHERE id = $1', [row.id]);
+        continue;
+      }
+      if (row.kind === 'student_boarded' || row.kind === 'student_dropped' || row.kind === 'student_absent') {
         // Addressed to the guardians of one student on this trip (still linked and active).
         const { studentId, at, eventId } = row.payload as { studentId: string; at: number; eventId: string };
         await client.query(

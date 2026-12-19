@@ -218,7 +218,8 @@ export function postgresTrips(pool: Pool) {
         );
         if (dispatcher.rowCount !== 1) throw new TripProblem(403, 'Action not allowed');
         if (vehicleId !== null) {
-          const vehicle = await client.query('SELECT 1 FROM vehicles WHERE school_id = $1 AND id = $2', [actor.schoolId, vehicleId]);
+          // A bus out of use cannot go on a new trip; a replay of an existing one still succeeds.
+          const vehicle = await client.query('SELECT 1 FROM vehicles v WHERE school_id = $1 AND id = $2 AND (active OR EXISTS (SELECT 1 FROM trips t WHERE t.school_id = $1 AND t.id = $3))', [actor.schoolId, vehicleId, tripId]);
           if (vehicle.rowCount !== 1) throw new TripProblem(422, 'Vehicle is unavailable');
         }
         // A replay of an existing trip skips this check: it is compared on the conflict path, and
@@ -287,10 +288,11 @@ export function postgresTrips(pool: Pool) {
           const skipped: { tripId: string; reason: string }[] = [];
           let created = 0;
           if (from !== null) {
-            const { rows } = await client.query<{ id: string; route_id: string | null; crew_ok: boolean; device_ok: boolean }>(
+            const { rows } = await client.query<{ id: string; route_id: string | null; crew_ok: boolean; bus_ok: boolean; device_ok: boolean }>(
               `SELECT t.id, t.route_id,
                       EXISTS (SELECT 1 FROM school_members m WHERE (m.school_id, m.user_id) = (t.school_id, t.crew_id)
                               AND m.role = 'crew' AND m.revoked_at IS NULL) AS crew_ok,
+                      NOT EXISTS (SELECT 1 FROM vehicles v WHERE (v.school_id, v.id) = (t.school_id, t.vehicle_id) AND NOT v.active) AS bus_ok,
                       (t.location_source <> 'device' OR EXISTS (SELECT 1 FROM tracking_devices d
                               WHERE (d.school_id, d.vehicle_id) = (t.school_id, t.vehicle_id)
                               AND d.revoked_at IS NULL AND d.activated_at IS NOT NULL)) AS device_ok
@@ -298,6 +300,7 @@ export function postgresTrips(pool: Pool) {
                 ORDER BY t.planned_start NULLS LAST, t.id`, [actor.schoolId, from]);
             for (const trip of rows) {
               if (!trip.crew_ok) { skipped.push({ tripId: trip.id, reason: 'crewUnavailable' }); continue; }
+              if (!trip.bus_ok) { skipped.push({ tripId: trip.id, reason: 'busOutOfUse' }); continue; }
               if (!trip.device_ok) { skipped.push({ tripId: trip.id, reason: 'noActiveDevice' }); continue; }
               if (trip.route_id !== null) {
                 // FOR SHARE, as in publish: a concurrent archive or delete waits for this copy.

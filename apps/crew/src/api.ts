@@ -27,6 +27,9 @@ export const markAttendance = (id: Identity, tripId: string, mark: Mark) => clie
 export const endTrip = (id: Identity, tripId: string, captureSession: string, finalSequence: number) =>
   client.endTrip(as(id), tripId, captureSession, finalSequence);
 
+// School operations (ADR 0018). Call as ops.method(as(identity), ...).
+export const ops = client;
+export { as };
 export type { Membership } from '../../../packages/api-client/src/index.ts';
 // This app's memberships for the signed-in user (production identity; /v1/me ignores school).
 export const loadMemberships = async () =>
