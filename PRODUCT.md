@@ -34,14 +34,14 @@ School office on a desktop browser during school hours; parents on low to mid-ra
 
 ## Brand Commitments
 
-- Name: Traqbus. No logo, colours or fonts exist yet; a new identity is to be designed.
+- Name: Traqbus. No logo yet. Colours, type and the status sentence are in DESIGN.md.
 - Voice: plain, honest, specific. No emoji, no em dashes, no hype claims. English and Hindi, field-for-field (Hindi drafts pending native review).
 
 ## Evidence on Hand
 
 - Real product copy and features in apps/website/app/content.ts.
 - No customers, testimonials, logos, press, pricing or metrics. Do not invent any.
-- No product photography; app screens can be shown as faithful rebuilt UI.
+- No product photography. The site shows real screenshots of our apps with test data, labelled as such.
 
 ## Product Principles
 

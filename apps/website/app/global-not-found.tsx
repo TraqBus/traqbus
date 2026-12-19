@@ -10,12 +10,12 @@ export default function GlobalNotFound() {
   return (
     <html lang="en" className={fontVars}>
       <body>
-        <main id="main" className="wrap lost">
+        <main id="main" className="lost">
           <h1>{en.title}</h1>
-          <p className="body" lang="hi">{hi.title}</p>
+          <p lang="hi">{hi.title}</p>
           <div className="lost-links">
-            <a className="textlink" href="/">{en.home}</a>
-            <a className="textlink" href="/hi/" lang="hi">{hi.home}</a>
+            <a className="link" href="/">{en.home}</a>
+            <a className="link" href="/hi/" lang="hi">{hi.home}</a>
           </div>
         </main>
       </body>

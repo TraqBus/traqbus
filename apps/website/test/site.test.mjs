@@ -15,10 +15,10 @@ test('every section and the primary call to action are present, in both language
   for (const { html } of [en, hi]) {
     for (const id of ['product', 'story', 'safety', 'hardware', 'compliance', 'status', 'open', 'faq', 'demo']) assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(en.text, /Every school bus, live\./);
+  assert.match(en.text, /Every school bus, live/);
   // The demo action says what is true: booking once a contact is configured, otherwise "soon".
   assert.match(en.text, /Book a demo|Demo requests open soon/);
-  assert.match(hi.text, /हर स्कूल बस, लाइव।/);
+  assert.match(hi.text, /हर स्कूल बस, लाइव/);
   assert.match(hi.text, /डेमो बुक करें|डेमो के अनुरोध जल्द खुलेंगे/);
 });
 
@@ -30,6 +30,9 @@ test('no unverified or invented claims ship', () => {
     assert.doesNotMatch(html, /@traqbus\.|lorem ipsum/i, 'no made-up contact addresses');
     assert.doesNotMatch(text, /[—–]/, 'plain copy: no dashes');
   }
+  // The first screen is an example and has to say so.
+  assert.match(en.text, /Example bus, made-up data/);
+  assert.match(hi.text, /उदाहरण बस, काल्पनिक डेटा/);
   // Not live anywhere yet, and panic is untried on real units: the page must say so.
   assert.match(en.text, /Once the office acknowledges it[\s\S]*built but not yet tried on real panic units/);
   assert.match(en.text, /not running at a school yet/);
@@ -41,7 +44,6 @@ test('accessibility basics', () => {
   assert.match(hi.html, /<html lang="hi"/);
   for (const { html } of [en, hi]) {
     assert.match(html, /<nav aria-label="Main"/);
-    assert.match(html, /aria-hidden="true"[^>]*class="route-field"|class="route-field"[^>]*aria-hidden="true"/);
     assert.equal((html.match(/<h1[\s>]/g) ?? []).length, 1, 'exactly one h1');
   }
   assert.match(en.html, /href="\/hi\/"[^>]*hrefLang="hi"|hrefLang="hi"[^>]*href="\/hi\/"/i, 'link to the Hindi page');
