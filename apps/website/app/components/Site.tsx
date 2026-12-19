@@ -16,7 +16,7 @@ export function Site({ lang }: { lang: Lang }) {
       <a className="skip" href="#main">{c.nav.skip}</a>
       <header className="nav" id="top">
         <a href="#top" className="logo" aria-label={c.nav.home}><span aria-hidden="true">Traqbus</span></a>
-        <nav aria-label="Main">
+        <nav aria-label={c.nav.main}>
           <a href="#product">{c.nav.product}</a>
           <a href="#story">{c.nav.story}</a>
           <a href="#safety">{c.nav.safety}</a>

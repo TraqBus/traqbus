@@ -54,10 +54,9 @@ describe('TripActions', () => {
     expect(calls).toEqual([{ url: '/v1/trips/t1/cancel', method: 'POST', body: { reason: 'Rain', reasonCode: 'weather' } }]);
   });
 
-  it('ends a running trip after a reason and a confirm step, and flags a silent phone', async () => {
+  it('ends a running trip after a reason and a confirm step', async () => {
     const calls = stub(200, { tripId: 't1', status: 'completed', reason: 'Phone died', endedAt: 'x', finalSequence: 3 });
     show(row({ status: 'active', signalLost: true }));
-    expect(screen.getByText('Bus location not updating')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'End trip' }));
     await userEvent.type(screen.getByLabelText(/Why the office/), 'Phone died');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));

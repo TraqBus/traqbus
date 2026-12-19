@@ -40,10 +40,11 @@ test('no unverified or invented claims ship', () => {
 });
 
 test('accessibility basics', () => {
+  assert.match(en.html, /<nav aria-label="Main"/);
+  assert.match(hi.html, /<nav aria-label="मुख्य मेन्यू"/);
   assert.match(en.html, /<html lang="en"/);
   assert.match(hi.html, /<html lang="hi"/);
   for (const { html } of [en, hi]) {
-    assert.match(html, /<nav aria-label="Main"/);
     assert.equal((html.match(/<h1[\s>]/g) ?? []).length, 1, 'exactly one h1');
   }
   assert.match(en.html, /href="\/hi\/"[^>]*hrefLang="hi"|hrefLang="hi"[^>]*href="\/hi\/"/i, 'link to the Hindi page');

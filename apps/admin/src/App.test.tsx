@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
 import { LangProvider } from './lang.tsx';
@@ -35,6 +35,8 @@ const bus = { id: 'v1', registration: 'DL01AB1234', devices: [] as unknown[] };
 const incident = { id: 'inc1', vehicleId: 'v1', registration: 'DL01AB1234', tripId: 't1', crewId: 'crew', openedAt: '2026-12-12T02:00:00Z',
   lastPressAt: '2026-12-12T02:01:00Z', presses: 3, latitude: 26.9, longitude: 75.8, lastLatitude: 26.91, lastLongitude: 75.81, acknowledgedAt: null, acknowledgedBy: null,
   resolvedAt: null, resolvedBy: null, resolution: null, note: null };
+
+const now = () => document.querySelector('.board-now .now')?.textContent;
 
 async function openTab(name: string) {
   await userEvent.click(await screen.findByRole('tab', { name }));
@@ -140,11 +142,99 @@ describe('Admin app', () => {
       { tripId: 'a', status: 'active', studentIds: [], plannedStart: '07:10', routeName: 'Morning A' },
       { tripId: 'b', status: 'active', studentIds: [], plannedStart: '07:40', routeName: 'Morning B', signalLost: true }] } });
     render(<App />);
-    expect(await screen.findByText('Morning B: bus location is not updating')).toBeTruthy();
+    await screen.findByText('Morning B');
+    expect(now()).toBe('Morning B: bus location is not updating');
+    expect(screen.getByText('Bus location not updating')).toBeTruthy();
     expect(screen.getByText('2 on the road')).toBeTruthy();
     expect(screen.getByText(/^Checked at \d\d:\d\d$/)).toBeTruthy();
     const rows = within(screen.getByRole('table', { name: /Trips on/ })).getAllByRole('row');
     expect(rows[1].textContent).toContain('Morning B');
+  });
+
+  describe('over time', () => {
+    const trip = (over: Record<string, unknown>) => ({ tripId: 'a', status: 'scheduled', studentIds: [], plannedStart: '07:00', routeName: 'A', ...over });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const at = (ist: string) => vi.setSystemTime(new Date(ist + '+05:30'));
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('a board opened the evening before starts refreshing when its day comes', async () => {
+      at('2026-12-18T18:00:00');
+      let trips = [trip({})];
+      api({ ...base, '/v1/trips?': () => ({ body: { trips } }) });
+      render(<App />);
+      await wait(0);
+      fireEvent.change(screen.getByLabelText('Service date'), { target: { value: '2026-12-19' } });
+      await wait(0);
+      expect(now()).toBe('First trip starts at 07:00');
+      trips = [trip({ status: 'active' })];
+      at('2026-12-19T08:00:00');
+      await wait(60_000);
+      expect(now()).toBe('1 trip on the road');
+      expect(screen.getByText(/^Checked at 08:0/)).toBeTruthy();
+    });
+
+    it('a hung request counts as not updating, and the old board is dated', async () => {
+      at('2026-12-19T07:10:00');
+      api({ ...base, '/v1/trips?': { trips: [trip({ status: 'active' })] } });
+      render(<App />);
+      await wait(0);
+      expect(now()).toBe('1 trip on the road');
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+      await wait(120_000);
+      expect(now()).toBe('At 07:10: 1 trip on the road');
+      expect(screen.getAllByText(/Not updating. Last checked at 07:10/)).toHaveLength(2); // seen and announced
+    });
+
+    it('the form on an empty day stays open when a colleague adds a trip', async () => {
+      at('2026-12-19T07:10:00');
+      let trips: unknown[] = [];
+      api({ ...base, '/v1/trips?': () => ({ body: { trips } }) });
+      render(<App />);
+      await wait(0);
+      const students = screen.getByRole('textbox', { name: 'Students' });
+      students.focus();
+      trips = [trip({ plannedStart: '08:00' })];
+      await wait(30_000);
+      expect(now()).toBe('Next trip starts at 08:00');
+      expect(document.activeElement).toBe(students);
+      expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy();
+    });
+
+    it('a publish that finishes after the date changed refreshes the day on screen', async () => {
+      at('2026-12-19T07:10:00');
+      let done = () => {};
+      const calls = api(base);
+      const answer = globalThis.fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') { await new Promise<void>(r => { done = r; }); return res(201, { tripId: 'x' }); }
+        return answer(url, init);
+      }));
+      render(<App />);
+      await wait(0);
+      fireEvent.submit(screen.getByRole('button', { name: 'Publish' }).closest('form')!);
+      fireEvent.change(screen.getByLabelText('Service date'), { target: { value: '2026-12-20' } });
+      await wait(0);
+      done();
+      await wait(0);
+      const loads = calls.filter(c => c.url.startsWith('/v1/trips?'));
+      expect(loads.at(-1)!.url).toContain('2026-12-20');
+    });
+
+    it('names the lost bus before late ones, counts a reported delay, and says what is not watched', async () => {
+      at('2026-12-19T07:50:00');
+      let trips = [trip({ plannedStart: '07:00' }), trip({ tripId: 'b', routeName: 'B', plannedStart: '07:10' }), trip({ tripId: 'c', routeName: 'C', plannedStart: '07:30', status: 'active', signalLost: true })];
+      api({ ...base, '/v1/trips?': () => ({ body: { trips } }) });
+      render(<App />);
+      await wait(0);
+      expect(now()).toBe('C: bus location is not updating, 2 trips have not started');
+      trips = [trip({ plannedStart: '07:30', delay: { minutes: 30, note: null, reportedAt: 'x' } })];
+      await wait(30_000);
+      expect(now()).toBe('Next trip starts at 08:00');
+      trips = [trip({ status: 'active', locationSource: 'device' })];
+      await wait(30_000);
+      expect(screen.getByText('Fitted tracker, so lost signal is not watched: A')).toBeTruthy();
+    });
   });
 
   it('tabs move with the arrow keys', async () => {

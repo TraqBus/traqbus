@@ -20,7 +20,7 @@ rounded: { control: "8px to 10px", panel: "12px to 14px" }
 # Design system: Traqbus
 
 ## The idea
-People open Traqbus with one question: where is the bus, or which bus needs me. Every main screen answers it first, as one plain sentence in the largest type on the page. Everything else is support.
+People open Traqbus with one question: where is the bus, or which bus needs me. The website and the office app answer it first, as one plain sentence in the largest type on the page. Everything else is support.
 
 - Website: "Bus 7 is 6 minutes from Park Gate". The sentence fills the first screen and changes through one example morning.
 - Office app: "Park Gate: bus location is not updating". The sentence is computed from the day's trips, and the trips that need someone are listed first.
@@ -55,7 +55,7 @@ Product owner's choices, 19 Dec 2026. They replace the inland letter look (stamp
 Only when the state changes: the sentence, the ground and the bus on its line move together, with `cubic-bezier(0.22, 1, 0.36, 1)`. The morning plays once, can be paused, stops when a time is picked, and does not start with reduced motion. No scroll effects and no animation libraries.
 
 ## Honesty
-- Show every live value with its age. If the page stops updating, it says since when.
+- Show a live value with its age. The office sentence is judged by the clock of the last good read; if reading fails, it says when that was. Lost signal is only watched on trips tracked by the crew phone alone (ADR 0017), and the board names the running trips that leaves out.
 - Example data is labelled as example data. Screenshots are the real apps with test data, and say so.
 - No invented customers, numbers or quotes. Do not resemble traqbus.com, which is a different company.
 

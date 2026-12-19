@@ -62,6 +62,9 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
     }
   }
 
+  // The board refreshes by itself: a form for a trip that has since started or ended no longer applies.
+  useEffect(() => setMode(null), [trip.status]);
+
   const onCancel = (e: FormEvent) => { e.preventDefault(); if (reason.trim()) setMode('confirm'); };
   const confirmCancel = () => run(async () => { await cancelTrip(identity, trip.tripId, reason.trim(), reasonCode || undefined); return msg('actions.done.cancelled'); });
   const onEnd = (e: FormEvent) => { e.preventDefault(); if (endReason.trim()) setMode('endConfirm'); };
@@ -99,7 +102,6 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
     <div>
       <div className="chips">
         {trip.status === 'cancelled' && <span className="badge bad" title={trip.cancelReason ?? undefined}>{t('actions.badge.cancelled')}</span>}
-        {trip.signalLost && trip.status === 'active' && <span className="badge lost">{t('actions.badge.signalLost')}</span>}
         {trip.delay && running && <span className="badge warn" title={trip.delay.note ?? undefined}>{t('actions.badge.late', { n: trip.delay.minutes })}</span>}
       </div>
       {running && mode === null && (

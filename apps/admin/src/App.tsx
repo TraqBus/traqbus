@@ -13,7 +13,7 @@ import { PeoplePanel } from './PeoplePanel.tsx';
 import { PanicPanel } from './PanicPanel.tsx';
 import { TripActions } from './TripActions.tsx';
 import { AttendancePanel } from './AttendancePanel.tsx';
-import { boardCounts, boardOrder, needOf, schoolClock } from './board-model.ts';
+import { boardCounts, boardOrder, dueTime, type Need, needOf, schoolClock } from './board-model.ts';
 import { CompliancePanel } from './CompliancePanel.tsx';
 import { useLang } from './lang.tsx';
 import { errorMsg, msg, show, statusMsg, type Msg } from './messages.ts';
@@ -22,6 +22,8 @@ import type { AdminKey } from '../../../packages/i18n/src/admin.ts';
 
 const tripLabel = (trip: TripRow) => trip.routeName ?? trip.tripId.slice(0, 8);
 const BOARD_POLL_MS = 30_000;
+const BOARD_TIMEOUT_MS = 20_000;
+const BOARD_STALE_MS = 90_000;
 
 const STATUS_LABEL: Record<TripRow['status'], AdminKey> = {
   scheduled: 'trip.scheduled',
@@ -77,8 +79,9 @@ export function App() {
   const [repeating, setRepeating] = useState(false);
   const [pendingCopy, setPendingCopy] = useState<RepeatResult | null>(null);
   const [copyFrom, setCopyFrom] = useState(''); // empty: the last school day with trips
-  const [addOpen, setAddOpen] = useState<boolean | null>(null); // null: open only when the day is empty
-  const [checkedAt, setCheckedAt] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState<boolean | null>(null); // null: not decided until the day has loaded
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [checked, setChecked] = useState<{ date: string; time: string } | null>(null); // the school's clock at the last good read
   const [stale, setStale] = useState(false);
   const [attendanceFor, setAttendanceFor] = useState<string | null>(null);
   const repeatSeq = useRef(0);
@@ -128,7 +131,8 @@ export function App() {
   }
   const [message, setMessage] = useState<Msg | null>(null);
   const [trips, setTrips] = useState<TripRow[] | null>(null);
-  const [error, setError] = useState<Msg | null>(null);
+  const [error, setError] = useState<Msg | null>(null); // a refused publish or copy
+  const [loadError, setLoadError] = useState<Msg | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [loading, setLoading] = useState(false);
   const [routes, setRoutes] = useState<Route[]>([]);
@@ -175,13 +179,12 @@ export function App() {
     } finally {
       setPublishing(false);
     }
-    // Refresh the board only after a publish: loading it clears the error line, which would hide why
-    // a publish was refused.
-    if (published) { setAddOpen(null); await loadBoard(); }
+    // The form stays open: the office often adds several trips in a row.
+    if (published) await loadBoard();
   }
 
   // The board follows the chosen date, so the office sees today without pressing Refresh.
-  useEffect(() => { setTrips(null); setCheckedAt(null); setStale(false); setAddOpen(null); setRepeatNote([]); setPendingCopy(null); repeatSeq.current++; setRepeating(false); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTrips(null); setChecked(null); lastOk.current = 0; setStale(false); setAddOpen(null); setError(null); setMessage(null); setRepeatNote([]); setPendingCopy(null); repeatSeq.current++; setRepeating(false); void loadBoard(); }, [serviceDate, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Copy the last school day's trips onto the chosen date. First a preview the clerk confirms
   // (source day, count, trips already there); repeating twice copies nothing new. A reply for a
@@ -204,7 +207,8 @@ export function App() {
       } else {
         setPendingCopy(null);
         setRepeatNote([msg('board.repeated', { n: r.created, date: formatDate(r.fromDate, lang) }), ...skippedNote]);
-        setAddOpen(null);
+        setAddOpen(false);
+        addButton.current?.focus(); // the confirm button just pressed is gone
         await loadBoard();
       }
     } catch (repeatError) {
@@ -216,50 +220,76 @@ export function App() {
     }
   }
 
-  // Only the latest board request may write: an older date's late reply is dropped.
+  // Only the latest board request may write: an older date's late reply is dropped. The date and
+  // identity are read when the request starts, so a publish that finishes after the clerk has moved
+  // to another day refreshes the day on screen.
   const boardLoad = useRef(0);
-  async function loadBoard() {
+  const pending = useRef(false);
+  const lastOk = useRef(0);
+  const view = useRef({ identity, serviceDate });
+  view.current = { identity, serviceDate };
+  async function loadBoard(quiet = false) {
+    if (quiet && pending.current) return;
     const mine = ++boardLoad.current;
-    setLoading(true);
-    setError(null);
+    const at = view.current;
+    pending.current = true;
+    if (!quiet) { setLoading(true); setLoadError(null); }
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const list = await listTrips(identity, serviceDate);
-      if (mine === boardLoad.current) { setTrips(list); setCheckedAt(schoolClock()); setStale(false); }
-    } catch (loadError) {
-      if (mine === boardLoad.current) setError(errorMsg(loadError));
+      const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TypeError('timeout')), BOARD_TIMEOUT_MS); });
+      const list = await Promise.race([listTrips(at.identity, at.serviceDate), timeout]);
+      if (mine !== boardLoad.current) return;
+      lastOk.current = Date.now();
+      setTrips(list); setChecked({ date: schoolToday(), time: schoolClock() }); setStale(false); setLoadError(null);
+      // An empty day opens the form, since adding trips is the only thing to do there. Once open it
+      // stays open, so a colleague's trip arriving does not close it on someone typing.
+      setAddOpen(o => o ?? list.length === 0);
+    } catch (e) {
+      if (mine !== boardLoad.current) return;
+      setStale(true);
+      if (!quiet) setLoadError(errorMsg(e));
     } finally {
-      if (mine === boardLoad.current) setLoading(false);
+      clearTimeout(timer);
+      if (mine === boardLoad.current) { pending.current = false; setLoading(false); }
     }
   }
 
-  // Today's board refreshes by itself, so the status line is never an old answer. A failed refresh
-  // keeps the last board and says since when it has not updated.
+  // Today's board refreshes by itself and as soon as someone returns to it. If it cannot, the last
+  // board stays and says when it was read.
   useEffect(() => {
-    if (tab !== 'today' || serviceDate !== schoolToday()) return;
-    const timer = setInterval(() => {
-      if (document.hidden || loading) return;
-      const mine = ++boardLoad.current;
-      listTrips(identity, serviceDate).then(
-        list => { if (mine === boardLoad.current) { setTrips(list); setCheckedAt(schoolClock()); setStale(false); } },
-        () => { if (mine === boardLoad.current) setStale(true); },
-      );
-    }, BOARD_POLL_MS);
-    return () => clearInterval(timer);
-  }, [tab, serviceDate, loading, identity.school, identity.user, identity.role]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (tab !== 'today') return;
+    const tick = () => {
+      if (document.hidden || view.current.serviceDate !== schoolToday()) return;
+      if (lastOk.current && Date.now() - lastOk.current > BOARD_STALE_MS) setStale(true);
+      void loadBoard(true);
+    };
+    tick();
+    const timer = setInterval(tick, BOARD_POLL_MS);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const now = serviceDate === schoolToday() ? schoolClock() : null;
+  // The sentence describes the board as it was read, so it is judged by the clock of that reading.
+  const now = checked?.date === serviceDate ? checked.time : null;
   const counts = boardCounts(trips ?? [], now);
-  // An empty day opens the form, since adding trips is the only thing to do there.
-  const adding = addOpen ?? trips?.length === 0;
-  const firstStart = boardOrder((trips ?? []).filter(trip => trip.status === 'scheduled'), null)[0]?.plannedStart;
-  const firstNeed = boardOrder(trips ?? [], now).find(trip => needOf(trip, now));
-  const urgent = (trips ?? []).some(trip => needOf(trip, now) === 'lost');
-  const nowLine = !trips?.length ? t('board.empty')
-    : firstNeed ? (counts.needs > 1 ? t('board.now.needs', { n: counts.needs })
-      : t(needOf(firstNeed, now) === 'lost' ? 'board.now.lost' : 'board.now.late', { trip: tripLabel(firstNeed), time: firstNeed.plannedStart ?? '' }))
+  const adding = addOpen ?? false;
+  const ordered = boardOrder(trips ?? [], now);
+  const named = (need: Need, key: AdminKey) => { const trip = ordered.find(x => needOf(x, now) === need)!; return t(key, { trip: tripLabel(trip), time: dueTime(trip) ?? '' }); };
+  const needs = [
+    counts.lost && (counts.lost === 1 ? named('lost', 'board.now.lost') : t('board.now.lostMany', { n: counts.lost })),
+    counts.late && (counts.late > 1 ? t('board.now.lateMany', { n: counts.late }) : counts.lost ? t('board.now.lateOne') : named('notStarted', 'board.now.late')),
+  ].filter(Boolean).join(', ');
+  const firstStart = ordered.filter(trip => trip.status === 'scheduled').map(dueTime).filter(Boolean).sort()[0];
+  const line = !trips?.length ? t('board.empty')
+    : needs ? needs
       : counts.active ? t(counts.active === 1 ? 'board.now.active.one' : 'board.now.active', { n: counts.active })
-        : counts.scheduled ? (firstStart ? t('board.now.next', { time: firstStart }) : t('board.now.waiting'))
-          : t(counts.completed ? 'board.now.done' : 'board.now.cancelled');
+        : counts.scheduled && serviceDate < schoolToday() ? t('board.now.past', { n: counts.scheduled })
+          : counts.scheduled ? (firstStart ? t(serviceDate > schoolToday() ? 'board.now.first' : 'board.now.next', { time: firstStart }) : t('board.now.noTime'))
+            : t(counts.completed ? 'board.now.done' : 'board.now.cancelled');
+  const readAt = checked ? (checked.date === schoolToday() ? checked.time : `${formatDate(checked.date, lang)}, ${checked.time}`) : '';
+  // Lost signal is only watched on trips tracked by the crew phone alone (ADR 0017). Say which
+  // running trips that leaves out, so a calm sentence is not read as covering them.
+  const unwatched = ordered.filter(trip => trip.status === 'active' && (trip.locationSource === 'device' || tracked.some(v => v.id === trip.vehicleId)));
 
   return (
     <main>
@@ -281,18 +311,20 @@ export function App() {
         <div className="board-top">
           <div className="board-now">
             <h2 id="board-heading">{t('board.title', { date: formatDate(serviceDate, lang) })}</h2>
-            {trips && <p className={'now' + (urgent ? ' urgent' : counts.needs ? ' late' : '')}>{nowLine}</p>}
-            {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled })].filter(Boolean).join(', ')}</p>}
-            {checkedAt && <p className={stale ? 'stale-note' : 'muted'}>{t(stale ? 'board.notUpdating' : 'board.checked', { time: checkedAt })}</p>}
+            {trips && <p className={'now' + (stale ? ' old' : counts.lost ? ' urgent' : counts.late ? ' late' : '')}>{stale ? t('board.asOf', { time: readAt, line }) : line}</p>}
+            {trips && trips.length > 0 && <p className="muted">{[counts.active && t('board.count.active', { n: counts.active }), counts.scheduled && t('board.count.scheduled', { n: counts.scheduled }), counts.completed && t('board.count.completed', { n: counts.completed }), counts.cancelled && t('board.count.cancelled', { n: counts.cancelled }), counts.noTime && t('board.count.noTime', { n: counts.noTime })].filter(Boolean).join(', ')}</p>}
+            {unwatched.length > 0 && <p className="muted">{t('board.unwatched', { trips: unwatched.map(tripLabel).join(', ') })}</p>}
+            {checked && <p className={stale ? 'stale-note' : 'muted'}>{t(stale ? 'board.notUpdating' : 'board.checked', { time: readAt })}</p>}
+            {/* Announced when what needs attention changes, not on every refresh. */}
+            <p role="status" className="sr-only">{[stale && checked && t('board.notUpdating', { time: readAt }), needs].filter(Boolean).join(' ')}</p>
           </div>
           <div className="board-tools">
             <label className="field">{t('publish.date')} <input type="date" value={serviceDate} onChange={e => { if (e.target.value) setServiceDate(e.target.value); }} required /></label>
-            <button type="button" onClick={loadBoard} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>
-            <button type="button" className={adding ? undefined : 'primary'} aria-expanded={adding} aria-controls="add-trips" onClick={() => setAddOpen(!adding)}>{t(adding ? 'board.addClose' : 'board.add')}</button>
+            <button type="button" onClick={() => { setError(null); void loadBoard(); }} disabled={loading}>{t(loading ? 'status.loading' : 'board.refresh')}</button>
+            <button type="button" ref={addButton} className={adding ? undefined : 'primary'} aria-expanded={adding} aria-controls="add-trips" onClick={() => setAddOpen(!adding)}>{t(adding ? 'board.addClose' : 'board.add')}</button>
           </div>
         </div>
-        <p role="status" className="done-note">{show(t, message)}</p>
-        <p role="alert">{show(t, error)}</p>
+        <p role="alert">{show(t, loadError)}</p>
         <div id="add-trips" className="add-trips" hidden={!adding}>
           <div className="add-copy">
             <h3>{t('board.copyTitle')}</h3>
@@ -342,6 +374,8 @@ export function App() {
             </form>
           </div>
         </div>
+        <p role="status" className="done-note">{show(t, message)}</p>
+        <p role="alert">{show(t, error)}</p>
         {pendingCopy && pendingCopy.fromDate && (
           <div role="group" aria-label={t('board.repeat')} className="confirm-row">
             <p>{t('board.repeatAsk', { n: pendingCopy.created, from: formatDate(pendingCopy.fromDate, lang), date: formatDate(serviceDate, lang) })}
@@ -356,19 +390,20 @@ export function App() {
             <caption className="sr-only">{t('board.caption')}</caption>
             <thead><tr><th>{t('board.time')}</th><th>{t('board.trip')}</th><th>{t('publish.crew')}</th><th>{t('board.bus')}</th><th>{t('board.status')}</th><th>{t('board.students')}</th><th>{t('actions.col')}</th></tr></thead>
             <tbody>
-              {boardOrder(trips, now).map(trip => { const need = needOf(trip, now); const label = tripLabel(trip); const open = attendanceFor === trip.tripId; return (
+              {ordered.map(trip => { const need = needOf(trip, now); const label = tripLabel(trip); const open = attendanceFor === trip.tripId; return (
                 <Fragment key={trip.tripId}>
-                <tr className={need ? 'needs' : undefined}>
+                <tr className={need ?? undefined}>
                   <td className="num">{trip.plannedStart ?? '-'}</td>
                   <td className="trip-name" title={trip.tripId}>{label}</td>
                   <td>{trip.crewName ?? '-'}</td>
                   <td className={trip.vehicleRegistration ? 'reg' : undefined}>{trip.vehicleRegistration ?? t('board.phone')}</td>
                   <td><span className={'badge ' + (trip.signalLost && trip.status === 'active' ? 'delayed' : STATUS_TONE[trip.status])}>{t(STATUS_LABEL[trip.status])}</span>
+                    {need === 'lost' && <> <span className="badge lost">{t('actions.badge.signalLost')}</span></>}
                     {need === 'notStarted' && <> <span className="badge warn">{t('board.notStarted')}</span></>}</td>
                   <td>{trip.studentCount ?? trip.studentIds.length}{' '}
                     <button type="button" aria-expanded={open} aria-controls={open ? 'attendance-' + trip.tripId : undefined} aria-label={t(open ? 'attendance.hideFor' : 'attendance.showFor', { trip: label })}
                       onClick={() => setAttendanceFor(open ? null : trip.tripId)}>{t(open ? 'attendance.hide' : 'attendance.show')}</button></td>
-                  <td><TripActions identity={identity} trip={trip} crew={crew} serviceDate={serviceDate} onChanged={loadBoard} /></td>
+                  <td><TripActions identity={identity} trip={trip} crew={crew} serviceDate={serviceDate} onChanged={() => loadBoard()} /></td>
                 </tr>
                 {open && <tr id={'attendance-' + trip.tripId}><td colSpan={7}><AttendancePanel identity={identity} tripId={trip.tripId} label={label} /></td></tr>}
                 </Fragment>

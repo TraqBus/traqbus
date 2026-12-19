@@ -10,7 +10,7 @@ const en = {
     title: 'Traqbus: live school bus tracking parents can trust',
     description: 'Live school bus tracking for Indian schools, in English and Hindi. Boarding marks, bus-near alerts, a phone or your AIS-140 tracker. Honest about what it knows.',
   },
-  nav: { skip: 'Skip to content', product: 'Product', story: 'A school morning', safety: 'Safety', hardware: 'Hardware', status: 'What is built', open: 'How we build', faq: 'FAQ', parents: 'For parents', demo: 'Book a demo', demoSoon: 'Demo requests open soon', other: 'हिन्दी', otherHref: '/hi/', home: 'Traqbus home' },
+  nav: { skip: 'Skip to content', product: 'Product', story: 'A school morning', safety: 'Safety', hardware: 'Hardware', status: 'What is built', open: 'How we build', faq: 'FAQ', parents: 'For parents', demo: 'Book a demo', demoSoon: 'Demo requests open soon', other: 'हिन्दी', otherHref: '/hi/', home: 'Traqbus home', main: 'Main' },
   hero: {
     h1: 'Every school bus, live',
     lede: 'Parents see where the bus is, when it will reach their stop, and when their child got on and off. When we do not know something, we say so.',
@@ -23,14 +23,14 @@ const en = {
     // The morning as sentences. Times agree with story.steps: lost at 7:38, off the bus at 7:52.
     moments: [
       { time: '7:25', tone: 'live', say: 'Bus 7 is 6 minutes from Park Gate', label: 'Live', age: 'updated 4 seconds ago' },
-      { time: '7:42', tone: 'warn', say: 'We lost Bus 7 four minutes ago', label: 'Signal delayed', age: 'last seen at the Flyover, 7:38' },
+      { time: '7:42', tone: 'warn', say: 'We lost Bus 7 four minutes ago', label: 'Signal delayed', age: 'last update at 7:38' },
       { time: '7:46', tone: 'live', say: 'Bus 7 is back on the map', label: 'Live', age: 'updated 3 seconds ago' },
       { time: '7:52', tone: 'idle', say: 'Everyone is at school', label: 'Trip completed', age: 'location sharing has ended' },
     ],
   },
   screens: {
     title: 'When the bus goes quiet, both screens say so',
-    body: 'These are our own office and parent apps, a few minutes after a test bus stopped sending its location in the middle of a trip. The office sees which bus stopped reporting. The parent sees that the estimate may be old.',
+    body: 'These are our own office and parent apps after a test bus stopped sending its location in the middle of a trip. The office sees which bus stopped reporting. The parent sees that the estimate may be old. The office warning covers buses tracked by the crew\'s phone; it does not watch fitted trackers yet.',
     office: 'School office app',
     officeAlt: 'School office app. The headline says the Park Gate bus location is not updating, above the list of today\'s trips.',
     parent: 'Parent app, web version',
@@ -48,7 +48,7 @@ const en = {
   story: {
     title: 'One morning on the Park Gate route',
     phoneSays: 'The parent\'s phone says',
-    noPush: 'No alert. The app shows "Signal delayed".',
+    noPush: '"Signal delayed" in the app. After 5 minutes, an alert: "Bus location not updating"',
     steps: [
       { time: '7:12', who: 'Crew', title: 'The trip starts', body: 'The attendant taps Start trip. From now on the phone shares the bus location, even with the screen off.', push: 'Bus has started', status: 'Live', tone: 'live', line: 'Tap to follow the bus live.' },
       { time: '7:21', who: 'Parents', title: 'Ten minutes away', body: 'The bus is about ten minutes from Park Gate. Parents who chose a ten minute warning get an alert. Others get theirs at the time they picked.', push: 'Bus is about 10 min from Park Gate', status: 'Live', tone: 'live', line: 'About 10 min to Park Gate' },
@@ -154,7 +154,7 @@ const hi: Content = {
     title: 'Traqbus: स्कूल बस की लाइव ट्रैकिंग, जिस पर माता-पिता भरोसा कर सकें',
     description: 'भारतीय स्कूलों के लिए स्कूल बस की लाइव ट्रैकिंग, हिन्दी और अंग्रेज़ी में। बस में चढ़ने और उतरने की जानकारी, बस पास आने का अलर्ट, फ़ोन या आपका AIS-140 ट्रैकर।',
   },
-  nav: { skip: 'मुख्य सामग्री पर जाएँ', product: 'प्रोडक्ट', story: 'स्कूल की एक सुबह', safety: 'सुरक्षा', hardware: 'हार्डवेयर', status: 'क्या बन चुका है', open: 'हम कैसे बनाते हैं', faq: 'सवाल', parents: 'माता-पिता के लिए', demo: 'डेमो बुक करें', demoSoon: 'डेमो के अनुरोध जल्द खुलेंगे', other: 'English', otherHref: '/', home: 'Traqbus होम' },
+  nav: { skip: 'मुख्य सामग्री पर जाएँ', product: 'प्रोडक्ट', story: 'स्कूल की एक सुबह', safety: 'सुरक्षा', hardware: 'हार्डवेयर', status: 'क्या बन चुका है', open: 'हम कैसे बनाते हैं', faq: 'सवाल', parents: 'माता-पिता के लिए', demo: 'डेमो बुक करें', demoSoon: 'डेमो के अनुरोध जल्द खुलेंगे', other: 'English', otherHref: '/', home: 'Traqbus होम', main: 'मुख्य मेन्यू' },
   hero: {
     h1: 'हर स्कूल बस, लाइव',
     lede: 'माता-पिता देखते हैं कि बस कहाँ है, उनके स्टॉप पर कब पहुँचेगी, और बच्चा कब चढ़ा और कब उतरा। जब हमें कोई बात पता नहीं होती, तो हम साफ़ बताते हैं।',
@@ -166,14 +166,14 @@ const hi: Content = {
     stops: ['डिपो', 'पार्क गेट', 'फ़्लाईओवर', 'स्कूल'],
     moments: [
       { time: '7:25', tone: 'live', say: 'बस 7 पार्क गेट से 6 मिनट दूर है', label: 'लाइव', age: '4 सेकंड पहले अपडेट हुआ' },
-      { time: '7:42', tone: 'warn', say: 'बस 7 से संपर्क टूटे चार मिनट हो गए', label: 'सिग्नल में देरी', age: 'आखिरी बार फ़्लाईओवर पर, 7:38' },
+      { time: '7:42', tone: 'warn', say: 'बस 7 से संपर्क टूटे चार मिनट हो गए', label: 'सिग्नल में देरी', age: 'आखिरी अपडेट 7:38 पर' },
       { time: '7:46', tone: 'live', say: 'बस 7 फिर नक्शे पर दिख रही है', label: 'लाइव', age: '3 सेकंड पहले अपडेट हुआ' },
       { time: '7:52', tone: 'idle', say: 'सब बच्चे स्कूल पहुँच गए', label: 'यात्रा पूरी हुई', age: 'लोकेशन भेजना बंद हो गया है' },
     ],
   },
   screens: {
     title: 'बस की खबर रुके, तो दोनों स्क्रीन बता देती हैं',
-    body: 'ये हमारे अपने ऑफ़िस और माता-पिता के ऐप हैं, यात्रा के बीच एक टेस्ट बस की लोकेशन आनी बंद होने के कुछ मिनट बाद। ऑफ़िस को दिखता है कि किस बस से जानकारी आना रुक गई। माता-पिता को दिखता है कि अनुमान पुराना हो सकता है।',
+    body: 'ये हमारे अपने ऑफ़िस और माता-पिता के ऐप हैं, यात्रा के बीच एक टेस्ट बस की लोकेशन आनी बंद होने के बाद। ऑफ़िस को दिखता है कि किस बस से जानकारी आना रुक गई। माता-पिता को दिखता है कि अनुमान पुराना हो सकता है। ऑफ़िस की यह चेतावनी क्रू के फ़ोन से चलने वाली बसों के लिए है; लगे हुए ट्रैकर पर यह अभी नज़र नहीं रखती।',
     office: 'स्कूल ऑफ़िस ऐप',
     officeAlt: 'स्कूल ऑफ़िस ऐप। सबसे ऊपर लिखा है कि Park Gate की बस की लोकेशन अपडेट नहीं हो रही, नीचे आज की ट्रिप की सूची है।',
     parent: 'माता-पिता का ऐप, वेब पर',
@@ -191,7 +191,7 @@ const hi: Content = {
   story: {
     title: 'पार्क गेट रूट की एक सुबह',
     phoneSays: 'माता-पिता के फ़ोन पर',
-    noPush: 'कोई अलर्ट नहीं। ऐप "सिग्नल में देरी" दिखाता है।',
+    noPush: 'ऐप में "सिग्नल में देरी"। 5 मिनट बाद अलर्ट: "बस की लोकेशन अपडेट नहीं हो रही"',
     steps: [
       { time: '7:12', who: 'क्रू', title: 'यात्रा शुरू', body: 'अटेंडेंट "यात्रा शुरू करें" दबाते हैं। अब से फ़ोन बस की लोकेशन भेजता है, स्क्रीन बंद होने पर भी।', push: 'बस चल पड़ी है', status: 'लाइव', tone: 'live', line: 'बस को लाइव देखने के लिए टैप करें।' },
       { time: '7:21', who: 'माता-पिता', title: 'दस मिनट दूर', body: 'बस पार्क गेट से करीब दस मिनट दूर है। जिन माता-पिता ने दस मिनट चुना है, उन्हें अलर्ट मिलता है। बाकी को उनके चुने समय पर।', push: 'बस पार्क गेट से करीब 10 मिनट दूर है', status: 'लाइव', tone: 'live', line: 'पार्क गेट तक करीब 10 मिनट' },
