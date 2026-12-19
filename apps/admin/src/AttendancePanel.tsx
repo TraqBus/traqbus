@@ -19,7 +19,7 @@ export function AttendancePanel({ identity, tripId, label }: { identity: Identit
     listAttendance(identity, tripId).then(list => { if (live) setRows(list); }, e => { if (live) setError(errorMsg(e)); });
     return () => { live = false; };
   }, [identity, tripId, attempt]);
-  const time = (at: number) => new Date(at).toLocaleTimeString(locale(lang), { hour: '2-digit', minute: '2-digit' });
+  const time = (at: number) => new Date(at).toLocaleTimeString(locale(lang), { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
   const count = (state: AttendanceRow['state']) => rows?.filter(r => r.state === state).length ?? 0;
 
   return (

@@ -54,7 +54,7 @@ export function PanicPanel({ identity }: { identity: Identity }) {
     return () => { ctx.onstatechange = null; audio.current = null; void ctx.close().catch(() => {}); };
   }, []);
 
-  const time = (iso: string | number) => new Date(iso).toLocaleTimeString(locale(lang), { hour: '2-digit', minute: '2-digit' });
+  const time = (iso: string | number) => new Date(iso).toLocaleTimeString(locale(lang), { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
   const who = (user: string | null) => (user === identity.user ? t('panic.you') : user ?? '');
 
   const load = useCallback(async () => {

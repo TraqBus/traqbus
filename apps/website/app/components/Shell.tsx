@@ -25,8 +25,6 @@ export function Shell({ lang, children }: { lang: Lang; children: React.ReactNod
   return (
     <html lang={lang} className={fontVars} suppressHydrationWarning>
       <body>
-        {/* Content is visible without JS. Motion is added by JS on top of a complete page. */}
-        <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
         {children}
       </body>
     </html>

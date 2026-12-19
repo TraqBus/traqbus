@@ -28,6 +28,9 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const [delayNote, setDelayNote] = useState('');
   const [crewId, setCrewId] = useState(trip.crewId ?? '');
   const [vehicleId, setVehicleId] = useState(trip.vehicleId ?? '');
+  // The trip as it was when the change form opened. Its choices are only right for that trip: once
+  // the trip starts or a colleague moves it, saving them could undo or drop something unseen.
+  const [opened, setOpened] = useState(trip);
 
   const [vehicles, setVehicles] = useState<Vehicle[] | null>(null);
   useEffect(() => {
@@ -42,6 +45,7 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   }, [mode, identity]);
   const openChange = () => {
     setVehicles(null);
+    setOpened(trip);
     setCrewId(trip.crewId ?? '');
     setVehicleId(trip.vehicleId ?? '');
     open('change');
@@ -73,9 +77,9 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const onChange = (e: FormEvent) => {
     e.preventDefault();
     const change: Reassignment = {};
-    if (scheduled && crewId && crewId !== trip.crewId) change.crewId = crewId;
+    if (scheduled && crewId && crewId !== opened.crewId) change.crewId = crewId;
     const bus = vehicleId || null;
-    if (bus !== (trip.vehicleId ?? null)) {
+    if (bus !== (opened.vehicleId ?? null)) {
       change.vehicleId = bus;
       // Without a bus the trip falls back to the crew phone for location.
       if (bus === null && trip.locationSource === 'device') change.locationSource = 'phone';
@@ -91,6 +95,11 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
   const running = scheduled || trip.status === 'active';
   const canDelay = running && serviceDate === schoolToday();
   const canChange = scheduled || (trip.status === 'active' && trip.locationSource === 'phone');
+  // The board refreshes by itself. Close a form only when it no longer applies to the trip, and say so.
+  const applies = mode === null || (mode === 'cancel' || mode === 'confirm' ? scheduled
+    : mode === 'end' || mode === 'endConfirm' ? trip.status === 'active' : mode === 'delay' ? canDelay
+      : canChange && trip.status === opened.status && trip.crewId === opened.crewId && trip.vehicleId === opened.vehicleId);
+  useEffect(() => { if (!applies && !busy) { setMode(null); setNote(msg('actions.closed')); } }, [applies, busy]);
   const clearDelay = () => run(async () => {
     await reportDelay(identity, trip.tripId, 0);
     return msg('actions.cleared');
@@ -99,7 +108,6 @@ export function TripActions({ identity, trip, crew, serviceDate, onChanged }: {
     <div>
       <div className="chips">
         {trip.status === 'cancelled' && <span className="badge bad" title={trip.cancelReason ?? undefined}>{t('actions.badge.cancelled')}</span>}
-        {trip.signalLost && trip.status === 'active' && <span className="badge lost">{t('actions.badge.signalLost')}</span>}
         {trip.delay && running && <span className="badge warn" title={trip.delay.note ?? undefined}>{t('actions.badge.late', { n: trip.delay.minutes })}</span>}
       </div>
       {running && mode === null && (

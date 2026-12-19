@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App.tsx';
 import { LangProvider } from './lang.tsx';
@@ -28,13 +28,15 @@ function api(routes: Record<string, Handler | unknown>) {
 const park = { id: 'p', name: 'Park Gate', lat: 28.61, lng: 77.2 };
 const school = { id: 's', name: 'School', lat: 28.62, lng: 77.21 };
 const morning = { id: 'r1', name: 'Morning A', version: 3, stops: [park, school] };
-const base = { '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] }, '/v1/incidents': { incidents: [], delayed: [] }, '/v1/invitations': { invitations: [] }, '/v1/compliance': { vehicles: [], speedLimitKmh: 40 } };
+const base = { '/v1/trips?': { trips: [] }, '/v1/students': { students: [{ studentId: 'kid', rosterNumber: '7' }] }, '/v1/routes': { routes: [] }, '/v1/vehicles': { vehicles: [] }, '/v1/incidents': { incidents: [], delayed: [] }, '/v1/invitations': { invitations: [] }, '/v1/compliance': { vehicles: [], speedLimitKmh: 40 } };
 const inv = (over: Record<string, unknown>) => ({ id: 'i1', role: 'guardian', studentId: 'kid', rosterNumber: '7', phone: '+919876543210', name: null, status: 'pending',
   createdAt: '2026-12-12T05:00:00Z', createdBy: 'dispatcher-a', expiresAt: '2026-12-26T05:00:00Z', claimedAt: null, revokedAt: null, ...over });
 const bus = { id: 'v1', registration: 'DL01AB1234', devices: [] as unknown[] };
 const incident = { id: 'inc1', vehicleId: 'v1', registration: 'DL01AB1234', tripId: 't1', crewId: 'crew', openedAt: '2026-12-12T02:00:00Z',
   lastPressAt: '2026-12-12T02:01:00Z', presses: 3, latitude: 26.9, longitude: 75.8, lastLatitude: 26.91, lastLongitude: 75.81, acknowledgedAt: null, acknowledgedBy: null,
   resolvedAt: null, resolvedBy: null, resolution: null, note: null };
+
+const now = () => document.querySelector('.board-now .now')?.textContent;
 
 async function openTab(name: string) {
   await userEvent.click(await screen.findByRole('tab', { name }));
@@ -55,6 +57,10 @@ describe('Admin app', () => {
       '/v1/trips?': { trips: [{ tripId: 'trip-1234abcd', status: 'scheduled', studentIds: [], studentCount: 3, routeName: 'Morning A' }] },
     });
     render(<App />);
+    // A day that already has trips shows them; the form is behind a button.
+    await screen.findByText('Morning A');
+    expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add trips' }));
     await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
     expect(await screen.findByText(/Published trip trip-123/)).toBeTruthy();
     expect(await screen.findByText('Scheduled')).toBeTruthy();
@@ -103,6 +109,7 @@ describe('Admin app', () => {
     expect(await screen.findByText(/2 trips copied from .*1 not copied/)).toBeTruthy();
     expect(copied).toBe(true);
     // A chosen source day is sent with the preview.
+    await userEvent.click(screen.getByRole('button', { name: 'Add trips' }));
     await userEvent.type(screen.getByLabelText('Copy from (optional)'), '2026-12-11');
     await userEvent.click(screen.getByRole('button', { name: 'Copy trips from that day' }));
     await screen.findByRole('button', { name: 'Copy trips' });
@@ -128,6 +135,217 @@ describe('Admin app', () => {
     render(<App />);
     await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Route' }), await screen.findByRole('option', { name: 'Morning A' }));
     await waitFor(() => expect((screen.getByRole('textbox', { name: 'Students' }) as HTMLInputElement).value).toBe(''));
+  });
+
+  it('leads with the trips that need attention and says when it last checked', async () => {
+    api({ ...base, '/v1/trips?': { trips: [
+      { tripId: 'a', status: 'active', studentIds: [], plannedStart: '07:10', routeName: 'Morning A' },
+      { tripId: 'b', status: 'active', studentIds: [], plannedStart: '07:40', routeName: 'Morning B', signalLost: true }] } });
+    render(<App />);
+    await screen.findByText('Morning B');
+    expect(now()).toBe('Morning B: bus location is not updating');
+    expect(screen.getByText('Bus location not updating')).toBeTruthy();
+    expect(screen.getByText('2 on the road')).toBeTruthy();
+    expect(screen.getByText(/^Checked at \d\d:\d\d$/)).toBeTruthy();
+    const rows = within(screen.getByRole('table', { name: /Trips on/ })).getAllByRole('row');
+    expect(rows[1].textContent).toContain('Morning B');
+  });
+
+  describe('over time', () => {
+    const trip = (over: Record<string, unknown>) => ({ tripId: 'a', status: 'scheduled', studentIds: [], plannedStart: '07:00', routeName: 'A', ...over });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const at = (ist: string) => vi.setSystemTime(new Date(ist + '+05:30'));
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('a board opened the evening before starts refreshing when its day comes', async () => {
+      at('2026-12-18T18:00:00');
+      let trips = [trip({})];
+      api({ ...base, '/v1/trips?': () => ({ body: { trips } }) });
+      render(<App />);
+      await wait(0);
+      fireEvent.change(screen.getByLabelText('Service date'), { target: { value: '2026-12-19' } });
+      await wait(0);
+      expect(now()).toBe('First trip starts at 07:00');
+      trips = [trip({ status: 'active' })];
+      at('2026-12-19T08:00:00');
+      await wait(60_000);
+      expect(now()).toBe('1 trip on the road');
+      expect(screen.getByText(/^Checked at 08:0/)).toBeTruthy();
+    });
+
+    it('a hung request counts as not updating, and the old board is dated', async () => {
+      at('2026-12-19T07:10:00');
+      api({ ...base, '/v1/trips?': { trips: [trip({ status: 'active' })] } });
+      render(<App />);
+      await wait(0);
+      expect(now()).toBe('1 trip on the road');
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+      await wait(120_000);
+      expect(now()).toBe('At 07:10: 1 trip on the road');
+      expect(screen.getAllByText(/Not updating. Last checked at 07:10/)).toHaveLength(2); // seen and announced
+    });
+
+    it('drops what it said about a tracker once the bus list fails or hangs, and says so', async () => {
+      at('2026-12-19T08:00:00');
+      const unit = { id: 'u', kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null, silentOnTrip: 'a' };
+      const calls = api({ ...base, '/v1/vehicles': { vehicles: [{ ...bus, devices: [unit] }] }, '/v1/trips?': { trips: [trip({ status: 'active', locationSource: 'device', vehicleId: 'v1' })] } });
+      render(<App />);
+      await wait(0);
+      expect(now()).toBe('A: bus location is not updating');
+      const answer = globalThis.fetch;
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url === '/v1/vehicles' ? new Promise(() => {}) : answer(url, init))));
+      await wait(60_000);
+      expect(now()).toBe('1 trip on the road');
+      expect(screen.getByText(/Bus details did not load/)).toBeTruthy();
+      expect(calls.length).toBeGreaterThan(0);
+    });
+
+    it('the form on an empty day stays open when a colleague adds a trip', async () => {
+      at('2026-12-19T07:10:00');
+      let trips: unknown[] = [];
+      api({ ...base, '/v1/trips?': () => ({ body: { trips } }) });
+      render(<App />);
+      await wait(0);
+      const students = screen.getByRole('textbox', { name: 'Students' });
+      students.focus();
+      trips = [trip({ plannedStart: '08:00' })];
+      await wait(30_000);
+      expect(now()).toBe('Next trip starts at 08:00');
+      expect(document.activeElement).toBe(students);
+      expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy();
+    });
+
+    it('a publish that finishes after the date changed refreshes the day on screen', async () => {
+      at('2026-12-19T07:10:00');
+      let done = () => {};
+      const calls = api(base);
+      const answer = globalThis.fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') { await new Promise<void>(r => { done = r; }); return res(201, { tripId: 'x' }); }
+        return answer(url, init);
+      }));
+      render(<App />);
+      await wait(0);
+      fireEvent.submit(screen.getByRole('button', { name: 'Publish' }).closest('form')!);
+      fireEvent.change(screen.getByLabelText('Service date'), { target: { value: '2026-12-20' } });
+      await wait(0);
+      done();
+      await wait(0);
+      const loads = calls.filter(c => c.url.startsWith('/v1/trips?'));
+      expect(loads.at(-1)!.url).toContain('2026-12-20');
+    });
+
+    it('names the lost bus before late ones, counts a reported delay, and says what is not watched', async () => {
+      at('2026-12-19T07:50:00');
+      let trips = [trip({ plannedStart: '07:00' }), trip({ tripId: 'b', routeName: 'B', plannedStart: '07:10' }), trip({ tripId: 'c', routeName: 'C', plannedStart: '07:30', status: 'active', signalLost: true })];
+      api({ ...base, '/v1/trips?': () => ({ body: { trips } }) });
+      render(<App />);
+      await wait(0);
+      expect(now()).toBe('C: bus location is not updating, 2 trips should have started');
+      trips = [trip({ plannedStart: '07:30', delay: { minutes: 30, note: null, reportedAt: 'x' } })];
+      await wait(30_000);
+      expect(now()).toBe('Next trip starts at 08:00');
+      at('2026-12-19T08:02:00');
+      await wait(30_000);
+      expect(now()).toBe('A is due to start, 08:00');
+      trips = [trip({ status: 'completed' }), trip({ tripId: 'b', status: 'cancelled' })];
+      await wait(30_000);
+      expect(now()).toBe('All trips are finished or cancelled');
+    });
+  });
+
+  it('leads with a silent fitted tracker, and names the phone trips nobody watches', async () => {
+    const unit = (silentOnTrip: string | null) => ({ id: 'u' + silentOnTrip, kind: 'ais140', activatedAt: '2026-12-01T00:00:00Z', revokedAt: null, lastSeenAt: null, silentOnTrip });
+    const row = { status: 'active', studentIds: [], plannedStart: '07:10' };
+    let fleet: unknown = { vehicles: [{ ...bus, devices: [unit('a')] }, { ...bus, id: 'v2', devices: [unit('c'), unit(null)] }] };
+    api({ ...base, '/v1/vehicles': () => (fleet ? { body: fleet } : { status: 500, body: {} }), '/v1/trips?': { trips: [
+      { ...row, tripId: 'a', routeName: 'A', vehicleId: 'v1', locationSource: 'device' },
+      { ...row, tripId: 'b', routeName: 'B', vehicleId: 'v1', locationSource: 'phone' },
+      { ...row, tripId: 'c', routeName: 'C', vehicleId: 'v2', locationSource: 'device' }] } }); // C still has a working unit
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(now()).toBe('A: bus location is not updating'));
+    expect(screen.getByText(/may not show here: B, C$/)).toBeTruthy();
+    unmount();
+    fleet = { vehicles: [{ ...bus, devices: [{ ...unit(null), revokedAt: '2026-12-19T01:00:00Z' }] }] }; // its only unit removed mid-trip
+    const second = render(<App />);
+    await waitFor(() => expect(now()).toBe('A: bus location is not updating'));
+    second.unmount();
+    fleet = null;
+    render(<App />);
+    expect(await screen.findByText(/Bus details did not load/)).toBeTruthy();
+  });
+
+  it('never offers one route the students of another, while the list loads or after it fails', async () => {
+    const evening = { ...morning, id: 'r2', name: 'Evening B' };
+    let fail = true;
+    const calls = api({ ...base, '/v1/routes': { routes: [morning, evening] }, '/v1/routes/r1/assignments': { assignments: [{ studentId: 'k1', stopId: 'p' }] },
+      '/v1/routes/r2/assignments': () => (fail ? { status: 500, body: {} } : { body: { assignments: [{ studentId: 'k2', stopId: 'p' }] } }) });
+    render(<App />);
+    const route = await screen.findByRole('combobox', { name: /^Route/ });
+    await screen.findByRole('option', { name: 'Evening B' });
+    const students = screen.getByRole('textbox', { name: 'Students' }) as HTMLInputElement;
+    fireEvent.change(route, { target: { value: 'r1' } });
+    await waitFor(() => expect(students.value).toBe('k1'));
+    fireEvent.change(route, { target: { value: 'r2' } });
+    expect(students.value).toBe('');
+    await screen.findByText(/students did not load/);
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' })); // the empty field is required
+    expect(calls.some(c => c.method === 'POST')).toBe(false);
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(students.value).toBe('k2'));
+    fireEvent.change(route, { target: { value: '' } });
+    expect(students.value).toBe(''); // no route keeps no route's students
+    fail = true;
+    fireEvent.change(route, { target: { value: 'r2' } });
+    await screen.findByText(/students did not load/);
+    fireEvent.change(students, { target: { value: 'typed' } });
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull(); // nothing left to wipe what was typed
+  });
+
+  it('copies the day the question named, even when the clerk left the day to the server', async () => {
+    const calls = api({ ...base, 'POST /v1/trips/repeat': () => ({ body: { fromDate: '2026-12-18', created: 3, existing: 0, skipped: [] } }) });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Copy .*trips/ }));
+    const row = (await screen.findByText(/Copy 3 trips from/)).closest('.confirm-row') as HTMLElement;
+    await userEvent.click(row.querySelector('button')!);
+    await waitFor(() => expect(calls.filter(c => c.method === 'POST').map(c => c.body)).toMatchObject([{ preview: true }, { preview: false, fromDate: '2026-12-18' }]));
+  });
+
+  it('asks again when the day to copy from changes, so it never copies a day it did not name', async () => {
+    const calls = api({ ...base, 'POST /v1/trips/repeat': () => ({ body: { fromDate: '2026-12-14', created: 3, existing: 0, skipped: [] } }) });
+    render(<App />);
+    const from = await screen.findByLabelText('Copy from (optional)');
+    fireEvent.change(from, { target: { value: '2026-12-14' } });
+    await userEvent.click(screen.getByRole('button', { name: /^Copy trips from/ }));
+    await screen.findByText(/Copy 3 trips from/);
+    fireEvent.change(from, { target: { value: '2026-12-15' } });
+    expect(screen.queryByText(/Copy 3 trips from/)).toBeNull();
+    expect(calls.filter(c => c.method === 'POST' && (c.body as { preview?: boolean }).preview === false)).toHaveLength(0);
+  });
+
+  it('a half-typed date keeps the board and is put back on leaving the field', async () => {
+    const calls = api(base);
+    render(<App />);
+    const date = await screen.findByLabelText('Service date') as HTMLInputElement;
+    const before = date.value;
+    const loads = calls.length;
+    fireEvent.change(date, { target: { value: '' } });
+    expect(date.value).toBe(''); // not rewritten under the person typing
+    expect(calls.length).toBe(loads);
+    fireEvent.blur(date);
+    expect(date.value).toBe(before);
+  });
+
+  it('keeps the add form open across a date change once someone has used it', async () => {
+    api({ ...base, '/v1/trips?': { trips: [{ tripId: 'a', status: 'completed', studentIds: [], routeName: 'A' }] } });
+    render(<App />);
+    await screen.findByText('A');
+    await userEvent.click(screen.getByRole('button', { name: 'Add trips' }));
+    fireEvent.change(screen.getByLabelText('Service date'), { target: { value: '2027-01-05' } });
+    await screen.findByText('A');
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeTruthy();
   });
 
   it('tabs move with the arrow keys', async () => {

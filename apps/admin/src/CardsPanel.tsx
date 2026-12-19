@@ -43,7 +43,7 @@ export function CardsPanel({ students }: { students: Student[] }) {
       }`}</style>
       <h2>{t('cards.title')}</h2>
       <p style={{ color: 'var(--muted)', marginTop: 0 }}>{t('cards.help')}</p>
-      <label>{t('cards.filter')} <input value={filter} onChange={e => { setFilter(e.target.value); setCards(null); }} /></label>{' '}
+      <label className="field inline-field">{t('cards.filter')} <input value={filter} onChange={e => { setFilter(e.target.value); setCards(null); }} /></label>{' '}
       <button type="button" onClick={() => void prepare()} disabled={busy || chosen.length === 0}>
         {busy ? t('cards.preparing') : t(chosen.length === 1 ? 'cards.prepare.one' : 'cards.prepare.many', { n: chosen.length })}
       </button>

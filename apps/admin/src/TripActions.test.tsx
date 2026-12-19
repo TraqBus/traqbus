@@ -43,6 +43,30 @@ describe('TripActions', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
+  it('a board refresh closes a form that no longer fits the trip, says so, and keeps one that does', async () => {
+    const calls = stub(200, { tripId: 't1', status: 'scheduled', changed: true });
+    const ui = (trip: TripRow) => <LangProvider><TripActions identity={identity} trip={trip} crew={[{ userId: 'crew2', name: 'Anita' }]} serviceDate={schoolToday()} onChanged={vi.fn()} /></LangProvider>;
+    const { rerender } = render(ui(row()));
+    await userEvent.click(screen.getByRole('button', { name: 'Change bus or crew' }));
+    rerender(ui(row({ vehicleId: 'bus2' }))); // a colleague moved it to bus2
+    expect(screen.queryByRole('button', { name: 'Save change' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('this form was closed');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change bus or crew' }));
+    await userEvent.selectOptions(screen.getByLabelText('Crew'), 'crew2');
+    rerender(ui(row({ vehicleId: 'bus2', status: 'active' }))); // the crew started it
+    expect(screen.queryByRole('button', { name: 'Save change' })).toBeNull();
+    expect(calls).toHaveLength(0);
+
+    rerender(ui(row({ vehicleId: 'bus2' })));
+    await userEvent.click(await screen.findByRole('button', { name: 'Report delay' }));
+    rerender(ui(row({ status: 'active' }))); // the crew started: a delay still applies
+    expect(screen.getByRole('button', { name: 'Send delay' })).toBeTruthy();
+    rerender(ui(row({ status: 'completed' })));
+    expect(screen.queryByRole('button', { name: 'Send delay' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('this form was closed');
+  });
+
   it('sends the reason parents see when one is picked', async () => {
     const calls = stub(200, { tripId: 't1', status: 'cancelled', reason: 'Rain', reasonCode: 'weather', cancelledAt: 'x' });
     show(row());
@@ -54,10 +78,9 @@ describe('TripActions', () => {
     expect(calls).toEqual([{ url: '/v1/trips/t1/cancel', method: 'POST', body: { reason: 'Rain', reasonCode: 'weather' } }]);
   });
 
-  it('ends a running trip after a reason and a confirm step, and flags a silent phone', async () => {
+  it('ends a running trip after a reason and a confirm step', async () => {
     const calls = stub(200, { tripId: 't1', status: 'completed', reason: 'Phone died', endedAt: 'x', finalSequence: 3 });
     show(row({ status: 'active', signalLost: true }));
-    expect(screen.getByText('Bus location not updating')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'End trip' }));
     await userEvent.type(screen.getByLabelText(/Why the office/), 'Phone died');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));

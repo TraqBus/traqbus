@@ -31,6 +31,9 @@ export function seenText(device: FleetDevice, now: number, lang: Lang = 'en'): {
 export const silentDevices = (vehicles: Vehicle[]) =>
   vehicles.flatMap(v => v.devices.filter(d => d.silentOnTrip).map(d => ({ id: d.id, registration: v.registration })));
 
+// A running tracker trip on this bus has nothing to follow: no working unit left, or every one silent.
+export const trackersLost = (v: Vehicle): boolean => v.devices.filter(d => !d.revokedAt && d.activatedAt).every(d => d.silentOnTrip);
+
 // A bus can be a trip source only with a confirmed, unrevoked unit.
 export const hasActiveDevice = (v: Vehicle) => v.devices.some(d => !d.revokedAt && d.activatedAt);
 
@@ -133,7 +136,7 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
   const idProblem = kind === 'ais140' && deviceId && !/^\d{15}$/.test(deviceId.trim()) ? t('fleet.imeiProblem') : '';
 
   return (
-    <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 12, marginTop: 12 }}>
+    <div className="bus-row">
       {editing ? (
         <form aria-label={t('fleet.edit', { reg: vehicle.registration })} onSubmit={e => {
           e.preventDefault();
@@ -168,6 +171,8 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
         </ul>
       )}
 
+      <details>
+      <summary>{t('fleet.addTracker')}</summary>
       <form aria-label={t('fleet.addTracker.form', { reg: vehicle.registration })} onSubmit={e => {
         e.preventDefault();
         const id = deviceId.trim();
@@ -192,6 +197,7 @@ function VehicleRow({ vehicle, busy, run, identity, onSecret }: {
         <button type="submit" disabled={busy || !deviceId.trim() || !!idProblem}>{t('fleet.addTracker')}</button>
         {idProblem && <span style={{ color: 'var(--bad)', marginLeft: 8 }}>{idProblem}</span>}
       </form>
+      </details>
     </div>
   );
 }
