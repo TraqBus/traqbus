@@ -284,7 +284,7 @@ describe('Admin app', () => {
     render(<App />);
     const route = await screen.findByRole('combobox', { name: /^Route/ });
     await screen.findByRole('option', { name: 'Evening B' });
-    const students = screen.getByLabelText('Students') as HTMLInputElement;
+    const students = screen.getByRole('textbox', { name: 'Students' }) as HTMLInputElement;
     fireEvent.change(route, { target: { value: 'r1' } });
     await waitFor(() => expect(students.value).toBe('k1'));
     fireEvent.change(route, { target: { value: 'r2' } });
