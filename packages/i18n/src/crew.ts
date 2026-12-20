@@ -198,6 +198,12 @@ const en = {
   'duty.skipped': 'do not stop today',
   'duty.directions': 'Directions',
   'error.sentBefore': 'An earlier version of this report was already sent. Send again to send this one too.',
+  'photo.take': 'Take a photo',
+  'photo.choose': 'Choose a photo',
+  'photo.remove': 'Remove photo',
+  'photo.added': 'Photo added',
+  'photo.denied': 'Traqbus may not use the camera. Allow it in the phone settings, or choose a photo.',
+  'photo.failed': 'That photo could not be used. Try another one.',
 } as const;
 
 export type CrewKey = keyof typeof en;
@@ -397,6 +403,12 @@ const hi: Record<CrewKey, string> = {
   'duty.skipped': 'आज न रुकें',
   'duty.directions': 'रास्ता देखें',
   'error.sentBefore': 'इस रिपोर्ट का पहला रूप पहले ही भेजा जा चुका है। इसे भी भेजने के लिए दोबारा भेजें।',
+  'photo.take': 'फ़ोटो लें',
+  'photo.choose': 'फ़ोटो चुनें',
+  'photo.remove': 'फ़ोटो हटाएँ',
+  'photo.added': 'फ़ोटो जुड़ गई',
+  'photo.denied': 'Traqbus को कैमरे की अनुमति नहीं है। फ़ोन की सेटिंग में अनुमति दें, या फ़ोटो चुनें।',
+  'photo.failed': 'यह फ़ोटो इस्तेमाल नहीं हो सकी। दूसरी फ़ोटो चुनें।',
 };
 
 export const crew: Catalog<CrewKey> = { en, hi };

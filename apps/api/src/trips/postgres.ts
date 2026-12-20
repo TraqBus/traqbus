@@ -23,12 +23,18 @@ function toFix(row: FixRow): Fix {
   };
 }
 
-// A guardian's location is fresh only if the server received a fix recently.
-// Freshness uses the server receive time, never the device clock. The threshold
+// A guardian's location is fresh only if the server received a recent fix recently. The threshold
 // is ~3 missed 10-second samples; tune it once real freshness targets exist (#14).
 const STALE_AFTER_MS = 30_000;
 // A fix captured within this long clears the silent-phone flag (generous for phone clock skew).
 const RECOVERED_CAPTURE_AGE_MS = 120_000;
+// How old a phone position is. Normally the time since it arrived, so a phone clock that is a little
+// wrong does not matter. A position captured longer ago than the skew allowance is a replay from a
+// dead zone and counts from its capture, so it is never shown as live.
+// shortcut: a phone clock more than 2 minutes slow always shows as delayed, send the phone's own clock with each fix if it happens
+export const PHONE_AGE_MS = `greatest(0, (extract(epoch FROM (now() - received_at)) * 1000)::bigint,
+  CASE WHEN captured_at < (extract(epoch FROM now()) * 1000)::bigint - ${RECOVERED_CAPTURE_AGE_MS}
+    THEN (extract(epoch FROM now()) * 1000)::bigint - captured_at END)`;
 type Freshness = 'fresh' | 'stale' | 'unavailable' | 'completed';
 // name and class (ADR 0017) go only to the office and to the child's own guardians.
 type Student = { studentId: string; rosterNumber: string; name: string | null; class: string | null };
@@ -428,7 +434,7 @@ export function postgresTrips(pool: Pool) {
            (link.school_id, link.guardian_id, link.guardian_role) AND member.revoked_at IS NULL
          LEFT JOIN LATERAL (
            (SELECT sequence, latitude, longitude, captured_at, 'phone'::text AS source,
-                   (greatest(0, extract(epoch FROM (now() - received_at)) * 1000))::bigint AS age_ms
+                   ${PHONE_AGE_MS} AS age_ms
             FROM location_fixes
             WHERE t.location_source = 'phone' AND school_id = t.school_id AND trip_id = t.id AND t.status = 'active'
             ORDER BY sequence DESC LIMIT 1)
@@ -460,7 +466,8 @@ export function postgresTrips(pool: Pool) {
       const row = rows[0];
       if (!row) throw new TripProblem(404, 'Trip not found');
       const ageMs = row.age_ms === null ? null : Number(row.age_ms);
-      // receiveAgeMs is the time since the server last heard from the bus (health).
+      // receiveAgeMs is the time since the server last heard from the bus, or since the capture when
+      // what it heard was an old position (PHONE_AGE_MS).
       // Location age, if shown on a map, is the client's own captured_at delta.
       const latest = row.source === null ? null : {
         ...(row.sequence === null ? {} : { sequence: Number(row.sequence) }),

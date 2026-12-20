@@ -1,6 +1,4 @@
 // The crew's day around a trip (ADR 0018): check in, the stops, who to call, SOS and bus problems.
-// shortcut: no photo with a bus problem here (the web page has it); the app already has the camera,
-// so add one when an office asks for pictures.
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -8,6 +6,7 @@ import { ApiError, directionsTo, ISSUE_CATEGORIES, VEHICLE_CHECKS, type Duty, ty
 import { locale } from '../../../packages/i18n/src/index.ts';
 import { api, crewSession } from './api.ts';
 import { useLang } from './lang.tsx';
+import { PhotoField, type Photo } from './photo.tsx';
 import { color, radius, space, type } from './theme.ts';
 import { Button, Field, ui } from './ui.tsx';
 
@@ -103,12 +102,15 @@ export function IssueReport({ school, user, tripId }: Who & { tripId: string }) 
   const [id, setId] = useState(newId); // kept through a failed send, so a retry is the same report
   const [category, setCategory] = useState<IssueCategory>('breakdown');
   const [note, setNote] = useState('');
-  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'failed' | 'changed'>('idle');
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'photoFailed' | 'failed' | 'changed'>('idle');
   const send = async () => {
     setState('sending');
     try {
       await api.reportIssue(crewSession(school, user), { id, tripId, category, ...(note.trim() ? { note: note.trim() } : {}) });
-      setState('sent'); setOpen(false); setNote(''); setId(newId());
+      // The report is in; a photo that fails does not undo it.
+      const photoSent = !photo || await api.uploadFile(crewSession(school, user), { ownerKind: 'issue', ownerId: id, ...photo.file }).then(() => true, () => false);
+      setState(photoSent ? 'sent' : 'photoFailed'); setOpen(false); setNote(''); setPhoto(null); setId(newId());
     } catch (e) { if (e instanceof ApiError && e.status === 409) { setId(newId()); setState('changed'); } else setState('failed'); }
   };
   return (
@@ -122,10 +124,11 @@ export function IssueReport({ school, user, tripId }: Who & { tripId: string }) 
           </Pressable>
         ))}</View>
         <Field label={t('issue.note')} value={note} onChangeText={setNote} maxLength={500} />
+        <PhotoField label={t('issue.photo')} photo={photo} onChange={setPhoto} />
         <Button label={t('issue.send')} busy={state === 'sending'} onPress={() => void send()} />
         <Button tone="quiet" label={t('issue.close')} onPress={() => setOpen(false)} />
       </>}
-      {state === 'sent' && <Text accessibilityLiveRegion="polite" style={styles.text}>{t('issue.sent')}</Text>}
+      {(state === 'sent' || state === 'photoFailed') && <Text accessibilityLiveRegion="polite" style={styles.text}>{t(`issue.${state}`)}</Text>}
       {(state === 'failed' || state === 'changed') && <Text accessibilityRole="alert" style={ui.error}>{t(state === 'failed' ? 'error.offline' : 'error.sentBefore')}</Text>}
     </View>
   );

@@ -1,6 +1,5 @@
 // What the school tells a parent, and what a parent tells the school (ADR 0018): messages, the
 // child's route with its stops and phone numbers, and complaints.
-// shortcut: no photo with a complaint here (the web page has it); add expo-image-picker if parents ask.
 import { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ApiError, COMPLAINT_CATEGORIES, studentName, type ComplaintCategory, type PastTrip, type Student } from '../../../packages/api-client/src/index.ts';
@@ -9,6 +8,7 @@ import { schoolToday } from '../../../packages/api-client/src/service-date.ts';
 import { locale, type Msg } from '../../../packages/i18n/src/index.ts';
 import { api, guardianSession } from './api.ts';
 import { useLang } from './lang.tsx';
+import { PhotoField, type Photo } from './photo.tsx';
 import { color, radius, space, type } from './theme.ts';
 import { Button, Field, ui } from './ui.tsx';
 
@@ -98,14 +98,17 @@ export function Complaints({ school, user, students }: Who & { students: Student
   const [category, setCategory] = useState<ComplaintCategory>('late');
   const [studentId, setStudentId] = useState(students[0]?.studentId ?? '');
   const [body, setBody] = useState('');
+  const [photo, setPhoto] = useState<Photo | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ msg: Msg; bad: boolean } | null>(null);
   const send = async () => {
     setBusy(true); setNote(null);
     try {
       await api.sendComplaint(guardianSession(school, user), { id, category, body: body.trim(), ...(studentId ? { studentId } : {}) });
-      setBody(''); setId(newId()); setOpen(false);
-      setNote({ msg: { key: 'complaint.sent' }, bad: false });
+      // The complaint is in; a photo that fails does not undo it.
+      const photoSent = !photo || await api.uploadFile(guardianSession(school, user), { ownerKind: 'complaint', ownerId: id, ...photo.file }).then(() => true, () => false);
+      setBody(''); setPhoto(null); setId(newId()); setOpen(false);
+      setNote({ msg: { key: photoSent ? 'complaint.sent' : 'complaint.photoFailed' }, bad: !photoSent });
       await load();
     } catch (e) {
       const before = e instanceof ApiError && e.status === 409; // an earlier version of this text did arrive
@@ -132,6 +135,7 @@ export function Complaints({ school, user, students }: Who & { students: Student
           <Choice label={t('complaint.about')} options={COMPLAINT_CATEGORIES.map(c => [c, t(`complaint.${c}`)])} value={category} onChange={setCategory} />
           {students.length > 1 && <Choice label={t('complaint.child')} options={students.map(s => [s.studentId, studentName(s) ?? t('child.roll', { roll: s.rosterNumber })])} value={studentId} onChange={setStudentId} />}
           <Field label={t('complaint.body')} value={body} onChangeText={setBody} maxLength={1000} multiline />
+          <PhotoField label={t('complaint.photo')} photo={photo} onChange={setPhoto} />
           <Button label={t('complaint.send')} busy={busy} disabled={!body.trim()} onPress={() => void send()} />
         </View>
       )}

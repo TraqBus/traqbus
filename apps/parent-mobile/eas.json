@@ -10,7 +10,8 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      }
+      },
+      "environment": "development"
     },
     "preview": {
       "extends": "base",
@@ -19,14 +20,16 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE-staging.fly.dev"
-      }
+        "EXPO_PUBLIC_API_URL": "https://traqbus-api-staging.onrender.com"
+      },
+      "environment": "preview"
     },
     "production": {
       "extends": "base",
       "android": {
         "buildType": "app-bundle"
-      }
+      },
+      "environment": "production"
     },
     "base": {
       "node": "24.16.0"

@@ -7,6 +7,7 @@ import { dispatchDue } from '../../apps/api/src/notifications/outbox.ts';
 import { EXCEPTIONS_PATH, tripExceptionHttp, tripExceptions } from '../../apps/api/src/trips/exceptions.ts';
 import { tripHttp } from '../../apps/api/src/trips/http.ts';
 import { postgresTrips } from '../../apps/api/src/trips/postgres.ts';
+import { operationsHttp } from '../../apps/api/src/school/operations.ts';
 import { runtimeSchema } from '../helpers/runtime-schema.mjs';
 
 // Cancel reasons parents see, the office ending a running trip, and the silent crew phone alert
@@ -192,4 +193,19 @@ test('silent crew phone: one alert per loss, not for tracker trips, re-arms afte
   await w.disp('POST', `/v1/trips/${phone}/office-end`, { reason: 'Crew phone died' });
   const row = (await w.setup.query('SELECT signal_lost_at FROM trips WHERE id = $1', [phone])).rows[0];
   assert.equal(row.signal_lost_at, null);
+});
+
+test('a position saved in a dead zone is never shown as live, to parents or the office', async t => {
+  const w = await world(t);
+  const trip = await w.publish(), session = await w.start(trip);
+  const seen = async () => {
+    const { freshness, latest } = (await w.call('gA', 'guardian', 'GET', `/v1/trips/${trip}/students/kidA`)).body;
+    const live = await operationsHttp(w.pool, fixtureAuthenticate(w.pool), error => { throw error; })(new Request('http://x/v1/live', {
+      headers: { 'x-test-user': 'disp', 'x-test-school': 's1', 'x-test-role': 'dispatcher' } }));
+    return [freshness, Math.round(latest.receiveAgeMs / 60_000), (await live.json()).buses[0].fresh];
+  };
+  await w.fix(trip, session, 1, Date.now() - 10 * 60_000);
+  assert.deepEqual(await seen(), ['stale', 10, false], 'just arrived, but ten minutes old');
+  await w.fix(trip, session, 2, Date.now() - 60_000);
+  assert.deepEqual(await seen(), ['fresh', 0, true], 'a phone clock one minute slow is still live');
 });

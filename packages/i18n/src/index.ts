@@ -218,6 +218,12 @@ const en = {
   'push.complaintStatus': 'There is an update on your complaint',
   'absence.failed': 'Could not check what the school already knows. Reload the page to try again.',
   'absence.retry': 'Could not load. Try again',
+  'photo.take': 'Take a photo',
+  'photo.choose': 'Choose a photo',
+  'photo.remove': 'Remove photo',
+  'photo.added': 'Photo added',
+  'photo.denied': 'Traqbus may not use the camera. Allow it in the phone settings, or choose a photo.',
+  'photo.failed': 'That photo could not be used. Try another one.',
 } as const;
 
 export type Key = keyof typeof en;
@@ -434,6 +440,12 @@ const hi: Record<Key, string> = {
   'push.complaintStatus': 'आपकी शिकायत पर नई जानकारी है',
   'absence.failed': 'यह पता नहीं चल सका कि स्कूल को पहले से क्या पता है। दोबारा कोशिश के लिए पेज फिर से खोलें।',
   'absence.retry': 'लोड नहीं हुआ। फिर कोशिश करें',
+  'photo.take': 'फ़ोटो लें',
+  'photo.choose': 'फ़ोटो चुनें',
+  'photo.remove': 'फ़ोटो हटाएँ',
+  'photo.added': 'फ़ोटो जुड़ गई',
+  'photo.denied': 'Traqbus को कैमरे की अनुमति नहीं है। फ़ोन की सेटिंग में अनुमति दें, या फ़ोटो चुनें।',
+  'photo.failed': 'यह फ़ोटो इस्तेमाल नहीं हो सकी। दूसरी फ़ोटो चुनें।',
 };
 
 

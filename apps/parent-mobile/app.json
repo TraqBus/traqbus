@@ -9,12 +9,13 @@
     "backgroundColor": "#0B0F14",
     "ios": {
       "bundleIdentifier": "tech.traqbus.parent",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {}
     },
     "android": {
       "package": "tech.traqbus.parent",
       "permissions": [
-        "POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS"
       ]
     },
     "plugins": [
@@ -27,7 +28,21 @@
       ],
       "expo-localization",
       "@clerk/expo",
-      "expo-secure-store"
-    ]
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Traqbus uses the camera only for a photo you add to a complaint.",
+          "photosPermission": "Traqbus opens only the photo you choose.",
+          "microphonePermission": false
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b6073f6a-84ee-4da5-9cf1-e8c6ecd0403e"
+      }
+    },
+    "owner": "sidd190b"
   }
 }

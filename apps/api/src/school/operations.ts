@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { Authenticate } from '../auth.ts';
 import { readBody, respond } from '../trips/http.ts';
-import { TripProblem } from '../trips/postgres.ts';
+import { PHONE_AGE_MS, TripProblem } from '../trips/postgres.ts';
 import type { SchoolActor } from '../trips/trip.ts';
 import { isId, isUuid } from '../trips/validation.ts';
 import { bad, day, line, missing, mobile, need, office, optionalId, path, pick, text, TODAY, transaction, type Row } from './input.ts';
@@ -281,7 +281,7 @@ const ROWS: Row[] = [
         LEFT JOIN vehicles v ON (v.school_id, v.id) = (t.school_id, t.vehicle_id)
         LEFT JOIN school_members m ON (m.school_id, m.user_id, m.role) = (t.school_id, t.crew_id, 'crew')
         LEFT JOIN LATERAL (
-          (SELECT latitude, longitude, greatest(0, extract(epoch FROM (now() - received_at)) * 1000)::bigint AS age_ms
+          (SELECT latitude, longitude, ${PHONE_AGE_MS} AS age_ms
            FROM location_fixes WHERE t.location_source = 'phone' AND school_id = t.school_id AND trip_id = t.id ORDER BY sequence DESC LIMIT 1)
           UNION ALL
           (SELECT latitude, longitude, greatest(0, (extract(epoch FROM (now() - received_at)) * 1000)::bigint, (extract(epoch FROM now()) * 1000)::bigint - captured_at)

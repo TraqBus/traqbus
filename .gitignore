@@ -10,3 +10,5 @@ apps/website/out/
 apps/website/next-env.d.ts
 *.tsbuildinfo
 tests/load/fixture.local.json
+google-services*.json
+*firebase-adminsdk*.json

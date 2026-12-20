@@ -13,6 +13,7 @@ import { setupSchema, schemaUrl } from '../helpers/db.mjs';
 const IMEI = '861234567890123';
 const OTHER = '861234567890999';
 const hash = value => createHash('sha256').update(value).digest('hex');
+const until = async done => { for (let i = 0; i < 200 && !await done(); i++) await wait(25); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 test('AIS-140 gateway: registered units stream positions into the shared store', async t => {
@@ -55,7 +56,7 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
       + buildPacket({ imei: IMEI, at: now - 60_000, lat: 26.8, lon: 75.8, status: 'H' }) + '\r\n'
       + buildPacket({ imei: IMEI, at: now, lat: 26.9, lon: 75.8 }) + '\r\n'; // duplicate
     for (let i = 0; i < stream.length; i += 50) { socket.write(stream.slice(i, i + 50)); await wait(1); }
-    await wait(200);
+    await until(async () => (await positions()).length === 2);
     assert.deepEqual(await positions(), [[now - 60_000, 26.8], [now, 26.9]]);
     socket.end();
     await once(socket, 'close');
@@ -79,10 +80,10 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     socket.write(buildPacket({ imei: '861234567890124', at: Date.now() - 1000, lat: 1, lon: 1 }) + '\r\n');
     socket.write(buildPacket({ imei: IMEI, at: Date.now() + 10 * 60_000, lat: 2, lon: 2 }) + '\r\n');
     socket.write(buildPacket({ imei: IMEI, at: Date.now() - 500, lat: 3, lon: 3, fix: 0 }) + '\r\n');
-    await wait(200);
+    socket.end(); // everything sent is handled and stored before the close is reported
+    await until(() => events.some(e => e.msg === 'connection closed' && e.dropped['imei switch']));
     assert.equal((await positions()).length, before + 1);
     assert(events.some(e => e.msg === 'device switched imei'));
-    socket.end();
   });
 
   await t.test('panic packets raise an emergency event and are still stored', async () => {
@@ -159,7 +160,8 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
       + buildEpb({ imei: IMEI, at: at - 300_000, lat: 26.72, lon: 75.8 }) + '\r\n'
       + buildEpb({ imei: IMEI, at: at - 300_000, lat: 26.72, lon: 75.8 }) + '\r\n' // replayed: stored once
       + '$XYZ,junk*\r\n');
-    await wait(300);
+    await until(async () => (await positions()).some(([, lat]) => lat === 26.71));
+    await wait(100); // the capture log is written behind it
     const q = async sql => (await setup.query(sql.replaceAll('S.', `"${schema}".`))).rows;
     const [pos] = await q(`SELECT speed_kmh, live FROM S.vehicle_positions WHERE latitude = 26.71`);
     assert.deepEqual(pos, { speed_kmh: 41.5, live: true });
@@ -293,7 +295,7 @@ test('AIS-140 gateway: registered units stream positions into the shared store',
     socket.write(data);
     socket.end();
     await once(socket, 'close');
-    await wait(150);
+    await until(async () => (await setup.query(`SELECT 1 FROM "${schema}".device_events WHERE kind = 'emergency' AND live AND latitude = 26.7`)).rowCount > 0); // the live one is last
     const buffered = Number((await setup.query(`SELECT count(*) FROM "${schema}".device_events WHERE kind = 'emergency' AND captured_at >= ${base} AND captured_at < ${base + 10_000}`)).rows[0].count);
     assert.equal(buffered, 2, 'only the cap of replayed panics is stored');
     const live = Number((await setup.query(`SELECT count(*) FROM "${schema}".device_events WHERE kind = 'emergency' AND live AND captured_at > ${Date.now() - 60_000}`)).rows[0].count);
