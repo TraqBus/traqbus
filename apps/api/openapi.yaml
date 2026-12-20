@@ -3202,8 +3202,8 @@ components:
         receiveAgeMs:
           type: integer
           minimum: 0
-          description: Milliseconds since the server received this fix. For device positions, the
-            larger of receive age and capture age, so a late-uploaded buffered reading is never fresh.
+          description: Milliseconds since the server received this fix. A late-uploaded reading counts from
+            its capture instead, so it is never fresh. Phones are allowed 2 minutes of clock error first.
     GuardianSnapshot:
       allOf:
       - $ref: '#/components/schemas/GuardianTripState'

@@ -145,7 +145,8 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
     [], 'no trips on an empty date');
   await call('dispatcher-a', '?serviceDate=not-a-date', 400, undefined, 'GET');
 
-  const fix = { captureSession, sequence: 2, latitude: 26, longitude: 75, capturedAt: 2000 };
+  const base = Date.now() - 5000;
+  const fix = { captureSession, sequence: 2, latitude: 26, longitude: 75, capturedAt: base + 2000 };
   await call('crew-a', trip + '/fixes', 400, { ...fix, latitude: 200 });
   await call('crew-a', trip + '/fixes', 409, { ...fix, captureSession: randomUUID() });
   const writes = await Promise.all(Array.from({ length: 4 }, () => call('crew-a', trip + '/fixes', 200, fix)));
@@ -154,7 +155,7 @@ test('the trip HTTP contract persists and isolates a two-school trip', async t =
   await call('crew-a', trip + '/fixes', 409, { ...fix, latitude: 27 });
   const end = { captureSession, finalSequence: 2 };
   await call('crew-a', trip + '/end', 409, end);
-  await call('crew-a', trip + '/fixes', 200, { ...fix, sequence: 1, capturedAt: 1000 });
+  await call('crew-a', trip + '/fixes', 200, { ...fix, sequence: 1, capturedAt: base + 1000 });
   assert.equal((await setup.query('SELECT count(*) FROM location_fixes')).rows[0].count, '2');
 
   const view = trip + '/students/student-a';

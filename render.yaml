@@ -1,0 +1,56 @@
+# Staging on Render's free plan (ADR 0020). Made-up data only: a free server sleeps after 15 quiet
+# minutes, so it cannot send scheduled messages. Runbook: .engineering/releases/staging-render.md
+services:
+  - type: web
+    name: traqbus-api-staging
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: "off" # migrations go first, by hand
+    healthCheckPath: /readyz
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: AUTH_MODE, value: oidc }
+      - { key: PG_CONNECT_TIMEOUT_MS, value: "10000" }
+      - { key: DATABASE_URL, sync: false } # the limited runtime login, never the owner
+      - { key: INVITE_CODE_KEY, generateValue: true }
+      - { key: OIDC_ISSUER, sync: false }
+      - { key: OIDC_JWKS_URI, sync: false }
+      - key: OIDC_AUTHORIZED_PARTIES
+        value: https://traqbus-office-staging.onrender.com,https://traqbus-crew-staging.onrender.com,https://traqbus-parent-staging.onrender.com
+  - type: web
+    name: traqbus-office-staging
+    runtime: static
+    autoDeployTrigger: "off"
+    buildCommand: cd apps/admin && npm ci && npm run build
+    staticPublishPath: apps/admin/dist
+    routes: # the same address for page and API, so no cross-site access is opened
+      - { type: rewrite, source: /v1/*, destination: https://traqbus-api-staging.onrender.com/v1/* }
+      - { type: rewrite, source: /*, destination: /index.html }
+    envVars:
+      - { key: NODE_VERSION, value: "24" }
+      - { key: VITE_CLERK_PUBLISHABLE_KEY, sync: false }
+  - type: web
+    name: traqbus-crew-staging
+    runtime: static
+    autoDeployTrigger: "off"
+    buildCommand: cd apps/crew && npm ci && npm run build
+    staticPublishPath: apps/crew/dist
+    routes: # the same address for page and API, so no cross-site access is opened
+      - { type: rewrite, source: /v1/*, destination: https://traqbus-api-staging.onrender.com/v1/* }
+      - { type: rewrite, source: /*, destination: /index.html }
+    envVars:
+      - { key: NODE_VERSION, value: "24" }
+      - { key: VITE_CLERK_PUBLISHABLE_KEY, sync: false }
+  - type: web
+    name: traqbus-parent-staging
+    runtime: static
+    autoDeployTrigger: "off"
+    buildCommand: cd apps/parent && npm ci && npm run build
+    staticPublishPath: apps/parent/dist
+    routes: # the same address for page and API, so no cross-site access is opened
+      - { type: rewrite, source: /v1/*, destination: https://traqbus-api-staging.onrender.com/v1/* }
+      - { type: rewrite, source: /*, destination: /index.html }
+    envVars:
+      - { key: NODE_VERSION, value: "24" }
+      - { key: VITE_CLERK_PUBLISHABLE_KEY, sync: false }

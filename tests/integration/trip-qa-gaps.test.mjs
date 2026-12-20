@@ -94,7 +94,8 @@ test('trip HTTP: races, pending completion, gaps and invalid input', async t => 
   // Before start there is no capture session, so any fix is refused.
   await call('crew', trip + '/fixes', 409, { captureSession: randomUUID(), sequence: 1, latitude: 26, longitude: 75, capturedAt: 1000 });
   const { captureSession } = await call('crew', trip + '/start', 200);
-  const fix = n => ({ captureSession, sequence: n, latitude: 26, longitude: 75 + n / 1000, capturedAt: n * 1000 });
+  const base = Date.now() - 20_000;
+  const fix = n => ({ captureSession, sequence: n, latitude: 26, longitude: 75 + n / 1000, capturedAt: base + n * 1000 });
   const writes = await race('LOCK TABLE location_fixes IN EXCLUSIVE MODE',
     Array.from({ length: 4 }, () => () => send('crew', trip + '/fixes', fix(1))));
   assert.deepEqual(writes.map(r => r.status), [200, 200, 200, 200], JSON.stringify(writes));

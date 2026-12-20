@@ -29,4 +29,4 @@ Code: `apps/api/src/school/{planning,messages,office,reports}.ts`, migration 030
 
 ## Not built
 
-They need a vendor, hardware or a decision: SMS and WhatsApp, RFID, NFC and face or finger attendance, online fee payment, white label, route optimisation, outside integrations, history length by plan, photos from the phone apps, marking a student as left, a driver profile for parents.
+They need a vendor, hardware or a decision: SMS and WhatsApp, RFID, NFC and face or finger attendance, online fee payment, white label, route optimisation, outside integrations, history length by plan, marking a student as left, a driver profile for parents.
