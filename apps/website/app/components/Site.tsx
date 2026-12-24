@@ -1,8 +1,14 @@
 import { CONTENT, type Lang } from '../content';
+import { Motion } from './Motion';
 import { Now } from './Now';
+import { Planner } from './Planner';
+import { Stack } from './Stack';
+import { Word } from './Sky';
 
 // Contact comes from build config; we do not publish an address we have not set up.
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
+// Each moment of the morning, with its picture size and the sky at that hour.
+const SCENES = [['start', 1500, 1000, 'dawn'], ['ready', 1200, 960, 'early'], ['board', 1500, 1000, 'sun'], ['end', 1500, 1000, 'day']] as const;
 
 // The whole public page, in one language. / is English, /hi/ is Hindi; both are static files.
 export function Site({ lang }: { lang: Lang }) {
@@ -10,124 +16,154 @@ export function Site({ lang }: { lang: Lang }) {
   const other = lang === 'en' ? 'hi' : 'en';
   const mailto = `mailto:${CONTACT}?subject=Traqbus%20demo`;
   // Until a contact address is configured, the label says so and points to the closing section.
-  const demo = CONTACT ? <a className="btn" href={mailto}>{c.nav.demo}</a> : <a className="btn quiet" href="#demo">{c.nav.demoSoon}</a>;
+  const demo = CONTACT ? <a className="btn" href={mailto}>{c.nav.demo}</a> : <a className="btn" href="#demo">{c.nav.demoSoon}</a>;
   return (
     <>
+      <Motion />
       <a className="skip" href="#main">{c.nav.skip}</a>
       <header className="nav" id="top">
-        <a href="#top" className="logo" aria-label={c.nav.home}><span aria-hidden="true">Traqbus</span></a>
-        <nav aria-label={c.nav.main}>
-          <a href="#product">{c.nav.product}</a>
-          <a href="#story">{c.nav.story}</a>
-          <a href="#safety">{c.nav.safety}</a>
-          <a href="#parents">{c.nav.parents}</a>
-          <a href="#status">{c.nav.status}</a>
-          <a href="#faq">{c.nav.faq}</a>
-        </nav>
-        <a className="lang" href={c.nav.otherHref} hrefLang={other} lang={other}>{c.nav.other}</a>
+        <div className="wrap nav-in">
+          <a href="#top" className="logo" aria-label={c.nav.home}><Mark /><span aria-hidden="true">Traqbus</span></a>
+          <nav aria-label={c.nav.main}>
+            <a href="#story">{c.nav.story}</a>
+            <a href="#schools">{c.nav.schools}</a>
+            <a href="#status">{c.nav.status}</a>
+            <a href="#faq">{c.nav.faq}</a>
+          </nav>
+          <a className="lang" href={c.nav.otherHref} hrefLang={other} lang={other}>{c.nav.other}</a>
+        </div>
       </header>
 
       <main id="main" tabIndex={-1}>
         <Now hero={c.hero} action={demo} />
 
-        <section id="screens" className="sec" aria-labelledby="h-screens">
-          <div className="lead"><h2 id="h-screens">{c.screens.title}</h2><p>{c.screens.body}</p></div>
-          <div className="shots">
-            <figure>
-              <img src={`/screens/office-${lang}.webp`} width={1920} height={930} alt={c.screens.officeAlt} loading="lazy" />
-              <figcaption>{c.screens.office}</figcaption>
-            </figure>
-            <figure className="shot-phone">
-              <img src={`/screens/parent-${lang}.webp`} width={780} height={1240} alt={c.screens.parentAlt} loading="lazy" />
-              <figcaption>{c.screens.parent}</figcaption>
-            </figure>
+        <div className="facts">
+          <div className="wrap facts-in">
+            {c.facts.map(f => <p key={f.n} data-rise><b>{f.n}</b><span>{f.t}</span></p>)}
           </div>
-          <p className="fine">{c.screens.note}</p>
-        </section>
+        </div>
 
-        <section id="freshness" className="sec" aria-labelledby="h-fresh">
-          <div className="lead"><h2 id="h-fresh">{c.fresh.title}</h2><p>{c.fresh.body}</p></div>
-          <dl className="states">
-            {c.fresh.demo.map(s => <div key={s.label} data-tone={s.tone}><dt>{s.label}</dt><dd><b>{s.age}</b><span>{s.note}</span></dd></div>)}
-          </dl>
-          <ul className="plain three">{c.fresh.ticks.map(t => <li key={t}>{t}</li>)}</ul>
-        </section>
-
-        <section id="story" className="sec" aria-labelledby="h-story">
-          <div className="lead"><h2 id="h-story">{c.story.title}</h2></div>
-          <ol className="times">
-            {c.story.steps.map(s => (
-              <li key={s.time}>
-                <span className="t">{s.time}</span>
-                <div><h3>{s.title}</h3><p>{s.body}</p></div>
-                <p className={s.push ? 'says' : 'says none'}><small>{c.story.phoneSays}</small>{s.push || c.story.noPush}</p>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section id="product" className="sec" aria-labelledby="h-product">
-          <div className="lead"><h2 id="h-product">{c.apps.title}</h2></div>
-          <div className="who">
-            {c.apps.items.map(a => (
-              <div key={a.tag}><h3>{a.tag}</h3><p>{a.title}</p><ul className="plain">{a.points.map(p => <li key={p}>{p}</li>)}</ul></div>
-            ))}
+        <section className="band stack" aria-labelledby="h-stack">
+          <div className="wrap split">
+            <div className="stack-say"><h2 id="h-stack">{c.stack.title}</h2><p className="lede" data-rise>{c.stack.body}</p></div>
+            <Stack labels={c.stack.layers} />
           </div>
         </section>
 
-        <section id="safety" className="sec split" aria-labelledby="h-safety">
-          <h2 id="h-safety">{c.safety.title}</h2>
-          <dl className="rules">{c.safety.items.map(s => <div key={s.title}><dt>{s.title}</dt><dd>{s.body}</dd></div>)}</dl>
+        <section id="story" className="morning" aria-labelledby="h-story">
+          <div className="morning-title wrap"><h2 id="h-story" className="big">{c.story.title}</h2></div>
+          {SCENES.map(([name, w, h, sky]) => {
+            const s = c.story[name];
+            return (
+              <article key={name} className="scene" data-sky={sky}>
+                <div className="wrap scene-in">
+                  <div className="scene-say">
+                    <p className="t">{s.time}</p>
+                    <h3>{s.title}</h3>
+                    <p>{s.body}</p>
+                  </div>
+                  <figure className="scene-art">
+                    <img src={`/art/${name}.webp`} width={w} height={h} alt={s.alt} loading="lazy" data-lift="36" />
+                    <Push says={c.story.phoneSays} time={s.time} text={s.push} />
+                  </figure>
+                </div>
+              </article>
+            );
+          })}
         </section>
 
-        <section id="parents" className="sec split" aria-labelledby="h-parents">
-          <div><h2 id="h-parents">{c.parents.title}</h2><p>{c.parents.body}</p></div>
-          <div>
-            <div className="alerts"><p lang="en">{c.languages.sampleEn}</p><p lang="hi">{c.languages.sampleHi}</p></div>
-            <h3>{c.languages.title}</h3><p>{c.languages.body}</p>
+        <section className="band" aria-labelledby="h-plan">
+          <div className="wrap">
+            <div className="head"><h2 id="h-plan">{c.planner.title}</h2><p data-rise>{c.planner.body}</p></div>
+            <Planner p={c.planner} lang={lang} />
           </div>
         </section>
 
-        <section id="hardware" className="sec split" aria-labelledby="h-hw">
-          <h2 id="h-hw">{c.hardware.title}</h2>
-          <dl className="rules">{c.hardware.items.map(h => <div key={h.tag}><dt>{h.tag}: {h.title}</dt><dd>{h.body}</dd></div>)}</dl>
-        </section>
-
-        <section id="compliance" className="sec split" aria-labelledby="h-comp">
-          <h2 id="h-comp">{c.compliance.title}</h2>
-          <p>{c.compliance.body}</p>
-        </section>
-
-        <section id="status" className="sec" aria-labelledby="h-status">
-          <div className="lead"><h2 id="h-status">{c.status.title}</h2><p>{c.status.body}</p></div>
-          <div className="built">
-            {c.status.cols.map(col => <div key={col.label} data-tone={col.tone}><h3>{col.label}</h3><ul className="plain">{col.items.map(x => <li key={x}>{x}</li>)}</ul></div>)}
-          </div>
-          <div id="open" className="split open">
-            <div>
-              <h3>{c.open.title}</h3><p>{c.open.body}</p>
-              <dl className="rules one">{c.open.practices.map(p => <div key={p.k}><dt>{p.k}</dt><dd>{p.v}</dd></div>)}</dl>
+        <section className="band" aria-labelledby="h-screens">
+          <div className="wrap">
+            <div className="head"><h2 id="h-screens">{c.screens.title}</h2><p data-rise>{c.screens.body}</p></div>
+            <div className="screens">
+              <figure className="pane shot-office" data-rise>
+                <img src={`/screens/office-${lang}.webp`} width={1420} height={1060} alt={c.screens.officeAlt} loading="lazy" />
+                <figcaption className="meta">{c.screens.office}</figcaption>
+              </figure>
+              <figure className="pane shot-phone" data-rise>
+                <img src={`/screens/parent-${lang}.webp`} width={780} height={1560} alt={c.screens.parentAlt} loading="lazy" data-lift="40" />
+                <figcaption className="meta">{c.screens.parent}</figcaption>
+              </figure>
             </div>
-            <div><h3>{c.open.timelineTitle}</h3><ol className="log">{c.open.timeline.map(t => <li key={t.date}><b>{t.date}</b><span>{t.text}</span></li>)}</ol></div>
+            <p className="meta note">{c.screens.note}</p>
           </div>
         </section>
 
-        <section id="faq" className="sec split" aria-labelledby="h-faq">
-          <h2 id="h-faq">{c.faq.title}</h2>
-          <div className="faq">{c.faq.items.map(f => <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>)}</div>
+        <section id="schools" className="band" aria-labelledby="h-schools">
+          <div className="wrap">
+            <h2 id="h-schools">{c.schools.title}</h2>
+            <dl className="cells">
+              <div className="cell cell-art"><img src="/art/kit.webp" width={1200} height={800} alt={c.schools.alt} loading="lazy" /></div>
+              {c.schools.items.map(x => <div key={x.title} className="cell" data-rise><dt>{x.title}</dt><dd>{x.body}</dd></div>)}
+            </dl>
+          </div>
+        </section>
+
+        <section id="status" className="band" aria-labelledby="h-status">
+          <div className="wrap split">
+            <div><h2 id="h-status">{c.status.title}</h2><p className="lede" data-rise>{c.status.body}</p></div>
+            <div className="built">
+              {c.status.cols.map(col => <div key={col.label} data-tone={col.tone} data-rise><h3>{col.label}</h3><ul>{col.items.map(x => <li key={x}>{x}</li>)}</ul></div>)}
+            </div>
+          </div>
+        </section>
+
+        <section id="faq" className="band" aria-labelledby="h-faq">
+          <div className="wrap split">
+            <h2 id="h-faq">{c.faq.title}</h2>
+            <div className="faq">{c.faq.items.map(f => <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>)}</div>
+          </div>
         </section>
 
         <section id="demo" className="end" aria-labelledby="h-demo">
-          <h2 id="h-demo">{c.demo.title}</h2>
-          <p>{c.demo.body}</p>
-          {CONTACT ? <a className="btn" href={mailto}>{c.nav.demo}</a> : <p className="soon">{c.demo.soon}</p>}
+          <Streets />
+          <div className="wrap end-in">
+            <div>
+              <h2 id="h-demo">{c.demo.title}</h2>
+              <p>{c.demo.body}</p>
+              {CONTACT ? <a className="btn" href={mailto}>{c.nav.demo}</a> : <p className="soon">{c.demo.soon}</p>}
+            </div>
+            <img src="/art/away.webp" width={1500} height={1000} alt={c.demo.alt} loading="lazy" data-lift="40" />
+          </div>
         </section>
       </main>
 
       <footer className="foot">
-        <span className="logo">Traqbus</span><span>{c.footer.made}</span>
-        <a className="link" href={c.nav.otherHref} hrefLang={other} lang={other}>{c.nav.other}</a>
+        <div className="wrap foot-in">
+          <span>{c.footer.made}</span>
+          <a className="link" href={c.nav.otherHref} hrefLang={other} lang={other}>{c.nav.other}</a>
+        </div>
+        <Word />
       </footer>
     </>
+  );
+}
+
+// The alert as it lands on a parent's lock screen.
+function Push({ says, time, text }: { says: string; time: string; text: string }) {
+  return <p className="push"><small><Mark />Traqbus<span>{time}</span></small>{text}<span className="sr-only">, {says}</span></p>;
+}
+
+// A stop on a route line: the one mark the site repeats.
+function Mark() {
+  return <svg className="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M0 10h20" /><circle cx="10" cy="10" r="5.5" /></svg>;
+}
+
+// A street plan behind the closing section: a fixed set of roads, one route drawn over them.
+function Streets() {
+  const roads = ['M-20 120 C 220 140 380 60 620 90 S 980 180 1460 120', 'M-20 330 C 300 300 520 380 760 340 S 1160 260 1460 300', 'M-20 560 C 260 520 560 600 860 560 S 1240 500 1460 540',
+    'M180 -20 C 160 200 240 400 200 720', 'M520 -20 C 560 220 480 420 540 720', 'M900 -20 C 860 180 960 420 900 720', 'M1240 -20 C 1280 240 1200 460 1260 720'];
+  return (
+    <svg className="streets" viewBox="0 0 1440 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      {roads.map(d => <path key={d} d={d} />)}
+      <path className="streets-route" pathLength={1} d="M900 720 C 870 560 930 420 905 300 C 1020 290 1140 280 1255 300 C 1235 180 1270 60 1240 -20" />
+    </svg>
   );
 }

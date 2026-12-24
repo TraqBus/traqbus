@@ -4,7 +4,7 @@ import { fontVars } from '../fonts';
 
 // Shared by the two root layouts: one per language, so each page's <html lang> is right without
 // any script (screen readers pick the voice from it).
-export const viewport: Viewport = { themeColor: '#1d3f94', colorScheme: 'light' };
+export const viewport: Viewport = { themeColor: '#ffffff', colorScheme: 'light' };
 
 // Absolute URLs need the public address, which is set at build time; none is invented here.
 const SITE = process.env.NEXT_PUBLIC_SITE_URL;
