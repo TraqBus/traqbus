@@ -3,6 +3,7 @@ import { Motion } from './Motion';
 import { Now } from './Now';
 import { Planner } from './Planner';
 import { Stack } from './Stack';
+import { Word } from './Sky';
 
 // Contact comes from build config; we do not publish an address we have not set up.
 const CONTACT = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
@@ -139,7 +140,7 @@ export function Site({ lang }: { lang: Lang }) {
           <span>{c.footer.made}</span>
           <a className="link" href={c.nav.otherHref} hrefLang={other} lang={other}>{c.nav.other}</a>
         </div>
-        <p className="word" aria-hidden="true">Traqbus</p>
+        <Word />
       </footer>
     </>
   );

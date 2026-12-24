@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { Content } from '../content';
 
 // The parent's alert setting, as a small calculator: the same choices the parent app offers
@@ -24,8 +24,8 @@ export function Planner({ p, lang: start }: { p: Content['planner']; lang: 'en' 
       <div className="planner-right" aria-live="polite">
       <div className="planner-out">
         <div className="lock">
-          <p className="lock-time">{time}</p>
-          <p className="push" lang={lang}><small><svg className="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M0 10h20" /><circle cx="10" cy="10" r="5.5" /></svg>Traqbus<span>{time}</span></small>{fill(p.push[lang], { m: String(lead), stop: s.name })}</p>
+          <p className="lock-time" key={time}>{time}</p>
+          <p className="push" lang={lang} key={`${lang}${stop}${lead}`}><small><svg className="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M0 10h20" /><circle cx="10" cy="10" r="5.5" /></svg>Traqbus<span>{time}</span></small>{fill(p.push[lang], { m: String(lead), stop: s.name })}</p>
         </div>
       </div>
         <p className="planner-say">{fill(p.reaches, { stop: s.name, at: s.at })} {fill(p.gets, { time })}</p>
@@ -38,7 +38,7 @@ function Seg({ label, items, on, pick }: { label: string; items: string[]; on: n
   return (
     <div className="seg" role="group" aria-label={label}>
       <span className="seg-label">{label}</span>
-      <div className="seg-row">{items.map((x, i) => <button key={x} type="button" aria-pressed={i === on} onClick={() => pick(i)}>{x}</button>)}</div>
+      <div className="seg-row" style={{ '--i': on, '--n': items.length } as CSSProperties}>{items.map((x, i) => <button key={x} type="button" aria-pressed={i === on} onClick={() => pick(i)}>{x}</button>)}</div>
     </div>
   );
 }

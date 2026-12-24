@@ -43,15 +43,16 @@ Website redo, 24 Dec 2026 (HoE: keep the direction, make it cleaner; say "phone 
 
 ## Website
 Rebuilt 24 Dec 2026 after HoE's references (pear.no, supermemory.ai, heaven.dev, mireye.com, juicebox.ai, k6.io, superlogical.com, diagramchasing.fun). What each one taught, in order down the page:
-- Hero (Pear, Supermemory): a full-screen morning sky with halftone clouds drawn live on a canvas (Sky.tsx, kept off the text side), the status sentence in light serif, the bus card floating like Heaven's run card with the times as stops on a route, and the model street at the bottom.
+- Hero (Pear, Supermemory): a full-screen morning sky with halftone clouds drawn live on a canvas (Sky.tsx, kept off the text side); moving the pointer sends a wave of white dots through it, the status sentence in light serif, the bus card floating like Heaven's run card with the times as stops on a route, and the model street at the bottom.
 - Facts (Mireye in numbers): four true numbers between hairlines.
-- Exploded drawing (Mireye): an isometric line drawing (Stack.tsx) of the bus, Traqbus and the people waiting; the plates open on scroll and the route draws itself. The bus is the only yellow in it.
+- Exploded drawing (Mireye): three plates rendered from the model world (Stack.tsx, art scenes plate-people, plate-core, plate-bus; one isometric camera, cropped to one box so they stack). The pile opens on scroll, tilts and parts by depth with the pointer, and pointing at a label lifts its plate and quiets the others.
 - The morning (Pear): four full screens, one per hour, each a colour of the sky at that hour (dawn indigo, early blue, sunrise peach, day), sliding over the last, which steps back.
 - Alert planner (Heaven's calculator, Juicebox's try it): stop, lead time (the API's options) and language give the exact alert and when it comes.
 - Screens on halftone sky panels (Supermemory), school facts as a cell grid (Mireye), status, FAQ.
-- Close (Mireye's topo CTA): a night street plan with one route drawn in yellow as you scroll, then the wordmark printed as a halftone whose dots grow as the page ends (Supermemory, Heaven).
+- Close (Mireye's topo CTA): a night street plan with one route drawn in yellow as you scroll, then the wordmark printed as black dots on a canvas that grow as the page ends, with a wave of dots following the pointer (Supermemory, Heaven). Without script it falls back to a CSS halftone.
 - Type: Newsreader light for headlines (Tiro Devanagari Hindi on /hi/), Geist and Mukta for reading, Geist Mono for small meta on the English page only.
 - Colour: sky blue grounds, navy close, white pages with hairline frames and stop rings. School bus yellow marks the bus, the current stop and the route.
+- Touch (Motion.tsx, mouse and trackpad only): buttons lean toward the pointer, lit panels and cells carry a light that follows it, nav links draw an underline, the planner pill slides and a new alert time ticks in, the numbers count up once.
 - Motion (Motion.tsx): Lenis, GSAP ScrollTrigger and SplitText. All of it is off with reduced motion, and the sky stays still; the nav still turns solid past the first screen. The page reads the same without script.
 
 ## Type (office app)

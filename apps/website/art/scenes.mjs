@@ -41,3 +41,23 @@ export const scenes = {
     const b = put(g, group(), 0.75, 0, 1.15, 0, -0.1); put(b, K.box(0.62, 0.2, 0.62, C.bus, 0.06), 0, 0.1, 0); put(b, K.cyl(0.2, 0.22, 0.16, C.red, 36), 0, 0.27, 0); g.add(new K.T.Mesh(new K.T.TubeGeometry(new K.T.CatmullRomCurve3([[1.05, 0.1, 1.1], [1.6, 0.03, 1.2], [2.0, 0.03, 0.7], [1.75, 0.15, 0.1]].map(p => new K.T.Vector3(...p))), 40, 0.028, 8), K.mat('#20242f'))); }, [[0.2, 2.6, 6.6], [0.0, 0.85, 0.1], 25], 1500, 1000, 4, [0, 0, 0]),
   away: spot(g => { put(g, K.bus({ crowd: [[0, 1, { turn: -1.4, z: 0.4, look: 0, arm: [[2.9, 0.35], 0.15] }], [0, -1, { turn: -1.75, z: 0.45, girl: false, look: 0, arm: [0.15, [2.9, 0.35]] }], [2, 1], [4, 1]] }), 0, 0, 0); }, [[-11.5, 3.0, 8.2], [0, 1.45, 0], 25], 1800, 1200, 8, [0, 0, 0]),
 };
+
+// The three plates of the how-it-works drawing: one isometric camera, so the pictures stack.
+function iso() { const c = new K.T.OrthographicCamera(-10.5, 10.5, 7.5, -7.5, 1, 200); c.position.set(20, 16.5, 20); c.lookAt(0, 0.9, 0); c.updateMatrixWorld(); c.updateProjectionMatrix(); return c; }
+const plate = make => (N, q) => { const g = group(); make(g); return shoot({ root: g, cam: iso(), W: 1400 * q, H: 1000 * q, bounds: 12, centre: [0, 0, 0], N, ground: false }); };
+const base = (g, c) => put(g, K.box(12, 0.6, 8, c, 0.3), 0, -0.3, 0);
+const tracker = () => { const t = group(); put(t, K.box(1.5, 0.5, 1.05, '#2b3146', 0.07), 0, 0.27, 0); put(t, K.sign('GPS', 0.24, { color: '#ffffff' }), -0.2, 0.28, 0.53); for (const [x, c] of [[0.42, '#58c27d'], [0.55, C.bus]]) put(t, K.ball(0.035, c), x, 0.28, 0.525); put(t, K.cyl(0.05, 0.06, 0.9, '#20242f'), 0.55, 0.9, -0.3, 0, 0, -0.12); return t; };
+const plates = {
+  'plate-bus': plate(g => { base(g, '#eef1f6'); put(g, K.box(12, 0.05, 3.2, '#d3d9e4', 0.02), 0, 0.02, 0.9); for (let i = 0; i < 7; i++) put(g, K.box(0.8, 0.06, 0.14, C.white, 0.02), -5.2 + i * 1.75, 0.04, 0.9);
+    put(g, K.bus({ door: true }), -0.6, 0.05, 0.9); put(g, adult({ who: 'attendant', arms: [[0, 0.15], [0.75, 0.05, 1.15]], phone: 1 }), 4.4, 0, -1.6, 0, 0.9);
+    const t = put(g, tracker(), 3.0, 0, 3.3, 0, 0.35); t.scale.setScalar(1.05); put(g, K.tree(0.8, 4), 4.6, 0, -3.0); put(g, K.tree(0.7, 6), -4.8, 0, -3.0); }),
+  'plate-core': plate(g => { base(g, '#161d3b'); for (let i = -4; i <= 4; i++) { put(g, K.box(0.03, 0.03, 7.6, '#2b3561', 0.01), i * 1.4, 0.01, 0); if (Math.abs(i) < 3) put(g, K.box(11.6, 0.03, 0.03, '#2b3561', 0.01), 0, 0.01, i * 1.4); }
+    const pts = [[-5, 2.6], [-1.6, 2.6], [-1.6, -0.2], [2.4, -0.2], [2.4, -2.6], [5, -2.6]];
+    for (let i = 1; i < pts.length; i++) { const [a, b] = [pts[i - 1], pts[i]], w = Math.abs(b[0] - a[0]) + 0.2, d = Math.abs(b[1] - a[1]) + 0.2; put(g, K.box(w, 0.08, d, C.bus, 0.04), (a[0] + b[0]) / 2, 0.05, (a[1] + b[1]) / 2); }
+    for (const [x, z] of [pts[0], pts[2], pts[3], pts[5]]) { put(g, K.cyl(0.42, 0.42, 0.16, C.bus, 36), x, 0.1, z); put(g, K.cyl(0.2, 0.2, 0.2, C.white, 28), x, 0.12, z); }
+    put(g, K.box(1.3, 0.55, 0.7, C.bus, 0.12), 0.4, 0.33, -0.2); put(g, K.box(1.0, 0.22, 0.72, '#cfe1ff', 0.04), 0.35, 0.46, -0.2); }),
+  'plate-people': plate(g => { base(g, '#eef1f6'); const f = put(g, K.flats(5, 2, '#f3d9c9', C.cobalt, 2), -3.0, 0, -1.9); f.scale.setScalar(0.62);
+    put(g, adult({ who: 'mother', skin: 3, arms: [[0.2, 0.2], [0.85, 0.05, 1.15]], phone: 1 }), -1.2, 0, 1.4, 0, 0.6); put(g, kid({ skin: 1, arm: [0.15, 0.15], bag: C.red }), -2.2, 0, 1.9, 0, 0.6);
+    const sh = put(g, K.schoolhouse(), 2.9, 0, -2.0); sh.scale.setScalar(0.42); put(g, adult({ who: 'father', skin: 1 }), 2.6, 0, 1.2, 0, 0.4); put(g, K.tree(0.8, 3), 5.0, 0, 2.6); put(g, K.stopSign(), 0.6, 0, 2.8); }),
+};
+Object.assign(scenes, plates);
