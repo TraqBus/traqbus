@@ -29,6 +29,7 @@ test('no unverified or invented claims ship', () => {
     assert.doesNotMatch(text, /every change is recorded|trusted by|\d+\+? schools|testimonial/i, 'no customers to cite yet');
     assert.doesNotMatch(html, /@traqbus\.|lorem ipsum/i, 'no made-up contact addresses');
     assert.doesNotMatch(text, /[—–]/, 'plain copy: no dashes');
+    assert.doesNotMatch(text, /AIS[- ]?140/i, 'HoE 2026-12-24: say phone or 2G GPS tracker, not AIS-140');
   }
   // The first screen is an example and has to say so.
   assert.match(en.text, /Example bus, made-up data/);
