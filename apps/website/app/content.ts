@@ -44,6 +44,30 @@ const en = {
     parentAlt: 'Parent app showing Live, the bus number, the child\'s stop and when it last updated.',
     note: 'Test data. No real school, crew or child is shown.',
   },
+  facts: [
+    { n: '60 s', t: 'to undo a wrong boarding tap before the alert goes out' },
+    { n: '0', t: 'child names or map positions in any alert' },
+    { n: '90 days', t: 'that bus locations are kept for the school' },
+    { n: '2', t: 'languages on every screen: English and Hindi' },
+  ],
+  stack: {
+    title: 'Three parts, one morning',
+    body: 'Nothing new to fit on the bus. Traqbus sits between the bus and the people waiting for it.',
+    layers: [
+      { name: 'Parents and the school office', note: 'Parent app on the phone, office app in the browser' },
+      { name: 'Traqbus', note: 'Works out where each bus is, when it reaches each stop, and who is on board' },
+      { name: 'The bus', note: 'The attendant\'s Android phone, or a 2G GPS tracker' },
+    ],
+  },
+  planner: {
+    title: 'Every parent chooses their own warning',
+    body: 'Pick a stop, how early, and the language. This is the alert that parent gets.',
+    stop: 'Stop', lead: 'Warn me', lang: 'Language', min: 'min',
+    stops: [{ name: 'Park Gate', at: '7:31' }, { name: 'Market Gate', at: '7:36' }, { name: 'Water Tank', at: '7:42' }],
+    reaches: 'The bus usually reaches {stop} at {at}.', gets: 'The alert comes at about {time}.',
+    push: { en: 'Bus is about {m} min from {stop}', hi: 'बस {stop} से करीब {m} मिनट दूर है' },
+    example: 'Example route, made-up times',
+  },
   schools: {
     title: 'A phone, or a small GPS tracker',
     alt: 'Model of the crew phone next to a GPS tracker with its antenna and a red panic button.',
@@ -120,6 +144,30 @@ const hi: Content = {
     parent: 'माता-पिता',
     parentAlt: 'माता-पिता के ऐप में लाइव, बस का नंबर, बच्चे का स्टॉप और आखिरी अपडेट का समय।',
     note: 'टेस्ट डेटा। इसमें कोई असली स्कूल, क्रू या बच्चा नहीं है।',
+  },
+  facts: [
+    { n: '60 सेकंड', t: 'गलत टैप वापस लेने के लिए, अलर्ट जाने से पहले' },
+    { n: '0', t: 'किसी भी अलर्ट में बच्चे का नाम या नक्शे पर जगह' },
+    { n: '90 दिन', t: 'तक बस की लोकेशन स्कूल के लिए रखी जाती है' },
+    { n: '2', t: 'भाषाएँ हर स्क्रीन पर: हिन्दी और अंग्रेज़ी' },
+  ],
+  stack: {
+    title: 'तीन हिस्से, एक सुबह',
+    body: 'बस में कुछ नया लगाने की ज़रूरत नहीं। Traqbus बस और उसका इंतज़ार करने वालों के बीच काम करता है।',
+    layers: [
+      { name: 'माता-पिता और स्कूल ऑफ़िस', note: 'फ़ोन पर माता-पिता का ऐप, ब्राउज़र में ऑफ़िस ऐप' },
+      { name: 'Traqbus', note: 'हर बस कहाँ है, किस स्टॉप पर कब पहुँचेगी, और उसमें कौन है' },
+      { name: 'बस', note: 'अटेंडेंट का Android फ़ोन, या 2G GPS ट्रैकर' },
+    ],
+  },
+  planner: {
+    title: 'हर माता-पिता अपना अलर्ट खुद चुनते हैं',
+    body: 'स्टॉप, कितनी देर पहले, और भाषा चुनें। उन्हें यही अलर्ट मिलेगा।',
+    stop: 'स्टॉप', lead: 'कितने पहले', lang: 'भाषा', min: 'मिनट',
+    stops: [{ name: 'पार्क गेट', at: '7:31' }, { name: 'मार्केट गेट', at: '7:36' }, { name: 'पानी की टंकी', at: '7:42' }],
+    reaches: 'बस आम तौर पर {at} पर {stop} पहुँचती है।', gets: 'अलर्ट करीब {time} पर आता है।',
+    push: { en: 'Bus is about {m} min from {stop}', hi: 'बस {stop} से करीब {m} मिनट दूर है' },
+    example: 'उदाहरण रूट, काल्पनिक समय',
   },
   schools: {
     title: 'फ़ोन से चलाएँ, या छोटे GPS ट्रैकर से',

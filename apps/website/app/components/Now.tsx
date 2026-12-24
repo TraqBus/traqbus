@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Content } from '../content';
+import { Sky } from './Sky';
 
 // The street is 72 units long. Where the bus stands at each moment, and where the labels go, use
 // the same numbers as art/scenes.mjs.
@@ -35,13 +36,26 @@ export function Now({ hero, action }: { hero: Content['hero']; action: React.Rea
   const m = hero.moments[i];
   return (
     <section className="now" data-tone={m.tone} aria-labelledby="h1" ref={root}>
-      <div className="wrap now-top">
-        <p className="now-fact"><i className="dot" aria-hidden="true" /><span><strong>{m.label}</strong> {m.age}</span></p>
-        <span className="meta">{hero.example}</span>
+      <Sky />
+      <div className="wrap now-in">
+        <div className="now-head">
+          <h1 id="h1" className="kicker">{hero.h1}</h1>
+          <p className="now-say" data-drift>
+            {hero.moments.map((x, k) => <span key={x.time} className={k === i ? 'on' : undefined}>{x.say}</span>)}
+          </p>
+          <p className="now-lede">{hero.lede}</p>
+          <div className="now-act">{action}</div>
+        </div>
+        <aside className="now-card" data-drift="-30">
+          <div className="card-top"><b>Bus 7</b><span className="now-fact"><i className="dot" aria-hidden="true" /><strong>{m.label}</strong> {m.age}</span></div>
+          <div className="route" role="group" aria-label={hero.pick}>
+            {hero.moments.map((x, k) => (
+              <button key={x.time} type="button" aria-pressed={k === i} data-done={k < i || undefined} onClick={() => { go(k); setPlaying(false); setPicked(true); }}>{x.time}</button>
+            ))}
+          </div>
+          <div className="card-foot"><span className="meta">{hero.example}</span><button type="button" className="link" onClick={() => { if (!playing && i === last) go(0); setPicked(false); setPlaying(!playing); }}>{playing ? hero.pause : hero.play}</button></div>
+        </aside>
       </div>
-      <p className="wrap now-say" data-drift>
-        {hero.moments.map((x, k) => <span key={x.time} className={k === i ? 'on' : undefined}>{x.say}</span>)}
-      </p>
       <div className={back ? 'street cut' : 'street'} style={{ '--x': AT[i] } as CSSProperties} aria-hidden="true">
         <div className="street-world">
           <img src="/art/street-back.webp" width={4608} height={538} alt="" fetchPriority="high" />
@@ -49,18 +63,6 @@ export function Now({ hero, action }: { hero: Content['hero']; action: React.Rea
           <img src="/art/street-front.webp" width={4608} height={538} alt="" />
           {LABELS.map((x, k) => <b key={x} style={{ '--at': x } as CSSProperties}>{hero.stops[k]}</b>)}
         </div>
-      </div>
-      <div className="wrap now-foot">
-        <div className="now-copy"><h1 id="h1">{hero.h1}</h1><p>{hero.lede}</p></div>
-        <div className="now-ctl">
-          <div className="route" role="group" aria-label={hero.pick}>
-            {hero.moments.map((x, k) => (
-              <button key={x.time} type="button" aria-pressed={k === i} data-done={k < i || undefined} onClick={() => { go(k); setPlaying(false); setPicked(true); }}>{x.time}</button>
-            ))}
-          </div>
-          <button type="button" className="link" onClick={() => { if (!playing && i === last) go(0); setPicked(false); setPlaying(!playing); }}>{playing ? hero.pause : hero.play}</button>
-        </div>
-        {action}
       </div>
       {/* Speaks only for a time the reader picked, so autoplay is not read aloud. */}
       <p className="sr-only" aria-live="polite">{picked ? `${m.time}. ${m.say}. ${m.label}, ${m.age}` : ''}</p>

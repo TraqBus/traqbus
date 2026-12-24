@@ -11,4 +11,4 @@ Scope: apps/website (Next.js, English at / and Hindi at /hi/). Mode: Persuade. A
 
 ## Direction contract
 
-The bus status is the first screen: one sentence that changes through one example morning, over Bus 7 driving through the model street, with the times as stops on a route line. A white page drawn on a route: hairline frames, stop rings where lines cross, school bus yellow as the only strong colour. The morning is told once more as a pinned story: the picture holds while four moments scroll by, each with the alert a parent gets. Then the real apps, what a school needs to know, what is not proved yet, three questions, the yellow close. Smooth scroll and quiet reveals, all off with reduced motion. See DESIGN.md.
+Follow the references HoE gave (see DESIGN.md, Website): a halftone morning sky hero with the status sentence and the bus card, true numbers, an exploded isometric drawing, the morning as four sky-coloured full screens, an alert planner to play with, screens on sky panels, a night street plan close and a halftone wordmark. Every claim true today.

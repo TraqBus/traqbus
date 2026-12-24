@@ -42,11 +42,17 @@ Website redo, 24 Dec 2026 (HoE: keep the direction, make it cleaner; say "phone 
 - Colour never carries a state alone: the words are always there, and marks differ in shape (filled dot, hollow dot, dash, outline).
 
 ## Website
-- White page. Every section is a band with a hairline on top and its content between two vertical hairlines (max 1320px); where they cross sits a stop ring. The stop ring is the one repeated mark: the logo, the hero times as stops on a route line, the story times, the status headings.
-- School bus yellow #ffb81c is the only strong colour: the current stop, the reading progress line under the nav, and the closing section ground. Ink #0d111a, two greys, hairlines #e5e7eb. A green dot only next to Live.
-- Schibsted Grotesk 400 and 500, tight tracking on large sizes; Mukta for Devanagari; Geist Mono only for small meta (not on the Hindi page, it has no Devanagari).
-- Hero: the status sentence, the street with Bus 7, then what Traqbus is with the route of times and one button. Story: the picture held on the left (sticky) while its four moments scroll on the right, with the parent's alert as a lock screen card; on phones each moment has its own picture. Then the two apps, the school rules as a hairline table, status, FAQ, the yellow close and a large pale wordmark.
-- Motion (apps/website/app/components/Motion.tsx): Lenis smooth scroll, GSAP ScrollTrigger and SplitText. Headings rise line by line once, small blocks rise once, the hero sentence drifts up as you leave, the phone shot and the closing picture move slightly against the scroll. All of it is off with reduced motion; the story picture still follows the step in view. The page reads the same without script.
+Rebuilt 24 Dec 2026 after HoE's references (pear.no, supermemory.ai, heaven.dev, mireye.com, juicebox.ai, k6.io, superlogical.com, diagramchasing.fun). What each one taught, in order down the page:
+- Hero (Pear, Supermemory): a full-screen morning sky with halftone clouds drawn live on a canvas (Sky.tsx, kept off the text side), the status sentence in light serif, the bus card floating like Heaven's run card with the times as stops on a route, and the model street at the bottom.
+- Facts (Mireye in numbers): four true numbers between hairlines.
+- Exploded drawing (Mireye): an isometric line drawing (Stack.tsx) of the bus, Traqbus and the people waiting; the plates open on scroll and the route draws itself. The bus is the only yellow in it.
+- The morning (Pear): four full screens, one per hour, each a colour of the sky at that hour (dawn indigo, early blue, sunrise peach, day), sliding over the last, which steps back.
+- Alert planner (Heaven's calculator, Juicebox's try it): stop, lead time (the API's options) and language give the exact alert and when it comes.
+- Screens on halftone sky panels (Supermemory), school facts as a cell grid (Mireye), status, FAQ.
+- Close (Mireye's topo CTA): a night street plan with one route drawn in yellow as you scroll, then the wordmark printed as a halftone whose dots grow as the page ends (Supermemory, Heaven).
+- Type: Newsreader light for headlines (Tiro Devanagari Hindi on /hi/), Geist and Mukta for reading, Geist Mono for small meta on the English page only.
+- Colour: sky blue grounds, navy close, white pages with hairline frames and stop rings. School bus yellow marks the bus, the current stop and the route.
+- Motion (Motion.tsx): Lenis, GSAP ScrollTrigger and SplitText. All of it is off with reduced motion, and the sky stays still; the nav still turns solid past the first screen. The page reads the same without script.
 
 ## Type (office app)
 - Anek for the sentence and headings, weight 500 on the website and 600 in the office app. Mukta for reading, 400 and 600. No heavier weights except the panic heading.
