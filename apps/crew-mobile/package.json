@@ -9,7 +9,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@clerk/expo": "^4.18.8",
+    "@clerk/expo": "^4.18.11",
     "expo": "~58.1.1",
     "expo-camera": "~58.0.14",
     "expo-image-manipulator": "~58.0.16",
@@ -25,7 +25,7 @@
     "react-native": "0.88.2"
   },
   "devDependencies": {
-    "@types/react": "~19.3.3",
+    "@types/react": "~19.3.4",
     "typescript": "~5.9.3"
   },
   "overrides": {
