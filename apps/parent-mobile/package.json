@@ -10,7 +10,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@clerk/expo": "^4.18.8",
+    "@clerk/expo": "^4.18.11",
     "@maplibre/maplibre-react-native": "11.5.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.1",
@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
-    "@types/react": "~19.3.3",
+    "@types/react": "~19.3.4",
     "typescript": "~5.9.3"
   },
   "overrides": {
